@@ -1,4 +1,4 @@
-/* nova-google.js — v1.8.0 (2026-11-18)
+/* nova-google.js — v1.9.0 (2026-11-22)
  * 手機版 Google 整合（階段 1~3）：App 內 OAuth（PKCE，系統瀏覽器＋GitHub Pages 轉址頁＋nova120://oauth 深度連結）、
  *   ① Drive 雙向同步：檔名 NOVA_Sync_Bundle.json，與桌面版同格式（todos／notes／deletedIds 做 last-write-wins 合併，
  *      其餘欄位 documents／folders／chunks 原封不動保留，不會被手機覆蓋）。
@@ -8,6 +8,14 @@
  *   需要「Web 應用程式」類型的 OAuth 用戶端，並把轉址 URI（預設 https://kirishimatoka00.github.io/nova-android/oauth.html）加進該用戶端。
  * 介面：+選單「Google」鈕、設定頁「Google 整合」鈕 → #nova-google-modal。
  * 版本紀錄
+ *   v1.9.0 2026-11-22  App v2.6.157：資料保管（對標桌面 main.py v0.8.79＋nova_vault.py；新檔 nova-vault-core.js、nova-vault.js；僅 www，不需重新打包原生）：
+ *                      ① 授權多一項 drive.appdata（Drive 隱藏資料夾，Google 歸類為非敏感權限；connect() 一律加上，不必勾選）；has('appdata') 只認這一項（完整 Drive 授權不算，Google 文件沒明說兩者通用）。
+ *                         舊的授權不受影響（刷新 token 不帶 scope），只是要等重新連接一次才有隱藏資料夾權限。
+ *                      ② Drive 同步檔的讀寫（書包 NOVA_Sync_Bundle.json 的 findFiles／readFile／writeFile，以及給記憶／研發／Insight／生圖／Bot／金鑰／draw.io 用的 NovaGoogle._drive 的
+ *                         find／read／write／trash）在這台設定了資料保管之後，先交給 NovaVaultApp 加密讀寫隱藏資料夾；沒設定資料保管時完全照舊。
+ *                      ③ 「☁️ Drive 同步」分頁收進新的「🔐 進階」分頁（預設不在分頁列上顯示 sync 字樣）：上面是資料保管（建立／加入／解鎖…），下面才是原本的同步設定卡片；
+ *                         資料保管已設定但還沒解鎖時，同步卡片整個不顯示。syncNow／schedule 在鎖定時直接略過並顯示「資料保管尚未解鎖」，也接受只有 appdata 授權（沒有完整 Drive）的同步。
+ *                      其餘（Gmail、雲端硬碟、Docs、同步合併規則）不變。設定頁入口鈕的字樣也不再寫「Drive 同步」。對外物件的 VERSION 常數順便從一直沒改的 '1.0.0' 改成 '1.9.0'。
  *   v1.8.0 2026-11-18  App v2.6.150：「Drive 同步」分頁新增「其他資料同步」：列出 NovaDataSync 中研發／Insight／金鑰以外的供應者——draw.io 圖表（NOVA_Drawio_Sync.json）、之後的 Canvas 作品庫，以及原本就有同步、但沒有開關介面的生圖歷史、專家與 Bot，
  *                      每個一個子開關（nova_dsync_<id>_on，預設開）與上次同步結果；跟著「立即同步」一起跑（對標桌面設定頁「跨裝置同步」的子開關）。
  *   v1.7.0 2026-11-09  App v2.6.125：「Drive 同步」分頁新增「🔐 同步密語」（設定／更換／移除，顯示金鑰加密同步的最後結果）；搭配 nova-datasync.js v1.4.0，與桌面 v3.121.0 同一把密語即可互通。
@@ -28,7 +36,7 @@
   var DEFAULT_REDIR = 'https://kirishimatoka00.github.io/nova-android/oauth.html';
   var SCHEME = 'nova120://oauth';
   var SYNC_NAME = 'NOVA_Sync_Bundle.json';
-  var SCOPES = { drive: 'https://www.googleapis.com/auth/drive', gmail: 'https://www.googleapis.com/auth/gmail.readonly', docs: 'https://www.googleapis.com/auth/documents', gmailmod: 'https://www.googleapis.com/auth/gmail.modify', calendar: 'https://www.googleapis.com/auth/calendar.events' };
+  var SCOPES = { drive: 'https://www.googleapis.com/auth/drive', gmail: 'https://www.googleapis.com/auth/gmail.readonly', docs: 'https://www.googleapis.com/auth/documents', gmailmod: 'https://www.googleapis.com/auth/gmail.modify', calendar: 'https://www.googleapis.com/auth/calendar.events', appdata: 'https://www.googleapis.com/auth/drive.appdata' };
   function g(k, d) { try { var v = LS.getItem(k); return v == null ? d : v; } catch (e) { return d; } }
   function s(k, v) { try { LS.setItem(k, v); } catch (e) {} }
   function toast(m, d) { try { W.showToast(m, d); } catch (e) {} }
@@ -39,7 +47,7 @@
   function scopesSel() { try { return JSON.parse(g('nova_google_scopes', '["drive","gmail","docs"]')); } catch (e) { return ['drive', 'gmail', 'docs']; } }
   function connected() { var t = tokens(); return !!(t && (t.refresh_token || t.access_token)); }
   function has(sc) { var t = tokens(); if (!t) return false; var sp = (t.scope || '').split(/\s+/); if (sc === 'gmail') return sp.indexOf(SCOPES.gmail) !== -1 || sp.indexOf(SCOPES.gmailmod) !== -1; return sp.indexOf(SCOPES[sc]) !== -1; }
-  var SC_NAMES = { 'https://www.googleapis.com/auth/drive': 'Drive（完整）', 'https://www.googleapis.com/auth/gmail.readonly': 'Gmail 唯讀', 'https://www.googleapis.com/auth/gmail.modify': 'Gmail 寫入（草稿／寄信／垃圾桶）', 'https://www.googleapis.com/auth/documents': 'Docs', 'https://www.googleapis.com/auth/calendar.events': '行事曆（讀／新增／修改事件）', openid: '身分（openid）', email: '電子郵件地址' };
+  var SC_NAMES = { 'https://www.googleapis.com/auth/drive': 'Drive（完整）', 'https://www.googleapis.com/auth/gmail.readonly': 'Gmail 唯讀', 'https://www.googleapis.com/auth/gmail.modify': 'Gmail 寫入（草稿／寄信／垃圾桶）', 'https://www.googleapis.com/auth/documents': 'Docs', 'https://www.googleapis.com/auth/calendar.events': '行事曆（讀／新增／修改事件）', 'https://www.googleapis.com/auth/drive.appdata': 'Drive 隱藏資料夾（資料保管）', openid: '身分（openid）', email: '電子郵件地址' };
   function grantedList() { var t = tokens(); return t ? (t.scope || '').split(/\s+/).filter(Boolean).map(function (x) { return SC_NAMES[x] || x; }) : []; }
 
   /* ───────── OAuth（PKCE） ───────── */
@@ -51,7 +59,7 @@
     var ver = rand(48), state = rand(16);
     var ch = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ver)));
     s('nova_google_pkce', JSON.stringify({ ver: ver, state: state, t: Date.now() }));
-    var scope = ['openid', 'email'].concat(sel.map(function (k) { return SCOPES[k]; })).join(' ');
+    var scope = ['openid', 'email'].concat(sel.concat(sel.indexOf('appdata') === -1 ? ['appdata'] : []).map(function (k) { return SCOPES[k]; })).join(' ');   // v1.9.0：一律多要 drive.appdata（資料保管用，非敏感權限）
     var url = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=' + encodeURIComponent(c.id) + '&redirect_uri=' + encodeURIComponent(c.redir) + '&response_type=code&scope=' + encodeURIComponent(scope) +
       '&code_challenge=' + ch + '&code_challenge_method=S256&access_type=offline&prompt=consent&state=' + state;
     try { var B = W.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Browser; if (B && B.open) { await B.open({ url: url }); return; } } catch (e) {}
@@ -103,19 +111,26 @@
   /* ───────── ① Drive 同步 ───────── */
   var syncing = false, debTimer = null;
   function syncOn() { return g('nova_gsync_enabled', '0') === '1'; }
+  function vaultBlocked() { var V = W.NovaVaultApp; return !!(V && V.blocked && V.blocked()); }
   function mergeById(a, b, ts, del) {
     var m = {}; (a || []).forEach(function (x) { m[String(x.id)] = x; });
     (b || []).forEach(function (x) { var k = String(x.id), e = m[k]; if (!e || (x[ts] || 0) > (e[ts] || 0)) m[k] = x; });
     return Object.keys(m).map(function (k) { return m[k]; }).filter(function (x) { var d = del[String(x.id)]; return !(d && d >= (x[ts] || 0)); });
   }
   function mergeDel(a, b) { var m = Object.assign({}, a || {}); Object.keys(b || {}).forEach(function (k) { if (!m[k] || b[k] > m[k]) m[k] = b[k]; }); return m; }
+  /* v1.9.0：資料保管（nova-vault.js）。這台設定了資料保管、而且是同步檔（NOVA_Sync_Bundle.json／NOVA_*_Sync.json）→ 交給 NovaVaultApp 加密讀寫隱藏資料夾 */
+  function vh(name) { var V = W.NovaVaultApp; return V && V.handles && V.handles(name) ? V : null; }
+  function vaultAny() { var V = W.NovaVaultApp; return !!(V && V.configured && V.configured()); }
+  function canSync() { return has('drive') || (vaultAny() && has('appdata')); }
   async function findFiles() {
+    var V0 = vh(SYNC_NAME); if (V0) return await V0.find(SYNC_NAME);
     var q = "name='" + SYNC_NAME + "' and trashed=false";
     var j = await apiJson('https://www.googleapis.com/drive/v3/files?q=' + encodeURIComponent(q) + '&fields=files(id,name,modifiedTime)&pageSize=10&orderBy=modifiedTime');
     return j.files || [];
   }
-  async function readFile(id) { var r = await api('https://www.googleapis.com/drive/v3/files/' + id + '?alt=media'); if (!r.ok) throw new Error('讀取同步檔失敗 HTTP ' + r.status); return JSON.parse(await r.text()); }
+  async function readFile(id) { var V0 = vh(SYNC_NAME); if (V0) { var o0 = await V0.read(id, false); if (o0 == null) throw new Error('讀取同步檔失敗：內容是空的'); return o0; } var r = await api('https://www.googleapis.com/drive/v3/files/' + id + '?alt=media'); if (!r.ok) throw new Error('讀取同步檔失敗 HTTP ' + r.status); return JSON.parse(await r.text()); }
   async function writeFile(id, bundle) {
+    var V0 = vh(SYNC_NAME); if (V0) return await V0.write(id, SYNC_NAME, bundle);
     var body = JSON.stringify(bundle);
     if (id) { var r = await api('https://www.googleapis.com/upload/drive/v3/files/' + id + '?uploadType=media', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: body }); if (!r.ok) throw new Error('寫入同步檔失敗 HTTP ' + r.status); return id; }
     var bd = 'nova' + rand(8), meta = JSON.stringify({ name: SYNC_NAME, mimeType: 'application/json' });
@@ -129,17 +144,20 @@
   }
   /* v1.1.0：通用 Drive 檔案存取（給 nova-memsync.js 用；NOVA_Memory_Sync.json 與桌面版同名同格式） */
   async function findByName(name) {
+    var V0 = vh(name); if (V0) return await V0.find(name);
     var q = "name='" + name + "' and trashed=false";
     var j = await apiJson('https://www.googleapis.com/drive/v3/files?q=' + encodeURIComponent(q) + '&fields=files(id,name,modifiedTime)&pageSize=10&orderBy=modifiedTime');
     return j.files || [];
   }
   async function readJsonFile(id, soft) {
+    if (vaultAny()) { var V0 = W.NovaVaultApp; return await V0.read(id, soft); }   // v1.9.0：設定了資料保管後，這條只用在同步檔（記憶／研發／Insight…）→ 一律走加密
     var r = await api('https://www.googleapis.com/drive/v3/files/' + id + '?alt=media'); var tx = await r.text();
     if (!r.ok) { if (soft && r.status === 404) return null; throw new Error('讀取 Drive 檔案失敗 HTTP ' + r.status); }
     if (!tx.trim()) return null;
     try { return JSON.parse(tx); } catch (e) { throw new Error('Drive 上的同步檔不是合法 JSON（可能上次寫到一半），為避免覆蓋，這次中止'); }
   }
   async function writeNamed(id, name, obj) {
+    var V0 = vh(name); if (V0) return await V0.write(id, name, obj);
     var body = JSON.stringify(obj);
     if (id) { var r = await api('https://www.googleapis.com/upload/drive/v3/files/' + id + '?uploadType=media', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: body }); if (!r.ok) throw new Error('寫入 Drive 檔案失敗 HTTP ' + r.status); return id; }
     var bd = 'nova' + rand(8), meta = JSON.stringify({ name: name, mimeType: 'application/json' });
@@ -147,7 +165,7 @@
     var r2 = await api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + bd }, body: multi });
     var j = await r2.json(); if (!r2.ok) throw new Error('建立 Drive 檔案失敗 HTTP ' + r2.status); return j.id;
   }
-  async function trashFile(id) { await api('https://www.googleapis.com/drive/v3/files/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); }
+  async function trashFile(id) { if (vaultAny()) { await W.NovaVaultApp.trash(id); return; } await api('https://www.googleapis.com/drive/v3/files/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); }
 
   /* v1.1.0：知識庫（向量資料庫）同步 — 與桌面版同格式：documents／folders 以 _syncTs（沒有就用 addedAt／createdAt）last-write-wins，
    * chunks 只帶文字（不含向量），本機沒有的 chunk 收進來後標 pendingEmbed，由手機用 Gemini 嵌入補算向量 */
@@ -194,7 +212,8 @@
   }
 
   async function syncNow(manual) {
-    if (syncing) return; if (!connected() || !has('drive')) { if (manual) toast('⚠️ 請先連接 Google 並勾選 Drive'); return; }
+    if (syncing) return; if (!connected() || !canSync()) { if (manual) toast('⚠️ 請先連接 Google 並勾選 Drive'); return; }
+    if (vaultBlocked()) { setStatus('🔒 資料保管尚未解鎖，同步暫停'); if (manual) { toast('🔒 資料保管尚未解鎖，同步暫停', 5000); try { W.NovaVaultApp.openUnlock(); } catch (e) { /* */ } } return; }   // v1.9.0
     syncing = true; setStatus('同步中…');
     try {
       var todos = (await W.loadStoreFromDB('todos')).map(function (t) { return Object.assign({}, t, { _syncTs: t._syncTs || t.id || 0 }); });
@@ -239,7 +258,7 @@
     } catch (e) { setStatus('❌ 同步失敗：' + (e.message || e)); if (manual) toast('❌ 同步失敗：' + (e.message || e), 5000); }
     finally { syncing = false; }
   }
-  function schedule() { if (!syncOn() || !connected() || !has('drive')) return; clearTimeout(debTimer); debTimer = setTimeout(function () { syncNow(false); }, 4000); }
+  function schedule() { if (!syncOn() || !connected() || !canSync() || vaultBlocked()) return; clearTimeout(debTimer); debTimer = setTimeout(function () { syncNow(false); }, 4000); }
   (function hookSave() {   // 蓋 _syncTs，並在有變更時排程同步
     var o = W.saveToDB; if (typeof o !== 'function' || o._gHooked) return;
     var w = function (store, item) { if ((store === 'todos' || store === 'notes') && item && typeof item === 'object') { item._syncTs = Date.now(); schedule(); } return o.apply(this, arguments); };
@@ -523,9 +542,21 @@
         (li ? '<div class="text-slate-500" style="margin-left:22px">' + esc(new Date(li.at).toLocaleString('zh-TW')) + '　' + esc(li.text || '') + '</div>' : '');
     }).join('') + '</div>';
   }
+  /* v1.9.0：原本「Drive 同步」分頁的內容（同步開關、同步密語、其他資料同步、立即同步與狀態）。改由「進階」分頁在資料保管未設定或已解鎖時才放進畫面 */
+  function driveCardHtml() {
+    return (has('drive') ? '' : '<p class="text-amber-400 text-xs">目前授權不含 Drive（完整），請到「連接」勾選 Drive 後重新連接；只用資料保管的話不需要。</p>') +
+        '<p class="text-xs text-slate-400">與桌面版共用 Drive 內的 <b>' + SYNC_NAME + '</b>：任務與筆記雙向合併（較新者為準，含刪除）。桌面版的知識庫文件、資料夾、向量片段會原封保留，不會被手機覆蓋。</p>' +
+        '<label class="flex items-center gap-2 text-xs"><input type="checkbox" id="ng-auto" ' + (syncOn() ? 'checked' : '') + ' onchange="localStorage.setItem(\'nova_gsync_enabled\',this.checked?\'1\':\'0\')"> 變更後自動同步（約 4 秒後）</label>' +
+        '<label class="flex items-center gap-2 text-xs"><input type="checkbox" ' + (g('nova_gsync_kb', '1') !== '0' ? 'checked' : '') + ' onchange="localStorage.setItem(\'nova_gsync_kb\',this.checked?\'1\':\'0\')"> 同步知識庫（向量資料庫：文件／資料夾／片段；向量由收到端重算）</label>' +
+        '<label class="flex items-center gap-2 text-xs"><input type="checkbox" ' + (g('nova_mem_sync_enabled', '1') !== '0' ? 'checked' : '') + ' onchange="localStorage.setItem(\'nova_mem_sync_enabled\',this.checked?\'1\':\'0\')"> 同步 AI 記憶（長期事實／對話摘要，檔案 NOVA_Memory_Sync.json，與桌面版共用）</label>' +
+        passBlock() + dsBlock() +
+        '<button class="' + BTN + 'ng-green" onclick="NovaGoogle.sync(true)">立即同步</button>' +
+        '<div id="ng-mem-status" class="text-xs text-slate-400">' + esc(g('nova_gmem_status', '')) + '</div>' +
+        '<div id="ng-sync-status" class="text-xs text-slate-400">' + esc(g('nova_gsync_status', g('nova_gsync_last', '尚未同步'))) + '</div>';
+  }
   function render() {
     var m = D.getElementById('nova-google-modal'); if (!m || m.style.display === 'none') return;
-    var tabs = [['main', '連接'], ['drive', '☁️ Drive 同步'], ['gmail', '✉️ Gmail'], ['docs', '📁 雲端硬碟']];
+    var tabs = [['main', '連接'], ['gmail', '✉️ Gmail'], ['docs', '📁 雲端硬碟'], ['adv', '🔐 進階']];   // v1.9.0：「Drive 同步」收進「進階」
     D.getElementById('ng-tabs').innerHTML = tabs.map(function (t) { return '<button onclick="NovaGoogle.tab(\'' + t[0] + '\')" class="ng-tab ' + (tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('');
     var b = D.getElementById('ng-body'), c = cfg();
     if (tab === 'main') {
@@ -538,17 +569,11 @@
         '<div class="flex gap-2"><button class="' + BTN + 'ng-sky" onclick="NovaGoogle._saveCfg();NovaGoogle.connect()">連接 Google</button>' + (connected() ? '<button class="' + BTN + 'ng-gray" onclick="NovaGoogle.disconnect()">中斷連接</button>' : '') + '</div>' +
         '<details class="text-xs text-slate-400"><summary>授權後沒有自動跳回 App？</summary><p class="my-2">轉址頁會顯示一串網址；複製整串貼到下面按「完成連接」。</p><input id="ng-paste" class="' + IN + '" placeholder="貼上轉址後的完整網址或 code"><button class="' + BTN + 'ng-gray mt-2" onclick="NovaGoogle._paste()">完成連接</button></details>' +
         '<p class="text-[11px] text-slate-500">個人自用提示：OAuth 同意畫面若維持「測試中」，授權每 7 天會過期；切到「正式版」（不必送審）會出現未驗證警告但可繼續，授權不會過期。Gmail／Drive 完整權限屬 Google 的「受限範圍」。</p>';
-    } else if (!connected()) { b.innerHTML = '<p class="text-slate-400">請先到「連接」分頁完成 Google 授權。</p>'; }
-    else if (tab === 'drive') {
-      b.innerHTML = (has('drive') ? '' : '<p class="text-amber-400 text-xs">目前授權不含 Drive，請到「連接」勾選 Drive 後重新連接。</p>') +
-        '<p class="text-xs text-slate-400">與桌面版共用 Drive 內的 <b>' + SYNC_NAME + '</b>：任務與筆記雙向合併（較新者為準，含刪除）。桌面版的知識庫文件、資料夾、向量片段會原封保留，不會被手機覆蓋。</p>' +
-        '<label class="flex items-center gap-2 text-xs"><input type="checkbox" id="ng-auto" ' + (syncOn() ? 'checked' : '') + ' onchange="localStorage.setItem(\'nova_gsync_enabled\',this.checked?\'1\':\'0\')"> 變更後自動同步（約 4 秒後）</label>' +
-        '<label class="flex items-center gap-2 text-xs"><input type="checkbox" ' + (g('nova_gsync_kb', '1') !== '0' ? 'checked' : '') + ' onchange="localStorage.setItem(\'nova_gsync_kb\',this.checked?\'1\':\'0\')"> 同步知識庫（向量資料庫：文件／資料夾／片段；向量由收到端重算）</label>' +
-        '<label class="flex items-center gap-2 text-xs"><input type="checkbox" ' + (g('nova_mem_sync_enabled', '1') !== '0' ? 'checked' : '') + ' onchange="localStorage.setItem(\'nova_mem_sync_enabled\',this.checked?\'1\':\'0\')"> 同步 AI 記憶（長期事實／對話摘要，檔案 NOVA_Memory_Sync.json，與桌面版共用）</label>' +
-        passBlock() + dsBlock() +
-        '<button class="' + BTN + 'ng-green" onclick="NovaGoogle.sync(true)">立即同步</button>' +
-        '<div id="ng-mem-status" class="text-xs text-slate-400">' + esc(g('nova_gmem_status', '')) + '</div>' +
-        '<div id="ng-sync-status" class="text-xs text-slate-400">' + esc(g('nova_gsync_status', g('nova_gsync_last', '尚未同步'))) + '</div>';
+    } else if (!connected() && tab !== 'adv' && tab !== 'drive') { b.innerHTML = '<p class="text-slate-400">請先到「連接」分頁完成 Google 授權。</p>'; }
+    else if (tab === 'adv' || tab === 'drive') {   // v1.9.0：資料保管＋（解鎖後才有的）跨裝置同步設定
+      var V = W.NovaVaultApp, hostEl = D.createElement('div'); b.textContent = ''; b.appendChild(hostEl);
+      if (V && W.NovaVault) V.renderPanel(hostEl, { cardHtml: function () { return (!V.configured() || V.unlocked()) ? driveCardHtml() : ''; } });
+      else hostEl.innerHTML = driveCardHtml();
     } else if (tab === 'gmail') {
       b.innerHTML = (has('gmail') ? '' : '<p class="text-amber-400 text-xs">目前授權不含 Gmail。</p>') +
         '<div class="flex gap-2"><input id="ng-gq" class="' + IN + '" placeholder="搜尋（Gmail 語法，例如 is:unread newer_than:2d）"><button class="' + BTN + 'ng-sky shrink-0" onclick="NovaGoogle._gmailLoad()">列出</button></div><div id="ng-gl" class="space-y-2"></div><div id="ng-gr" style="display:none"></div>';
@@ -608,7 +633,7 @@
   function close() { var m = D.getElementById('nova-google-modal'); if (m) m.style.display = 'none'; }
   W.NovaGoogle = { _raw: api, _token: accessToken, _has: has, _connected: connected, _drive: { find: async function (n) { return await findByName(n); }, read: readJsonFile, write: writeNamed, trash: trashFile }, schedule: schedule, open: open, close: close, tab: function (t) { tab = t; render(); }, connect: connect, disconnect: disconnect, sync: syncNow, isConnected: connected, api: apiJson,
     gmailList: gmailList, gmailRead: gmailRead, gmailDraft: gmailDraft, gmailSend: gmailSend, gmailTrash: gmailTrash, calendarList: calendarList, calendarCreate: calendarCreate, calendarUpdate: calendarUpdate, docsWrite: docsWrite, grantedList: grantedList, _buildRaw: buildRaw, noteToDoc: noteToDoc, docToNote: docToNote, handleRedirect: handleRedirect,
-    _saveCfg: _saveCfg, _paste: _paste, _gmailLoad: _gmailLoad, _gmailOpen: _gmailOpen, _gmailBack: _gmailBack, _gmailAI: _gmailAI, _gmailNote: _gmailNote, _n2d: _n2d, _d2n: _d2n, _passSet: _passSet, _passClear: _passClear, VERSION: '1.0.0' };
+    _saveCfg: _saveCfg, _paste: _paste, _gmailLoad: _gmailLoad, _gmailOpen: _gmailOpen, _gmailBack: _gmailBack, _gmailAI: _gmailAI, _gmailNote: _gmailNote, _n2d: _n2d, _d2n: _d2n, _passSet: _passSet, _passClear: _passClear, VERSION: '1.9.0' };
 
   /* 入口：+選單按鈕、設定頁按鈕、深度連結 */
   function addEntries() {
@@ -621,14 +646,14 @@
     }
     var drv = D.getElementById('key-drive-url'); if (drv && !D.getElementById('ng-settings-btn')) {
       var holder = drv.parentNode; var sb = D.createElement('div'); sb.id = 'ng-settings-btn'; sb.className = 'mt-2';
-      sb.innerHTML = '<button type="button" onclick="NovaGoogle.open(\'main\')"><i class="ph-bold ph-google-logo"></i> Google 整合（Drive 同步／Gmail／Docs）</button>'; holder.parentNode.insertBefore(sb, holder.nextSibling);
+      sb.innerHTML = '<button type="button" onclick="NovaGoogle.open(\'main\')"><i class="ph-bold ph-google-logo"></i> Google 整合（Gmail／Docs／雲端硬碟）</button>'; holder.parentNode.insertBefore(sb, holder.nextSibling);
     }
   }
   function boot() {
     addEntries(); setInterval(addEntries, 3000);
     try { var A = W.Capacitor && Capacitor.Plugins && Capacitor.Plugins.App; if (A && A.addListener) A.addListener('appUrlOpen', function (e) { if (e && e.url && /^nova120:\/\/oauth/.test(e.url)) { try { var B = Capacitor.Plugins.Browser; if (B && B.close) B.close(); } catch (x) {} open('main'); handleRedirect(e.url); } }); } catch (e) {}
-    if (connected() && has('drive') && syncOn()) setTimeout(function () { syncNow(false); }, 6000);
-    D.addEventListener('visibilitychange', function () { if (!D.hidden && connected() && has('drive') && syncOn()) syncNow(false); });
+    if (connected() && canSync() && syncOn()) setTimeout(function () { syncNow(false); }, 6000);
+    D.addEventListener('visibilitychange', function () { if (!D.hidden && connected() && canSync() && syncOn()) syncNow(false); });
   }
   if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', boot); else boot();
 })();

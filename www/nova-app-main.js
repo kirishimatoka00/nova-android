@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.15
-   最後更新：2026-11-21
+   目前版本：v1.5.16
+   最後更新：2026-11-22
 
    版本紀錄：
+   v1.5.16 - App v2.6.157：只改 NOVA_APP_VERSION 與 NOVA_CHANGELOG 一筆（資料保管，對標桌面 desktop-patch v3.146.0；改動在新檔 nova-vault-core.js v1.0.0、nova-vault.js v1.0.0 與 nova-google.js v1.9.0）；本檔程式沒有其他改動。
    v1.5.15 - App v2.6.156（對標桌面 desktop-patch v3.135.0／v3.145.0、nova-presend.js v1.0.0）：
             ① 語音輪：handleSendMessage 一開始讀取並清除 window._novaVoiceTurnPending（語音辨識的送出計時器在呼叫前設定）→ _novaIsVoiceTurn；
                NovaAutoRoute.shouldTry 多傳 voice（nova-autoroute.js v1.1.4 直接回 false），通用意圖分類的 LLM 呼叫在語音輪略過（只用正則）。
@@ -141,10 +142,13 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.156';
+        const NOVA_APP_VERSION = '2.6.157';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.157', date: '2026-11-22', notes: [
+                '資料保管（對標桌面 desktop-patch v3.146.0＋nova_vault.py；新檔 nova-vault-core.js v1.0.0、nova-vault.js v1.0.0，nova-google.js v1.9.0；僅 www，不需重新打包原生）：跨裝置同步檔（任務／筆記書包、AI 記憶、研發、Insight、生圖、Bot、金鑰、draw.io）加密後放進 Google Drive 的隱藏資料夾，雲端只看得到亂碼；要暗碼＋救援碼才打得開，加解密格式與桌面版完全相同。設定位置：Google 整合 → 🔐 進階（原本的「Drive 同步」分頁也收到這裡，資料保管鎖定時整個不顯示）。第一次使用：到「連接」分頁中斷連接再重新連接 Google 一次（多一項隱藏資料夾權限），然後在電腦版建立保管庫、手機用救援碼＋暗碼「加入」。每次開 App 會跳出解鎖視窗（可按「稍後」，同步暫停）。圖片不加密、仍在「NOVA 圖片」資料夾；舊的明文同步檔先保留，確認兩邊都解得開後在電腦版永久刪除。尚未在真機實測（含暗碼運算在手機上的耗時）。'
+            ] },
             { v: '2.6.156', date: '2026-11-21', notes: [
                 '主動研究（唯讀，對標桌面 desktop-patch v3.135.0 的 nova-proactive.js；新檔 nova-proactive-research.js v1.0.0；僅 www）：設定 → Agent 與自主任務 → AI 自主任務 最下方新增「🔭 主動研究」卡片（預設關閉）。列出關注主題（一行一個：主題｜關注重點｜每幾小時），NOVA 開著時每 10 分鐘檢查一次，到期就用 Gemini Flash＋Google 搜尋查上次之後的新進展；只查資料、不執行任何動作。重要程度達到門檻時發手機通知（點通知會打開這張卡片），「高」可另推 Telegram。每則附「建議動作」，按「▶ 交給自主任務」只會把 /ap 指令放進輸入框，要自己按送出。需要 Gemini 金鑰。常駐背景時 Android 可能暫停計時器，到期主題會在下次打開 NOVA 時補跑。【未在真機用真金鑰驗證】',
                 '社群近況研究（對標桌面 desktop-patch v3.145.0 的 nova_social.py；新檔 nova-social.js v1.0.0；僅 www）：查某個主題最近幾天在 Reddit、Hacker News、GitHub、YouTube、Polymarket 的熱門討論，依讚數／留言／星數／觀看／下注金額＋相關度＋新鮮度排序，同一件事跨平台合併，免金鑰。對話中問「最近大家怎麼看…」「…的口碑」「Reddit 上怎麼說」時，Gemini／Grok 會自己呼叫（設定 → 整合 → 工具 的內建工具可關閉）；同一頁多一張試搜卡片，可確認哪些平台在你的網路連得到。手機沒有 yt-dlp，YouTube 改成直接讀搜尋頁，YouTube 改版就可能讀不到。OpenAI、DeepSeek 等不走工具迴圈的模型不會自動查。【沙盒連不到這些平台，只用假資料測過排序、合併與 YouTube 解析】',
