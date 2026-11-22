@@ -1,4 +1,4 @@
-/* nova-vault.js — v1.0.0 (2026-11-22)
+/* nova-vault.js — v1.0.1 (2026-11-22)
  * 手機版「資料保管」：跨裝置同步檔加密後放進 Google Drive 的隱藏資料夾（appDataFolder）。對標桌面 nova_vault.py v1.0.0＋nova-vault-ui.js v1.0.0，
  *   加解密格式與桌面完全相同（nova-vault-core.js＝桌面 tools/vault/nova-vault.js 原檔，兩邊的測試向量互相驗證過）。
  * 做什麼：
@@ -14,13 +14,14 @@
  * 依賴：nova-vault-core.js（window.NovaVault）、nova-google.js（NovaGoogle._raw／_has／_connected）。
  * 對外：window.NovaVaultApp = { version, configured, unlocked, blocked, state, handles, find, read, write, trash, renderPanel, openUnlock }
  * 版本紀錄
+ *   v1.0.1 2026-11-22  App v2.6.157（同版補丁）：進階分頁鎖定時的提示文字精簡為「🔒 資料保管已鎖定」（原本後面還有「跨裝置同步暫停中，解鎖後才會出現同步設定。」）；其他不變。
  *   v1.0.0 2026-11-22  App v2.6.157：新檔。誠實聲明：加解密在 node（WebCrypto）與桌面 Python 互相驗證過；Drive 隱藏資料夾的 REST 呼叫、解鎖視窗、進階分頁只在沙盒用模擬的 Drive 與 jsdom 驗證，
  *                      沒有連過真實 Google，也沒在真機實測（含 PBKDF2 60 萬次在手機上的耗時、QR 掃描），需真機確認。
  */
 (function () {
   'use strict';
   var W = window, D = document, LS = W.localStorage;
-  var VERSION = '1.0.0', MIN_PASS = 10, K_LOC = 'nova_vault_loc', K_IDS = 'nova_vault_ids', K_FAIL = 'nova_vault_fail';
+  var VERSION = '1.0.1', MIN_PASS = 10, K_LOC = 'nova_vault_loc', K_IDS = 'nova_vault_ids', K_FAIL = 'nova_vault_fail';
   var API = 'https://www.googleapis.com/drive/v3/files', UP = 'https://www.googleapis.com/upload/drive/v3/files';
   var key = null, flags = { need_new_pass: false, need_rejoin: false }, hint = {}, ids = loadIds(), modal = null;
 
@@ -291,7 +292,7 @@
       top.appendChild(area); showCard(); return;
     }
     if (!st.unlocked) {
-      top.appendChild(hintP('🔒 資料保管已鎖定：跨裝置同步暫停中，解鎖後才會出現同步設定。'));
+      top.appendChild(hintP('🔒 資料保管已鎖定'));
       top.appendChild(unlockForm(again)); return;
     }
     top.appendChild(hintP('🔓 已解鎖：同步檔以 AES-256-GCM 加密，存在 Google Drive 的隱藏資料夾（Drive 網頁看不到）。'));
