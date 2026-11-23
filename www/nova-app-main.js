@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.16
-   最後更新：2026-11-22
+   目前版本：v1.5.17
+   最後更新：2026-11-24
 
    版本紀錄：
+   v1.5.17 - App v2.6.158：只改 NOVA_APP_VERSION 與 NOVA_CHANGELOG 一筆（資料保管隱藏式解鎖，對標桌面 nova-vault-ui.js v1.1.0；改動在 nova-vault.js v1.1.0 與 nova-google.js v1.9.1）；本檔程式沒有其他改動。
    v1.5.16 - App v2.6.157：只改 NOVA_APP_VERSION 與 NOVA_CHANGELOG 一筆（資料保管，對標桌面 desktop-patch v3.146.0；改動在新檔 nova-vault-core.js v1.0.0、nova-vault.js v1.0.0 與 nova-google.js v1.9.0）；本檔程式沒有其他改動。
    v1.5.15 - App v2.6.156（對標桌面 desktop-patch v3.135.0／v3.145.0、nova-presend.js v1.0.0）：
             ① 語音輪：handleSendMessage 一開始讀取並清除 window._novaVoiceTurnPending（語音辨識的送出計時器在呼叫前設定）→ _novaIsVoiceTurn；
@@ -142,10 +143,13 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.157';
+        const NOVA_APP_VERSION = '2.6.158';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.158', date: '2026-11-24', notes: [
+                '資料保管改成隱藏式解鎖（對標桌面 nova-vault-ui.js v1.1.0；nova-vault.js v1.1.0、nova-google.js v1.9.1；僅 www，不需重新打包原生）：開 App 不再跳出解鎖視窗，預設就是鎖定（不同步）。要同步時，連點頂列左上的 ∞ 三下，下方會出現一格暗碼小框，輸入後按鍵盤的 Enter／前往即解鎖（暗碼錯誤只會讓框變紅輕晃，不跳訊息；點框外面關閉）；已解鎖時再連點三下就立刻鎖定。已解鎖時 ∞ 中央會微微發黃光，鎖定或沒設定資料保管時沒有光。解鎖、鎖定、加入保管庫都不再跳提示；鎖定時的同步（含自動同步）一律靜默略過。也可以照舊到 Google 整合 → 🔐 進階 解鎖。App 被系統回收後會回到鎖定，需再解鎖一次。【未在真機實測】'
+            ] },
             { v: '2.6.157', date: '2026-11-22', notes: [
                 '資料保管（對標桌面 desktop-patch v3.146.0＋nova_vault.py；新檔 nova-vault-core.js v1.0.0、nova-vault.js v1.0.0，nova-google.js v1.9.0；僅 www，不需重新打包原生）：跨裝置同步檔（任務／筆記書包、AI 記憶、研發、Insight、生圖、Bot、金鑰、draw.io）加密後放進 Google Drive 的隱藏資料夾，雲端只看得到亂碼；要暗碼＋救援碼才打得開，加解密格式與桌面版完全相同。設定位置：Google 整合 → 🔐 進階（原本的「Drive 同步」分頁也收到這裡，資料保管鎖定時整個不顯示）。第一次使用：到「連接」分頁中斷連接再重新連接 Google 一次（多一項隱藏資料夾權限），然後在電腦版建立保管庫、手機用救援碼＋暗碼「加入」。每次開 App 會跳出解鎖視窗（可按「稍後」，同步暫停）。圖片不加密、仍在「NOVA 圖片」資料夾；舊的明文同步檔先保留，確認兩邊都解得開後在電腦版永久刪除。尚未在真機實測（含暗碼運算在手機上的耗時）。'
             ] },

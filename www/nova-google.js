@@ -1,4 +1,4 @@
-/* nova-google.js — v1.9.0 (2026-11-22)
+/* nova-google.js — v1.9.1 (2026-11-24)
  * 手機版 Google 整合（階段 1~3）：App 內 OAuth（PKCE，系統瀏覽器＋GitHub Pages 轉址頁＋nova120://oauth 深度連結）、
  *   ① Drive 雙向同步：檔名 NOVA_Sync_Bundle.json，與桌面版同格式（todos／notes／deletedIds 做 last-write-wins 合併，
  *      其餘欄位 documents／folders／chunks 原封不動保留，不會被手機覆蓋）。
@@ -8,6 +8,8 @@
  *   需要「Web 應用程式」類型的 OAuth 用戶端，並把轉址 URI（預設 https://kirishimatoka00.github.io/nova-android/oauth.html）加進該用戶端。
  * 介面：+選單「Google」鈕、設定頁「Google 整合」鈕 → #nova-google-modal。
  * 版本紀錄
+ *   v1.9.1 2026-11-24  App v2.6.158：資料保管鎖定時，syncNow（含手動「立即同步」與自動排程）一律靜默略過：只把狀態列寫成「🔒 資料保管已鎖定」，
+ *                      不再跳 toast、也不再自動打開解鎖視窗（對標桌面 nova-vault-ui.js v1.1.0；解鎖改成連點左上 ∞ 三下，見 nova-vault.js v1.1.0）。其他不變。
  *   v1.9.0 2026-11-22  App v2.6.157：資料保管（對標桌面 main.py v0.8.79＋nova_vault.py；新檔 nova-vault-core.js、nova-vault.js；僅 www，不需重新打包原生）：
  *                      ① 授權多一項 drive.appdata（Drive 隱藏資料夾，Google 歸類為非敏感權限；connect() 一律加上，不必勾選）；has('appdata') 只認這一項（完整 Drive 授權不算，Google 文件沒明說兩者通用）。
  *                         舊的授權不受影響（刷新 token 不帶 scope），只是要等重新連接一次才有隱藏資料夾權限。
@@ -213,7 +215,7 @@
 
   async function syncNow(manual) {
     if (syncing) return; if (!connected() || !canSync()) { if (manual) toast('⚠️ 請先連接 Google 並勾選 Drive'); return; }
-    if (vaultBlocked()) { setStatus('🔒 資料保管尚未解鎖，同步暫停'); if (manual) { toast('🔒 資料保管尚未解鎖，同步暫停', 5000); try { W.NovaVaultApp.openUnlock(); } catch (e) { /* */ } } return; }   // v1.9.0
+    if (vaultBlocked()) { setStatus('🔒 資料保管已鎖定'); return; }   // v1.9.1：鎖定時一律靜默略過（不跳提示、不開解鎖框；對標桌面 nova-vault-ui.js v1.1.0）
     syncing = true; setStatus('同步中…');
     try {
       var todos = (await W.loadStoreFromDB('todos')).map(function (t) { return Object.assign({}, t, { _syncTs: t._syncTs || t.id || 0 }); });
@@ -633,7 +635,7 @@
   function close() { var m = D.getElementById('nova-google-modal'); if (m) m.style.display = 'none'; }
   W.NovaGoogle = { _raw: api, _token: accessToken, _has: has, _connected: connected, _drive: { find: async function (n) { return await findByName(n); }, read: readJsonFile, write: writeNamed, trash: trashFile }, schedule: schedule, open: open, close: close, tab: function (t) { tab = t; render(); }, connect: connect, disconnect: disconnect, sync: syncNow, isConnected: connected, api: apiJson,
     gmailList: gmailList, gmailRead: gmailRead, gmailDraft: gmailDraft, gmailSend: gmailSend, gmailTrash: gmailTrash, calendarList: calendarList, calendarCreate: calendarCreate, calendarUpdate: calendarUpdate, docsWrite: docsWrite, grantedList: grantedList, _buildRaw: buildRaw, noteToDoc: noteToDoc, docToNote: docToNote, handleRedirect: handleRedirect,
-    _saveCfg: _saveCfg, _paste: _paste, _gmailLoad: _gmailLoad, _gmailOpen: _gmailOpen, _gmailBack: _gmailBack, _gmailAI: _gmailAI, _gmailNote: _gmailNote, _n2d: _n2d, _d2n: _d2n, _passSet: _passSet, _passClear: _passClear, VERSION: '1.9.0' };
+    _saveCfg: _saveCfg, _paste: _paste, _gmailLoad: _gmailLoad, _gmailOpen: _gmailOpen, _gmailBack: _gmailBack, _gmailAI: _gmailAI, _gmailNote: _gmailNote, _n2d: _n2d, _d2n: _d2n, _passSet: _passSet, _passClear: _passClear, VERSION: '1.9.1' };
 
   /* 入口：+選單按鈕、設定頁按鈕、深度連結 */
   function addEntries() {
