@@ -1,7 +1,9 @@
 /* ═════════════════════════════════════════════
    nova-jev-ui.js — NOVA Android 的 Jev 設定頁＋與技能／自主任務的銜接（跟 index.html 放同一個資料夾 www/）
-   版本：v1.2.0
+   版本：v1.3.0
    版本紀錄：
+   v1.3.0 - App v2.6.159：用途開關多一個「Nova Fusion 分派」（jev-f-route，對應 nova-jev.js 原本就有的 route 用途；nova-jev.js 的 loadUI／saveUI 本來就讀寫 jev-f-route，不用改）。
+            nova-fusion.js 在分派／自動模式用它判斷專長與難度、驗證分派結果；沒開就用關鍵字規則。校準表（tuneFeatures）也跟著列出這個用途。
    v1.2.0 - App v2.6.130（搭配 nova-jev.js Android v1.7.0，對標桌面 index.html v3.128.0 的設定頁）：
             ① 區塊改名「⚡ 快速判斷（Jev／Gemini Decision）」，新增「判斷供應者」（Jev／Gemini Decision 1／自動）與「影子模式」，附 Gemini 免費方案的隱私提醒；
             ② 「各用途門檻與判斷紀錄」表格（#jev-tune，由 nova-jev.js 產生；只列手機有接上的五個用途）＋「匯出判斷紀錄」（存到手機「文件/NOVA_Jev/」）／「清除紀錄」；
@@ -23,6 +25,7 @@
                  ['skill', '技能比對', '/ap 執行前，用 Jev 判斷已存技能能不能套用到這次任務（快、便宜）；不確定才問 AI。'],
                  ['params', '技能參數建議', '存技能設定參數時，「⚡ Jev 建議」會判斷哪些值下次會變。'],
                  ['partial', '半成品步驟篩選', '存成半成品時，建議取消冗餘／試探性的步驟。'],
+                 ['route', 'Nova Fusion 分派', '主模型選 Nova Fusion 時，用 Jev 判斷每題需要哪種專長與多難，並驗證分派的回答；不合格自動升級成平行綜合。沒開就用關鍵字判斷。'],
                  ['dispatch', '智慧分派', '一般對話送出前，用 Jev 判斷要不要派專家並行處理（需先在「多專家 → 並行作業」開啟「智慧分派」）；不確定才問 AI。']];
 
     function mk(tag, css, txt) { var e = document.createElement(tag); if (css) e.style.cssText = css; if (txt != null) e.textContent = txt; return e; }

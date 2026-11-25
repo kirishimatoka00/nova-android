@@ -1,9 +1,21 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.17
-   最後更新：2026-11-24
+   目前版本：v1.5.18
+   最後更新：2026-11-25
 
    版本紀錄：
+   v1.5.18 - App v2.6.159：Nova Fusion（綜合模型）接線（對標桌面 nova-app-main.js v1.31.0／desktop-patch v3.147.0；搭配新檔 nova-fusion.js Android v1.0.0、
+            nova-settings-ui.js v1.4.0、nova-jev-ui.js v1.3.0；僅 www，不需重新打包原生）：
+            ① fetchAIResponse 最前面（在金鑰檢查之前）：model === 'fusion' 時整個交給 NovaFusion.respond(userText, options)；缺 nova-fusion.js 時退回 Gemini。
+            ② 子模型覆寫補齊：Gemini 分支讀 options.geminiModelOverride（圖片意圖判斷的三處也看覆寫值；有覆寫時不改全域 appState.geminiModel）、
+               OpenAI 分支讀 options.gptModelOverride、Grok 分支讀 options.grokModelOverride（DeepSeek 原本就有 deepseekModelOverride）。
+               Fusion 平行呼叫不同子模型時不用改全域選單，互不干擾；沒傳覆寫時行為與 v1.5.17 完全相同。
+            ③ 主聊天送出（handleSendMessage 唯一的 API 呼叫）多傳 rawUserText: text——Fusion 靠它分辨「主聊天那一次」與內部呼叫（摘要、規劃、翻譯等只交給主控模型）。
+            ④ MODEL_CONFIG 加 fusion（名稱 Nova Fusion、ph-atom 圖示）。
+            ⑤ 工具呼叫（novaRunToolChat／novaFcShouldAuto，含 /mcp）：主模型是 Fusion 時用 _novaFusionAsDriver() 暫時把 currentModel／子模型換成
+               NovaFusion.toolModel()（清單裡第一個可用的 Gemini 或 Grok；私密對話只取 Grok），結束後一定還原；沒有就不走工具呼叫（/mcp 會提示原因）。
+            ⑥ 快速切換指令 /nf（切到 Nova Fusion），斜線選單同步加入。
+            ⑦ NOVA_APP_VERSION 2.6.159、NOVA_CHANGELOG 一筆。
    v1.5.17 - App v2.6.158：只改 NOVA_APP_VERSION 與 NOVA_CHANGELOG 一筆（資料保管隱藏式解鎖，對標桌面 nova-vault-ui.js v1.1.0；改動在 nova-vault.js v1.1.0 與 nova-google.js v1.9.1）；本檔程式沒有其他改動。
    v1.5.16 - App v2.6.157：只改 NOVA_APP_VERSION 與 NOVA_CHANGELOG 一筆（資料保管，對標桌面 desktop-patch v3.146.0；改動在新檔 nova-vault-core.js v1.0.0、nova-vault.js v1.0.0 與 nova-google.js v1.9.0）；本檔程式沒有其他改動。
    v1.5.15 - App v2.6.156（對標桌面 desktop-patch v3.135.0／v3.145.0、nova-presend.js v1.0.0）：
@@ -143,10 +155,15 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.158';
+        const NOVA_APP_VERSION = '2.6.159';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.159', date: '2026-11-25', notes: [
+                '新增 Nova Fusion（綜合模型，對標桌面 desktop-patch v3.147.0）：主模型選單最前面多一個「⚛ Nova Fusion」（快速指令 /nf）。它不是新模型，而是把你在 設定 › 模型與金鑰 › ⚛ Nova Fusion 排好的「組成清單」（Gemini／Grok／OpenAI／DeepSeek 各子模型＋Groq、Cohere、Local API）組成一個：分派＝每題挑一個最適合的成員回答（依成員的專長：通用／程式／推理／即時資訊／寫作／看圖）；平行綜合＝同時問最多 N 個再整合成一份；搶答＝同時問、取最快的；自動＝一般題分派、複雜題平行綜合。手機預設「分派」（每題只呼叫一個模型），平行綜合與搶答的費用與流量約為 N 倍。只有主聊天送出的那一次會分派／綜合，摘要、翻譯、自主任務規劃等內部呼叫只交給主控模型。',
+                '私密對話中 Nova Fusion 只使用 Grok 成員（沒有 Grok 成員時改用私密對話的 Grok 型號；沒有 Grok 金鑰會直接提示），也不使用 Jev 判斷。',
+                '「Jev 驗證分派結果」需要在 設定 › Agent 與自主任務 › 快速判斷 打開「Nova Fusion 分派」（新開關）；沒開時專長與難度改用關鍵字判斷。工具呼叫（MCP／NOVA 工具）由清單裡第一個 Gemini 或 Grok 成員負責。【只用假模型測過，未在真機與真實金鑰上實測】'
+            ] },
             { v: '2.6.158', date: '2026-11-24', notes: [
                 '資料保管改成隱藏式解鎖（對標桌面 nova-vault-ui.js v1.1.0；nova-vault.js v1.1.0、nova-google.js v1.9.1；僅 www，不需重新打包原生）：開 App 不再跳出解鎖視窗，預設就是鎖定（不同步）。要同步時，連點頂列左上的 ∞ 三下，下方會出現一格暗碼小框，輸入後按鍵盤的 Enter／前往即解鎖（暗碼錯誤只會讓框變紅輕晃，不跳訊息；點框外面關閉）；已解鎖時再連點三下就立刻鎖定。已解鎖時 ∞ 中央會微微發黃光，鎖定或沒設定資料保管時沒有光。解鎖、鎖定、加入保管庫都不再跳提示；鎖定時的同步（含自動同步）一律靜默略過。也可以照舊到 Google 整合 → 🔐 進階 解鎖。App 被系統回收後會回到鎖定，需再解鎖一次。【未在真機實測】'
             ] },
@@ -2256,7 +2273,8 @@ async function encodeMp3(audioBuffer) {
         };
         
         const MODEL_CONFIG = {
-            gemini: { name: 'Gemini', color: 'text-blue-400', bg: 'bg-blue-600', icon: 'ph-globe' }, grok: { name: 'Grok', color: 'text-slate-100', bg: 'bg-slate-600', icon: 'ph-lightning' }, groq: { name: 'Groq', color: 'text-rose-400', bg: 'bg-rose-600', icon: 'ph-rocket' }, cohere: { name: 'Cohere', color: 'text-violet-400', bg: 'bg-violet-600', icon: 'ph-cpu' }, gpt: { name: 'OpenAI', color: 'text-emerald-400', bg: 'bg-emerald-600', icon: 'ph-cpu' }, local: { name: 'Local API', color: 'text-lime-400', bg: 'bg-lime-600', icon: 'ph-desktop' }, deepseek: { name: 'DeepSeek', color: 'text-sky-400', bg: 'bg-cyan-700', icon: 'ph-fish' }
+            gemini: { name: 'Gemini', color: 'text-blue-400', bg: 'bg-blue-600', icon: 'ph-globe' }, grok: { name: 'Grok', color: 'text-slate-100', bg: 'bg-slate-600', icon: 'ph-lightning' }, groq: { name: 'Groq', color: 'text-rose-400', bg: 'bg-rose-600', icon: 'ph-rocket' }, cohere: { name: 'Cohere', color: 'text-violet-400', bg: 'bg-violet-600', icon: 'ph-cpu' }, gpt: { name: 'OpenAI', color: 'text-emerald-400', bg: 'bg-emerald-600', icon: 'ph-cpu' }, local: { name: 'Local API', color: 'text-lime-400', bg: 'bg-lime-600', icon: 'ph-desktop' }, deepseek: { name: 'DeepSeek', color: 'text-sky-400', bg: 'bg-cyan-700', icon: 'ph-fish' },
+            fusion: { name: 'Nova Fusion', color: 'text-amber-400', bg: 'bg-orange-600', icon: 'ph-atom' }   // v1.5.18（App v2.6.159）：綜合模型（nova-fusion.js）
         };
         function getTime() { return new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}); }
         
@@ -8595,7 +8613,8 @@ msg.files : (msg.file ? [msg.file] : []);
             '/gpt6sol': { model: 'gpt',  gptModel: 'gpt-6.1-sol',               label: 'OpenAI GPT-6.1 Sol' },
             '/ds':    { model: 'deepseek', deepseekModel: 'deepseek-v4-pro',   label: 'DeepSeek V4 Pro' },       // v1.4.4（同桌面）
             '/dsf':   { model: 'deepseek', deepseekModel: 'deepseek-flash',    label: 'DeepSeek V4.1 Flash' },
-            '/coh':   { model: 'cohere',                                       label: 'Cohere' }
+            '/coh':   { model: 'cohere',                                       label: 'Cohere' },
+            '/nf':    { model: 'fusion',                                       label: 'Nova Fusion（綜合模型）' }   // v1.5.18（App v2.6.159）
         };
         // 選單用的指令清單：arg=true 代表後面要接內容（點選後只填入輸入框）；否則點選即執行
         window.NOVA_SLASH_MENU = [
@@ -8620,7 +8639,8 @@ msg.files : (msg.file ? [msg.file] : []);
             { c: '/gk',   d: '切換：Grok 智慧切換' },
             { c: '/gpt',  d: '切換：OpenAI GPT-6 Luna' },
             { c: '/gpt6sol', d: '切換：OpenAI GPT-6.1 Sol' },
-            { c: '/coh',  d: '切換：Cohere' }
+            { c: '/coh',  d: '切換：Cohere' },
+            { c: '/nf',   d: '切換：Nova Fusion（綜合模型）' }   // v1.5.18
         ];
         (function () {
             // v2.6.38：提示貼在輸入卡片「上方」（不蓋打字區）；可上下滑動，手指滑動不會選到項目，輕點才選；碰到選單不會被 blur 收掉。
@@ -9067,6 +9087,31 @@ msg.files : (msg.file ? [msg.file] : []);
                 return true;
             } catch (e) { return false; }
         };
+        // ★ v1.5.18（App v2.6.159）：Nova Fusion 當主模型時，工具呼叫暫時交給 NovaFusion.toolModel()（清單裡第一個 Gemini／Grok；私密對話只取 Grok），結束後還原
+        async function _novaFusionAsDriver(fn, onNone) {
+            if (appState.currentModel !== 'fusion') return fn();
+            const t = (window.NovaFusion && typeof window.NovaFusion.toolModel === 'function') ? window.NovaFusion.toolModel() : null;
+            if (!t) { if (onNone) onNone(); return false; }
+            const o = { m: appState.currentModel, g: appState.geminiModel, k: appState.grokModel };
+            appState.currentModel = t.provider;
+            if (t.provider === 'gemini') appState.geminiModel = t.id; else appState.grokModel = t.id;
+            try { return await fn(); }
+            finally {
+                if (appState.currentModel === t.provider) appState.currentModel = o.m;   // 期間使用者自己換了模型就不蓋掉
+                if (appState.geminiModel === t.id) appState.geminiModel = o.g;
+                if (appState.grokModel === t.id) appState.grokModel = o.k;
+            }
+        }
+        window._novaFusionAsDriver = _novaFusionAsDriver;
+        (function () {
+            const _rtc = window.novaRunToolChat, _sa = window.novaFcShouldAuto;
+            window.novaRunToolChat = function (text, opts) {
+                return _novaFusionAsDriver(() => _rtc(text, opts), function () {
+                    if (opts && opts.force) addMessage('⚠️ Nova Fusion 的組成清單裡沒有可用的 Gemini／Grok 模型（私密對話只能用 Grok），無法使用工具呼叫；請在 設定 › 模型與金鑰 › ⚛ Nova Fusion 加入，或先切換模型', 'system');
+                });
+            };
+            window.novaFcShouldAuto = function (text, hasFile) { return _novaFusionAsDriver(() => _sa(text, hasFile)); };
+        })();
 
         // ── 設定頁「🔌 工具」 ──
         function _fcEl(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
@@ -17186,7 +17231,7 @@ if (appState.deepDiveMode) { systemPromptAddon = "【深度探究模式開啟 - 
                 try {
                     // v2.6.19：翻譯不再把全域模型換成 Live 專用的 gemini-3.1-flash-live-preview（2026-11-17 關閉）；
                     //         改走一般文字模型並支援「模型不可用就換下一個」，不論成功失敗都會還原原本的模型。
-                    const _novaCallOpts = { enableSearch: enableSearchTool, disableSearch: !enableSearchTool && injectedContext !== "", files: filesDataToPass, isAnalysis: !!appState.pendingAnalyzeContextId, intentHints: _intentHints };
+                    const _novaCallOpts = { enableSearch: enableSearchTool, disableSearch: !enableSearchTool && injectedContext !== "", files: filesDataToPass, isAnalysis: !!appState.pendingAnalyzeContextId, intentHints: _intentHints, rawUserText: text };   // v1.5.18：rawUserText 給 Nova Fusion 分辨主聊天
                     if (appState.translateMode !== 'off' && modelToUse === 'gemini') {
                         finalRes = await _novaRunWithTranslateModel(() => fetchAIResponse(promptToSent, modelToUse, _novaCallOpts));
                     } else {
@@ -17638,6 +17683,12 @@ if (appState.pendingAnalyzeContextId) {
         }
 
         async function fetchAIResponse(userText, model, options = {}) {
+            // ★ v1.5.18（App v2.6.159）：Nova Fusion（綜合模型）——由 nova-fusion.js 決定這次問哪些模型、怎麼合併，它再用真正的供應者＋子模型覆寫呼叫回這個函式
+            if (model === 'fusion') {
+                if (window.NovaFusion && typeof window.NovaFusion.respond === 'function') return await window.NovaFusion.respond(userText, options);
+                console.warn('[NOVA] 找不到 nova-fusion.js，Nova Fusion 暫時改用 Gemini');
+                model = 'gemini';
+            }
             // ★ 從 handleSendMessage 傳入的通用意圖分類結果（_intentHints），
             //   若未提供（例如二輪 skill_call follow-up 呼叫）則用安全預設值
             const _intentHints = options.intentHints || {
@@ -17714,7 +17765,7 @@ if (appState.pendingAnalyzeContextId) {
                 const _preGenVerb = /(生成|產生|製作|幫我畫|幫你畫|幫我做|畫一張|畫出|create|make|draw|generate)/i.test(userText);
                 const _preImgNoun = /(圖片|照片|圖像|插圖|海報|image|photo|picture|illustration|poster)/i.test(userText);
                 const _preExcluded = /(圖表|chart|graph|流程圖|架構圖|示意圖|關係圖|程式碼|code|代碼|公式|圖例|legend)/i.test(userText);
-                const _preGeminiModel = appState.geminiModel || '';
+                const _preGeminiModel = options.geminiModelOverride || appState.geminiModel || '';   // v1.5.18：子模型覆寫
                 const _preIsImageIntent = (_preGenVerb && _preImgNoun && !_preExcluded)
                     || _preGeminiModel.includes('-image')
                     || _preGeminiModel.includes('nano-banana')
@@ -17741,13 +17792,13 @@ if (appState.pendingAnalyzeContextId) {
 
             // ★ 當用戶已手動選擇圖片模型時，一律視為圖片生成意圖
             const _isImageModelSelected = (() => {
-                const _m = appState.geminiModel || '';
+                const _m = options.geminiModelOverride || appState.geminiModel || '';   // v1.5.18
                 return _m.includes('-image') || _m.includes('nano-banana') || _m.includes('imagen');
             })();
             // ★ Resolution picker 僅限 gemini-3 系列（3.1-flash-image / 3.1-pro-image）
             //   gemini-2.5-flash-image 的 imageConfig 不支援解析度/比例參數，跳過選擇器
             const _isGemini3ImageModel = (() => {
-                const _m = appState.geminiModel || '';
+                const _m = options.geminiModelOverride || appState.geminiModel || '';   // v1.5.18
                 return (_m === 'gemini-nano-banana-2.1' || _m === 'gemini-3-pro-image' || _m === 'gemini-3.1-pro-image');   // v2.6.19
             })();
 
@@ -17765,8 +17816,10 @@ if (appState.pendingAnalyzeContextId) {
             }
 
             if(model === 'gemini') {
-                appState.geminiModel = window._novaMigrateGeminiId(appState.geminiModel);   // v2.6.19
-                let selectedModelName = appState.geminiModel;
+                // v1.5.18：有子模型覆寫（Nova Fusion 平行呼叫）時只用覆寫值，不動全域 appState.geminiModel
+                let selectedModelName;
+                if (options.geminiModelOverride) selectedModelName = window._novaMigrateGeminiId(options.geminiModelOverride);
+                else { appState.geminiModel = window._novaMigrateGeminiId(appState.geminiModel); selectedModelName = appState.geminiModel; }   // v2.6.19
                 let isAutoRouted = false;
 
                     // ============================================================
@@ -18275,7 +18328,7 @@ if (appState.pendingAnalyzeContextId) {
 
                     let ep = '', mName = '';
                     if(model === 'groq') { ep = 'https://api.groq.com/openai/v1/chat/completions'; mName = 'llama-3.3-70b-versatile'; }
-                    else { ep = 'https://api.openai.com/v1/chat/completions'; mName = appState.gptModel || 'gpt-6-luna'; }   // v2.6.19：改用子模型選單的值
+                    else { ep = 'https://api.openai.com/v1/chat/completions'; mName = options.gptModelOverride || appState.gptModel || 'gpt-6-luna'; }   // v2.6.19：改用子模型選單的值；v1.5.18：子模型覆寫
 
                     const res = await fetchWithTimeout(ep, { method:'POST', headers:{'Content-Type':'application/json', 'Authorization':`Bearer ${key}`}, body: JSON.stringify({model:mName, messages: messagesPayload}) });
                     const resText = await res.text(); let data; try { data = JSON.parse(resText); } catch(e) { throw new Error(`API 異常: ${resText.substring(0, 50)}`); }
@@ -18289,7 +18342,7 @@ if (appState.pendingAnalyzeContextId) {
                 } 
                 else if (model === 'grok') {
                     const myProxy = 'https://grokcaller.kirishimatoka00.workers.dev/'; 
-                    let mName = appState.grokModel || 'grok-multi'; 
+                    let mName = options.grokModelOverride || appState.grokModel || 'grok-multi';   // v1.5.18：子模型覆寫
                     let isGrokAutoRouted = false;
 
                     if (isImageIntent && !mName.includes('imagine')) {
