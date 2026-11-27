@@ -1,9 +1,16 @@
 /* ═══════════════════════════════════════════════════════════
    nova-fusion.js — Nova Fusion（綜合模型）【NOVA Android 版】（跟 index.html 放同一個資料夾 www/）
-   目前版本：Android v1.0.0
-   最後更新：2026-11-25
+   目前版本：Android v1.1.0
+   最後更新：2026-11-27
 
    版本紀錄：
+   Android v1.1.0（App v2.6.160，2026-11-27）- 跟上桌面 nova-fusion.js v1.1.0（desktop-patch v3.150.0；僅 www，不需重新打包原生）：
+            ① 新增第五種模式「對抗審查」：依專長挑一個成員回答 → 「審查模型」只看問題與回答逐條挑錯（沒問題回 NO_ISSUES；審查不搜尋、不帶附檔）
+               → 有問題交回原回答者修正。費用約單一模型的 2～3 倍，比平行綜合省。審查或修正失敗都退回第一份回答。設定頁多「審查模型」，統計表多「負責審查」。
+               私密對話（Android ②）：審查模型也只從 Grok 成員裡挑（criticId 改用 allowed()）；只有一個 Grok 成員時沒有第二個模型可審查，直接用第一份回答。
+            ② 使用者按停止或用 /btw 插話時（nova-app-main.js v1.5.19 遞增 window._novaStopSeq），各模式不再換下一個模型、也不再做綜合／審查／修正，
+               直接以「使用者已手動停止」結束。手機原本沒有停止鈕；v1.5.19 起只有 /btw 會觸發（並真的中斷進行中的連線）。
+            Android v1.0.0 的差異（預設「分派」、私密對話只用 Grok、手機版設定介面）全部保留。【只用假模型測過，未在真機與真實金鑰上實測】
    Android v1.0.0（App v2.6.159，2026-11-25）- 以桌面 nova-fusion.js v1.0.0 為底移植（搭配 nova-app-main.js v1.5.18、nova-settings-ui.js v1.4.0、nova-jev-ui.js v1.3.0、index.html v2.6.159；
             僅 www，不需重新打包原生）。判斷、分派、平行綜合、搶答、統計的邏輯與桌面相同，手機版的差異：
             ① 預設模式改成「分派」（每題只呼叫一個模型；行動網路下平行綜合／搶答的費用與流量是 N 倍）。設定過的照舊。
@@ -16,6 +23,16 @@
             【誠實限制】只在電腦上用假的 fetchAIResponse／假的 Jev 測過四種模式、私密對話限制、附檔過濾與失敗退回，沒有用真實金鑰在手機上實測；
               App 切到背景時 WebView 可能被暫停，平行綜合等待中的呼叫會逾時，綜合失敗會退回第一份草稿。
    ── 以下為桌面版 nova-fusion.js 的版本紀錄 ──
+   v1.1.0 - 新增第五種模式「對抗審查」（搭配 index.html desktop-patch v3.150.0；引擎不用重新打包）：
+            ① 回答：跟「分派」一樣依專長挑一個成員回答（失敗就換下一個）。
+            ② 挑錯：「審查模型」只看問題與回答，逐條列出事實／計算／邏輯／程式 bug／漏答／沒根據的說法；沒問題就回 NO_ISSUES。
+               審查時不搜尋、不帶附檔。審查模型可在設定指定；沒指定就自動挑「跟回答者不同家」的成員（優先專長是推理或程式）。
+            ③ 修正：有問題時交回原本的回答者，依審查意見修正（審查者自己錯了就保留原內容）；沒問題就直接用第一份回答。
+            費用約為單一模型的 2～3 倍，比平行綜合省。審查失敗或修正失敗都會退回第一份回答，不會讓整題失敗。
+            回覆註記多「→ 審查：○○（N 項，已修正）／（沒有問題）」；統計表多「負責審查」欄；設定頁多「審查模型」。
+            「自動」模式的行為不變（一般題分派、複雜題平行綜合）。
+            另：使用者按「停止」或用 /btw 插話時（nova-app-main.js v1.34.0 遞增 window._novaStopSeq），各模式不再換下一個模型、也不再做綜合／審查／修正，
+            直接以「使用者已手動停止」結束（原本會把停止當成該模型失敗，繼續呼叫下一個）。
    v1.0.0 - 新檔（搭配 index.html desktop-patch v3.147.0、nova-app-main.js v1.31.0；引擎不用重新打包）。
             【是什麼】主模型選單多一個「Nova Fusion」：不是新的模型，而是由這裡決定每一題要問「組成清單」裡的哪幾個模型、怎麼合併。
               清單可以放所有能用的文字模型（Gemini／Grok／OpenAI／DeepSeek 各子模型＋Groq、Cohere、Local API），
@@ -42,7 +59,7 @@
    ═══════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
   var CFG_KEY = 'nova_fusion_cfg', STATS_KEY = 'nova_fusion_stats';
 
   var ROLES = [
@@ -60,7 +77,8 @@
     ['auto', '自動（一般題分派、複雜題平行綜合）'],
     ['route', '分派（每題一個最適合的模型）'],
     ['moa', '平行綜合（多個模型同時回答，再整合）'],
-    ['race', '搶答（同時問，取最快的回答）']
+    ['race', '搶答（同時問，取最快的回答）'],
+    ['review', '對抗審查（一個回答、另一個挑錯，再修正）']   // ★ v1.1.0
   ];
   var EXTRA = [
     { id: 'groq', label: 'Groq（GPT-OSS 120B）', provider: 'groq' },
@@ -141,7 +159,7 @@
 
   /* ── 設定 ── */
   function defaults() {
-    return { v: 1, mode: 'route', members: [], driver: '', aggregator: '', moaMax: 3, timeoutSec: 90, verify: true, footnote: true };
+    return { v: 1, mode: 'route', members: [], driver: '', aggregator: '', critic: '', moaMax: 3, timeoutSec: 90, verify: true, footnote: true };
   }
   function suggestMembers() {
     var out = [], used = {};
@@ -184,6 +202,17 @@
     if (d) return d;
     return pool && pool.length ? pool[0] : '';
   }
+  // ★ v1.1.0：對抗審查的審查模型——有指定就用；沒指定就挑「跟回答者不同家」的成員（優先專長是推理／程式），再不行就清單裡任何另一個成員
+  function criticId(c, pool, answerer) {
+    c = c || getConfig();
+    if (c.critic && allowed(c.critic) && c.critic !== answerer) return c.critic;   // Android ②
+    var a = activeMembers(c), ap = providerOf(answerer);
+    var cand = a.filter(function (m) { return m.model !== answerer && pool.indexOf(m.model) >= 0; });
+    var pick = cand.filter(function (m) { return providerOf(m.model) !== ap && (m.role === 'reasoning' || m.role === 'code'); })[0]
+      || cand.filter(function (m) { return providerOf(m.model) !== ap; })[0] || cand[0]
+      || a.filter(function (m) { return m.model !== answerer; })[0];
+    return pick ? pick.model : '';
+  }
   // 原生 Function Calling 用的模型：清單裡第一個可用的 Gemini／Grok（主控是 Gemini／Grok 就用主控）
   function toolModel() {
     var c = getConfig(), d = driverId(c);
@@ -208,7 +237,7 @@
   function noteModel(id, ok, ms, extra) {
     var s = statsLoad(), m = s.models[id] || (s.models[id] = { calls: 0, ok: 0, fail: 0, ms: 0, picked: 0, agg: 0 });
     m.calls++; if (ok) { m.ok++; m.ms += ms || 0; } else m.fail++;
-    if (extra === 'picked') m.picked++; if (extra === 'agg') m.agg++;
+    if (extra === 'picked') m.picked++; if (extra === 'agg') m.agg++; if (extra === 'critic') m.critic = (m.critic || 0) + 1;
     statsSave();
   }
   function noteMode(mode) { var s = statsLoad(); s.modes[mode] = (s.modes[mode] || 0) + 1; statsSave(); }
@@ -225,7 +254,10 @@
     return r && typeof r === 'object' ? r : { text: '', sources: [] };
   }
   function emptyText(t) { t = String(t || '').trim(); return !t || t === '(無回傳文字)' || t === '無回應' || t === '(無文字)'; }
+  function stopErr() { var e = new Error('使用者已手動停止'); e.userStop = true; return e; }
+  function stopped(options) { return options && options._fusionStopSeq !== undefined && (window._novaStopSeq || 0) !== options._fusionStopSeq; }
   async function callMember(id, userText, options, timeoutMs, extra) {
+    if (stopped(options)) throw stopErr();   // ★ v1.1.0：使用者按了停止（或 /btw 插話）→ 不再呼叫下一個模型
     var p = providerOf(id), t0 = now();
     var opts = Object.assign({}, options || {}, overridesFor(id), { _novaFusionInner: true });
     try {
@@ -235,6 +267,7 @@
       noteModel(id, true, ms, extra);
       return { id: id, provider: p, text: String(r.text || ''), sources: Array.isArray(r.sources) ? r.sources : [], file: r.file || null, ms: ms, raw: r };
     } catch (e) {
+      if (stopped(options) || /使用者已手動停止/.test(String((e && e.message) || ''))) throw stopErr();
       noteModel(id, false, 0);
       var err = new Error(labelOf(id) + '：' + ((e && e.message) || e));
       err.modelId = id;
@@ -331,6 +364,7 @@
     var used = trace.used.map(labelOf).join('＋');
     var s = '\n\n*⚡ Nova Fusion｜' + modeName(trace.mode) + '：' + used;
     if (trace.agg) s += ' → 綜合：' + labelOf(trace.agg);
+    if (trace.critic) s += ' → 審查：' + labelOf(trace.critic) + (trace.issues ? '（' + trace.issues + ' 項，已修正）' : '（沒有問題）');
     if (trace.escalated) s += '（分派結果未通過驗證，已升級）';
     s += '｜' + (trace.ms / 1000).toFixed(1) + ' 秒*';
     return s;
@@ -338,6 +372,7 @@
   function finish(c, options, trace, text, results) {
     trace.ms = now() - trace.t0;
     LAST = { at: now(), mode: trace.mode, used: trace.used.slice(), agg: trace.agg || '', role: trace.role || '', level: trace.level || '', by: trace.by || '',
+             critic: trace.critic || '', issues: trace.issues || 0, fixer: trace.fixer || '',
              escalated: !!trace.escalated, fails: trace.fails.slice(0, 6), ms: trace.ms };
     statsLoad(); noteMode(trace.mode); statsSave();
     var file = null; results.some(function (r) { if (r.file) { file = r.file; return true; } return false; });
@@ -350,7 +385,7 @@
     var lastErr = null;
     for (var i = 0; i < order.length; i++) {
       try { var r = await callMember(order[i], userText, options, timeoutMs, 'picked'); if (trace) trace.used.push(order[i]); return r; }
-      catch (e) { lastErr = e; if (trace) trace.fails.push(e.message); console.warn('[NOVA][Fusion] ' + e.message + '，換下一個'); }
+      catch (e) { if (e && e.userStop) throw e; lastErr = e; if (trace) trace.fails.push(e.message); console.warn('[NOVA][Fusion] ' + e.message + '，換下一個'); }
     }
     throw lastErr || new Error('Nova Fusion 沒有可用的模型');
   }
@@ -361,6 +396,7 @@
     var settled = await Promise.all(picks.map(function (id) {
       return callMember(id, userText, options, timeoutMs).then(function (r) { return r; }, function (e) { trace.fails.push(e.message); return null; });
     }));
+    if (stopped(options)) throw stopErr();
     var drafts = (seed ? [seed] : []).concat(settled.filter(Boolean));
     drafts.forEach(function (d) { if (trace.used.indexOf(d.id) < 0) trace.used.push(d.id); });
     if (!drafts.length) throw new Error('Nova Fusion：平行綜合的模型全部失敗（' + trace.fails.join('；') + '）');
@@ -372,7 +408,7 @@
         var a = await callMember(aggOrder[i], aggPrompt(userText, drafts), aopt, Math.max(timeoutMs, 120000), 'agg');
         trace.agg = aggOrder[i];
         return { text: a.text, results: drafts.concat([a]) };
-      } catch (e) { trace.fails.push('綜合：' + e.message); }
+      } catch (e) { if (e && e.userStop) throw e; trace.fails.push('綜合：' + e.message); }
     }
     return { text: drafts[0].text, results: drafts };   // 綜合失敗：用第一份草稿
   }
@@ -388,6 +424,7 @@
           var sm = statsLoad().models[id]; if (sm) { sm.picked++; statsSave(); }   // 呼叫／成功已在 callMember 記過，這裡只多記「被採用」
           resolve(r);
         }, function (e) {
+          if (e && e.userStop && !done) { done = true; reject(e); return; }
           trace.fails.push(e.message);
           if (--left === 0 && !done) reject(new Error('Nova Fusion：搶答的模型全部失敗（' + trace.fails.join('；') + '）'));
         });
@@ -395,9 +432,60 @@
     });
   }
 
+  /* ── ★ v1.1.0：對抗審查 ── */
+  var NO_ISSUES = 'NO_ISSUES';
+  function critiquePrompt(raw, draft) {
+    return '你是一位嚴格的審查者。下面是使用者的問題，以及另一個 AI 寫好的回答。你的任務是「找錯」，不是重寫：\n'
+      + '1. 逐項檢查：事實或數字錯誤、計算或邏輯錯誤、程式碼的 bug 與邊界狀況、答非所問或漏掉使用者要求的部分、過度肯定但沒有根據的說法、不安全的建議。\n'
+      + '2. 每個問題寫成一行：「- [嚴重／中等／輕微] 位置或引述幾個字：問題是什麼；應該怎麼改」。只列真正的問題，不要挑措辭或風格。\n'
+      + '3. 如果找不到值得修改的問題，只回覆 ' + NO_ISSUES + ' 這個字，其他什麼都不要寫。\n'
+      + '4. 回答裡以 ``` 開頭的特殊區塊（nova-exec、data_tool、skill_call、drawio、nova-edit 等）是要執行的指令，只有內容確實錯了才指出。\n\n'
+      + '【使用者問題】\n' + short(raw, 8000) + '\n\n【待審查的回答】\n' + short(draft, 16000);
+  }
+  function revisePrompt(userText, draft, critique) {
+    return userText + '\n\n'
+      + '【Nova Fusion 修正指示】你先前針對上面這則訊息寫了下方的「初稿」，另一位審查者列出了下方的「審查意見」。請寫出給使用者的最終回答：\n'
+      + '1. 逐條判斷審查意見：確實是問題的就修正；審查者自己錯了的就保留原本正確的內容（不用跟使用者解釋）。\n'
+      + '2. 初稿裡沒被指出問題的部分盡量保留原樣，格式、語言、篇幅依照上面原本的要求。\n'
+      + '3. 直接回答使用者，不要提到「初稿」「審查」「模型」或這段指示。\n'
+      + '4. 以 ``` 開頭的特殊區塊（nova-exec、data_tool、skill_call、drawio、nova-edit、圖表或程式碼）同一種動作只保留一份；沒被指出錯誤就原封不動。\n\n'
+      + '━━ 初稿 ━━\n' + short(draft, 16000) + '\n\n━━ 審查意見 ━━\n' + short(critique, 6000);
+  }
+  function countIssues(t) { var m = String(t || '').match(/^\s*[-•*]\s*\[/gm); return m ? m.length : (String(t || '').trim() ? 1 : 0); }
+  async function review(pool, poolMembers, raw, userText, options, c, trace, j) {
+    var timeoutMs = c.timeoutSec * 1000;
+    var pick = poolMembers.filter(function (m) { return m.role === j.role; })[0] || poolMembers.filter(function (m) { return m.role === 'general'; })[0] || poolMembers[0];
+    var order = [pick.model].concat(pool).filter(function (id, i, a) { return a.indexOf(id) === i; });
+    var d = await single(order, userText, options, timeoutMs, trace);   // ① 回答
+    var critic = criticId(c, pool, d.id);
+    if (!critic) { trace.fails.push('沒有第二個可用的模型可以審查，直接用第一份回答'); return { text: d.text, results: [d] }; }
+    var copt = Object.assign({}, options, { enableSearch: false, disableSearch: true, files: undefined, file: undefined });
+    var cr;
+    try { cr = await callMember(critic, critiquePrompt(raw, d.text), copt, Math.max(timeoutMs, 120000), 'critic'); }   // ② 挑錯
+    catch (e) { if (e && e.userStop) throw e; trace.fails.push('審查：' + e.message); return { text: d.text, results: [d] }; }
+    trace.critic = critic;
+    var ct = String(cr.text || '').trim();
+    if (!ct || ct.replace(/[\s.。!！]/g, '').toUpperCase() === NO_ISSUES || (ct.indexOf(NO_ISSUES) >= 0 && ct.length < 40)) {
+      trace.issues = 0; return { text: d.text, results: [d] };
+    }
+    trace.issues = countIssues(ct);
+    var ropt = Object.assign({}, options, { enableSearch: false, disableSearch: true });
+    var fixOrder = [d.id].concat(order).filter(function (id, i, a) { return a.indexOf(id) === i; });
+    for (var i = 0; i < fixOrder.length; i++) {   // ③ 修正（回答者自己修；失敗換下一個）
+      try {
+        var f = await callMember(fixOrder[i], revisePrompt(userText, d.text, ct), ropt, Math.max(timeoutMs, 120000));
+        trace.fixer = fixOrder[i];
+        return { text: f.text, results: [d, f] };
+      } catch (e) { if (e && e.userStop) throw e; trace.fails.push('修正：' + e.message); }
+    }
+    trace.fails.push('修正失敗，用第一份回答');
+    return { text: d.text, results: [d] };
+  }
+
   /* ── 主入口：fetchAIResponse(…, 'fusion', options) 交到這裡 ── */
   async function respond(userText, options) {
     options = Object.assign({}, options || {});
+    if (options._fusionStopSeq === undefined) options._fusionStopSeq = window._novaStopSeq || 0;   // ★ v1.1.0
     var c = getConfig(), s = st();
     var members = activeMembers(c);
     var trace = { t0: now(), mode: c.mode, used: [], fails: [], agg: '', role: '', level: '', by: '' };
@@ -446,6 +534,14 @@
     var mode = c.mode;
     if (pool.length === 1) mode = 'route';
 
+    // ★ v1.1.0：對抗審查（需要至少兩個可用成員；只剩一個時上面已改成分派）
+    if (mode === 'review') {
+      var pmR = members.filter(function (m) { return pool.indexOf(m.model) >= 0; });
+      var jR = await judge(raw, pmR.map(function (m) { return m.role; }), kinds);
+      trace.mode = 'review'; trace.role = jR.role; trace.level = jR.level; trace.by = jR.by;
+      var rv = await review(pool, pmR, raw, userText, options, c, trace, jR);
+      return finish(c, options, trace, rv.text, rv.results);
+    }
     // ④ 判斷專長與難度（分派、自動才需要）
     if (mode === 'auto' || mode === 'route') {
       var poolMembers = members.filter(function (m) { return pool.indexOf(m.model) >= 0; });
@@ -548,7 +644,7 @@
     box.appendChild(top);
 
     box.appendChild(row('模式', select(MODES.map(function (m) { return [m[0], m[1]]; }), c.mode, function (v) { c.mode = v; commit(); }),
-      '手機預設「分派」（每題只呼叫一個模型）。平行綜合與搶答會同時呼叫多個模型，費用與流量約為單一模型的 N 倍（平行綜合再多一次綜合）；App 切到背景時進行中的呼叫可能逾時。'));
+      '手機預設「分派」（每題只呼叫一個模型）。平行綜合與搶答會同時呼叫多個模型，費用與流量約為單一模型的 N 倍（平行綜合再多一次綜合）；對抗審查約 2～3 倍（審查沒發現問題就只有 2 倍），回應時間也是 2～3 倍。App 切到背景時進行中的呼叫可能逾時。'));
     if (privNow()) box.appendChild(hint('🔒 目前在私密對話：Nova Fusion 只會使用清單裡的 Grok 成員（沒有 Grok 成員時改用私密對話的 Grok 型號），也不使用 Jev。', true));
 
     // 組成清單
@@ -593,6 +689,8 @@
       '內部呼叫（自主任務規劃、摘要、口譯…）只用它回答；失敗就依清單順序換下一個。目前：' + (driverId(c) ? labelOf(driverId(c)) : '沒有可用的模型')));
     box.appendChild(row('綜合模型', select(modelOptions(c.aggregator, '（跟主控模型相同）'), c.aggregator, function (v) { c.aggregator = v; commit(); }),
       '平行綜合時負責把各模型的回答整合成一份；建議選推理能力較強的。'));
+    box.appendChild(row('審查模型', select(modelOptions(c.critic, '（自動：挑跟回答者不同家的成員；私密對話只挑 Grok）'), c.critic, function (v) { c.critic = v; commit(); }),
+      '對抗審查時專門挑錯的模型；建議選推理能力強、而且跟主要回答者不同家的模型，比較不會有同樣的盲點。'));
     var tm = toolModel();
     box.appendChild(hint('工具呼叫（MCP／NOVA 工具的原生 Function Calling）由 ' + (tm ? labelOf(tm.id) : '—（清單裡沒有可用的 Gemini／Grok 模型，這類工具不會啟用）') + ' 負責。'));
 
@@ -612,7 +710,7 @@
     var S = statsLoad();
     if (LAST) {
       sc.appendChild(hint('最近一次（' + new Date(LAST.at).toLocaleString() + '）：' + modeName(LAST.mode) + '｜' + LAST.used.map(labelOf).join('＋')
-        + (LAST.agg ? ' → 綜合：' + labelOf(LAST.agg) : '') + (LAST.role ? '｜專長：' + roleName(LAST.role) : '') + (LAST.level ? '／難度：' + LAST.level : '')
+        + (LAST.agg ? ' → 綜合：' + labelOf(LAST.agg) : '') + (LAST.critic ? ' → 審查：' + labelOf(LAST.critic) + '（' + (LAST.issues ? LAST.issues + ' 項問題' : '沒有問題') + '）' : '') + (LAST.role ? '｜專長：' + roleName(LAST.role) : '') + (LAST.level ? '／難度：' + LAST.level : '')
         + (LAST.by ? '（' + LAST.by + '判斷）' : '') + (LAST.escalated ? '｜已升級' : '') + '｜' + (LAST.ms / 1000).toFixed(1) + ' 秒'));
       if (LAST.fails && LAST.fails.length) sc.appendChild(hint('失敗：' + LAST.fails.join('；'), true));
     } else sc.appendChild(hint('還沒有用過。'));
@@ -620,11 +718,11 @@
     if (ids.length) {
       var tw = el('div', { style: 'overflow-x:auto;margin-top:6px;' });
       var tb = el('table', { style: 'width:100%;font-size:12px;border-collapse:collapse;white-space:nowrap;' });
-      var hd = el('tr'); ['模型', '呼叫', '成功', '失敗', '被採用', '負責綜合', '平均秒數'].forEach(function (h) { hd.appendChild(el('th', { style: 'text-align:left;padding:2px 6px;opacity:.7;' }, h)); });
+      var hd = el('tr'); ['模型', '呼叫', '成功', '失敗', '被採用', '負責綜合', '負責審查', '平均秒數'].forEach(function (h) { hd.appendChild(el('th', { style: 'text-align:left;padding:2px 6px;opacity:.7;' }, h)); });
       tb.appendChild(hd);
       ids.sort(function (a, b) { return (S.models[b].calls || 0) - (S.models[a].calls || 0); }).forEach(function (id) {
         var m = S.models[id], tr = el('tr');
-        [labelOf(id), m.calls, m.ok, m.fail, m.picked, m.agg, m.ok ? (m.ms / m.ok / 1000).toFixed(1) : '—'].forEach(function (v) { tr.appendChild(el('td', { style: 'padding:2px 6px;' }, v)); });
+        [labelOf(id), m.calls, m.ok, m.fail, m.picked, m.agg, m.critic || 0, m.ok ? (m.ms / m.ok / 1000).toFixed(1) : '—'].forEach(function (v) { tr.appendChild(el('td', { style: 'padding:2px 6px;' }, v)); });
         tb.appendChild(tr);
       });
       tw.appendChild(tb); sc.appendChild(tw);
@@ -638,7 +736,7 @@
   window.NovaFusion = {
     version: VERSION, respond: respond, toolModel: toolModel, getConfig: getConfig, saveConfig: saveConfig, catalog: catalog, usable: usable,
     renderSettings: renderSettings, stats: function () { return statsLoad(); }, lastTrace: function () { statsLoad(); return LAST; },
-    _t: { heuristic: heuristic, compatible: compatible, fileKinds: fileKinds, providerOf: providerOf, aggPrompt: aggPrompt, driverId: driverId, aggregatorId: aggregatorId,
+    _t: { heuristic: heuristic, compatible: compatible, fileKinds: fileKinds, providerOf: providerOf, aggPrompt: aggPrompt, driverId: driverId, aggregatorId: aggregatorId, criticId: criticId, critiquePrompt: critiquePrompt, revisePrompt: revisePrompt,
           suggestMembers: suggestMembers, privNow: privNow, allowed: allowed, resetStats: function () { STATS = null; LAST = null; } }
   };
   function boot() { try { if (document.getElementById('nova-fusion-box')) renderSettings(); } catch (e) { console.warn('[Fusion] 設定頁', e); } }

@@ -1,9 +1,25 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.18
-   最後更新：2026-11-25
+   目前版本：v1.5.19
+   最後更新：2026-11-27
 
    版本紀錄：
+   v1.5.19 - App v2.6.160：跟上桌面 desktop-patch v3.150.0～v3.151.0（nova-app-main.js v1.34.0～v1.35.0；搭配 nova-fusion.js Android v1.1.0、新檔 nova-ask-panel.js
+            Android v1.0.0、新檔 nova-github.js Android v1.0.0、nova-settings-ui.js v1.4.1、index.html v2.6.160；僅 www，不需重新打包原生）：
+            ① /btw 插話「重構當前任務（目前模型）」：
+               ・handleSendMessage 開頭（在「思考中不能送出」之前）攔截「/btw 內容」→ window._novaBtw()。
+               ・回答中：對話多一則「💬 插話：…」→ 中斷目前的回答 → 等那一次結束（window._novaSendDoneP，最多 15 秒）→ 把「原本的問題＋【補充說明】」
+                 交給目前選的模型重新回答（原本附檔一起帶上、原本的問題不重複顯示；同一題連續插話累積成 1. 2. 3.）。被中斷的那一次不顯示錯誤訊息。
+               ・自主任務（novaAutoTask）執行中：novaAutoTask.addNote() 記下，下一回合判斷前併進任務目標並寫一筆歷史，由目前的判斷模型重新安排；不中斷正在做的那一步。
+                 判斷器是 Gemini Computer Use 時，目標改變會讓它重新開一段互動（伺服器端的前文不延續，靠歷史補上）。
+               ・沒有進行中的回答或任務：當一般訊息送出。斜線選單加 /btw；回答中打 /btw 時輸入框右側按鈕變成「插話」圖示。
+               ・中斷機制：fetchWithTimeout 在主聊天送出期間（window._novaChatTracking）把連線登記在 window._novaChatAbortControllers，
+                 /btw 以 abort('user_stop') 中斷並丟出「使用者已手動停止」；因為 CapacitorHttp 的原生 fetch 未必理會 signal，另外用 Promise.race 讓等待立刻結束。
+                 限制：回答期間同時進行的其他連線（例如背景同步）也會被一起中斷，下次會再重試。手機仍然沒有一般的「停止」鈕（只有 /btw）。
+               ・window._novaStopSeq 遞增 → Nova Fusion 不再換下一個模型、不再綜合／審查。
+            ② GitHub：_fcMcpHeaders 遇到 managed:'github' 的伺服器改向 NovaGitHub.headers() 要 Authorization／X-MCP-Tools（權杖不存在伺服器清單）；
+               沒有權杖就不連；設定頁的遠端 MCP 清單不重複顯示這一筆；「github」名稱保留給 GitHub 卡片。
+            ③ NOVA_APP_VERSION 2.6.160、NOVA_CHANGELOG 一筆。
    v1.5.18 - App v2.6.159：Nova Fusion（綜合模型）接線（對標桌面 nova-app-main.js v1.31.0／desktop-patch v3.147.0；搭配新檔 nova-fusion.js Android v1.0.0、
             nova-settings-ui.js v1.4.0、nova-jev-ui.js v1.3.0；僅 www，不需重新打包原生）：
             ① fetchAIResponse 最前面（在金鑰檢查之前）：model === 'fusion' 時整個交給 NovaFusion.respond(userText, options)；缺 nova-fusion.js 時退回 Gemini。
@@ -155,10 +171,16 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.159';
+        const NOVA_APP_VERSION = '2.6.160';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.160', date: '2026-11-27', notes: [
+                'Nova Fusion 新增「對抗審查」模式（對標桌面 v3.150.0）：一個模型回答、另一個模型（審查模型，可在設定指定，預設挑跟回答者不同家的）逐條挑錯，有問題再交回修正。費用約單一模型的 2～3 倍，比平行綜合省。私密對話只用 Grok 成員互相審查。',
+                '問問 Nova：在對話裡長按選取文字 → 長按選單最前面的「💡 問問 Nova」→ 開子視窗，自動帶入這個對話的摘要與你選的內容，可以針對這段追問。子視窗標題列的「保存」開關決定要不要保存（預設值在 ⚙；保存的可從 📚 打開繼續）；⚙ 可設定摘要模型與回答模型，預設都跟目前主模型相同，標題列下拉可只對這個子對話切換。「↩ 帶回主對話」把問答插回主對話。返回鍵關閉。私密對話一律只用 Grok。',
+                '/btw 插話：回答到一半時輸入「/btw 想補充或修改的事」→ 中斷目前的回答，把原本的問題加上插話內容交給目前的模型重新回答；自主任務進行中則在下一回合依新要求重新安排（不中斷正在做的那一步）。',
+                '連結 GitHub：設定 › 整合 › 工具與 MCP 新增 GitHub 卡片，貼上 Personal Access Token 連線後，用 /mcp 就能請 AI 建立 repository、commit、開 PR（只開放白名單工具，寫入動作每次先問你）。【以上四項只用假模型／模擬環境測過，未在真機與真實 GitHub 上實測】'
+            ] },
             { v: '2.6.159', date: '2026-11-25', notes: [
                 '新增 Nova Fusion（綜合模型，對標桌面 desktop-patch v3.147.0）：主模型選單最前面多一個「⚛ Nova Fusion」（快速指令 /nf）。它不是新模型，而是把你在 設定 › 模型與金鑰 › ⚛ Nova Fusion 排好的「組成清單」（Gemini／Grok／OpenAI／DeepSeek 各子模型＋Groq、Cohere、Local API）組成一個：分派＝每題挑一個最適合的成員回答（依成員的專長：通用／程式／推理／即時資訊／寫作／看圖）；平行綜合＝同時問最多 N 個再整合成一份；搶答＝同時問、取最快的；自動＝一般題分派、複雜題平行綜合。手機預設「分派」（每題只呼叫一個模型），平行綜合與搶答的費用與流量約為 N 倍。只有主聊天送出的那一次會分派／綜合，摘要、翻譯、自主任務規劃等內部呼叫只交給主控模型。',
                 '私密對話中 Nova Fusion 只使用 Grok 成員（沒有 Grok 成員時改用私密對話的 Grok 型號；沒有 Grok 金鑰會直接提示），也不使用 Jev 判斷。',
@@ -6216,6 +6238,9 @@ appState.currentModel, time: getTime(), sources, files: filesArr, actionData };
             // 使用者按下「⏹ 中斷任務」或輸入 /ap stop 時設為 true；round 迴圈會在每個檢查點看這個旗標，
             // 看到就儘快安全收尾停止，不會硬生生砍斷正在進行中的單一動作（避免留下不確定的中間狀態）。
             let cancelRequested = false;
+            // ★ v1.5.19（App v2.6.160）：/btw 插話——執行中補充／修改要求（window._novaBtw 呼叫 addNote）；每回合判斷前併進目標
+            let btwNotes = [];
+            function addNote(text) { if (running) btwNotes.push({ id: Date.now() + Math.random(), text: String(text || '').trim(), seen: false }); }
             function cancel() {
                 if (!running) { addMessage('ℹ️ 目前沒有正在執行中的自主任務。', 'system'); return; }
                 if (cancelRequested) return; // 已經按過一次，避免重複顯示訊息
@@ -7222,6 +7247,7 @@ ${elementsText ? '\n' + elementsText : ''}`;
                 } catch (_) {}
                 running = true;
                 cancelRequested = false;
+                btwNotes = [];   // ★ v1.5.19
                 cuDisabledThisRun = false; try { if (window.NovaAutoCU) NovaAutoCU.reset(); } catch (_) {}   // v2.6.24
                 // 修正「AI 自主任務執行到一半突然無反應，必須切回 NOVA 再切回才會有下一步動作」：
                 // 這其實是 Android WebView 在螢幕關閉/App 被系統判定為非前景時，會暫停 JS 計時器與
@@ -7328,6 +7354,16 @@ ${elementsText ? '\n' + elementsText : ''}`;
                             setStatus('⏹ 已由使用者中斷', false);
                             return;
                         }
+                        // ★ v1.5.19：/btw 插話——併進任務目標（之後的判斷、完成檢查都照新要求），並寫一筆歷史讓判斷模型重新安排
+                        try {
+                            const _bn = btwNotes.filter(function (n) { return !n.seen && n.text; });
+                            if (_bn.length) {
+                                _bn.forEach(function (n) { n.seen = true; });
+                                goal = goal + '\n\n【使用者在任務進行中補充／修改的要求（跟上面衝突時以這裡為準）】\n' + _bn.map(function (n) { return '- ' + n.text; }).join('\n');
+                                history.push({ round, action: { type: 'user_btw' }, result: '使用者剛剛插話：' + _bn.map(function (n) { return '「' + n.text + '」'; }).join('、') + '。請以這個為準重新評估接下來的步驟：已經完成而且仍然有用的不用重做；原本計畫裡跟新要求衝突的步驟要改掉；如果新要求改變了完成條件，以新要求為準（任務目標已經更新）。' });
+                                setStatus('💬 收到插話，依新要求重新安排…', null);
+                            }
+                        } catch (_) { /* 插話處理失敗不影響任務 */ }
                         setStatus(`執行中（${round}/${maxRounds} 回合）`, null);
                         let roundTimedOut = false;
                         const roundTimer = setTimeout(() => { roundTimedOut = true; }, roundTimeoutMs);
@@ -7762,7 +7798,7 @@ ${elementsText ? '\n' + elementsText : ''}`;
                 }
             }
 
-            return { run, testConnection, isRunning: () => running, cancel, replay, getLastRun: () => lastRun, clearLastRun: () => { lastRun = null; }, toSkillStep, applyStepParams };
+            return { run, testConnection, isRunning: () => running, cancel, addNote, replay, getLastRun: () => lastRun, clearLastRun: () => { lastRun = null; }, toSkillStep, applyStepParams };
         })();
 
 window.clearChatHistory = async function() {
@@ -8142,6 +8178,16 @@ msg.files : (msg.file ? [msg.file] : []);
             const icon = document.getElementById('smart-action-icon');
             if (!btn || !icon) return;
             const hasText = input && input.value.trim().length > 0;
+            // ★ v1.5.19：回答中或自主任務進行中打「/btw …」→ 按鈕變成「插話」外觀
+            const _busy = appState.isThinking || (window.novaAutoTask && typeof window.novaAutoTask.isRunning === 'function' && window.novaAutoTask.isRunning());
+            if (hasText && _busy && /^\/btw(\s|$)/i.test(input.value.trim())) {
+                btn.classList.remove('bg-slate-800', 'text-slate-400', 'bg-slate-700');
+                btn.classList.add('bg-blue-600', 'text-white');
+                icon.className = 'ph-bold ph-chat-circle-dots text-xl';
+                btn.title = '插話（/btw）';
+                return;
+            }
+            btn.title = '';
             if (hasText) {
                 // 傳送模式
                 btn.classList.remove('bg-slate-800', 'text-slate-400');
@@ -8628,6 +8674,7 @@ msg.files : (msg.file ? [msg.file] : []);
             { c: '/pa',   d: '觸發 Power Automate 流程', arg: true },
             { c: '/mcp',  d: '強制用工具呼叫（內建／技能／遠端 MCP）完成', arg: true },
             { c: '/skill', d: '指定呼叫本地技能', arg: true },
+            { c: '/btw',  d: '插話：回答中或自主任務進行中補充／修改要求（重構當前任務）', arg: true },   // v1.5.19
             { c: '/gat',  d: '切換：Gemini 智慧切換' },
             { c: '/g3.8f', d: '切換：Gemini 3.8 Flash' },
             { c: '/g3.6f', d: '切換：Gemini 3.6 Flash' },
@@ -8750,6 +8797,8 @@ msg.files : (msg.file ? [msg.file] : []);
             cacheRound: function () { const n = parseInt(_fcLs('nova_fc_cache_round', '3'), 10); return (n >= 2 && n <= 10) ? n : 3; }
         };
         function _fcMcpHeaders(s) {
+            // ★ v1.5.19（App v2.6.160）：GitHub 卡片管理的連線（nova-github.js）——權杖不存在伺服器清單裡，連線時才向 NovaGitHub 要標頭
+            if (s && s.managed === 'github') { try { return (window.NovaGitHub && typeof window.NovaGitHub.headers === 'function') ? window.NovaGitHub.headers() : {}; } catch (e) { return {}; } }
             const h = {};
             if (s.auth && String(s.auth).trim()) { const a = String(s.auth).trim(); h['Authorization'] = /^(Bearer|Basic|Token)\s/i.test(a) ? a : ('Bearer ' + a); }
             return h;
@@ -8941,6 +8990,7 @@ msg.files : (msg.file ? [msg.file] : []);
             const out = [];
             for (const s of window.novaFcCfg.servers()) {
                 if (s.enabled === false) continue;
+                if (s.managed === 'github' && !(window.NovaGitHub && window.NovaGitHub.headers().Authorization)) continue;   // v1.5.19：沒有權杖就不連
                 let rt;
                 try { rt = await _fcMcpEnsure(s, false); } catch (e) { console.warn('[NOVA][MCP] ' + s.name + ' 連線失敗：', e); continue; }
                 (rt.tools || []).forEach(function (t) {
@@ -9143,7 +9193,7 @@ msg.files : (msg.file ? [msg.file] : []);
             const ml = document.getElementById('fc-mcp-list');
             if (ml) {
                 ml.textContent = '';
-                const servers = window.novaFcCfg.servers();
+                const servers = window.novaFcCfg.servers().filter(function (s) { return s.managed !== 'github'; });   // v1.5.19：GitHub 在下方自己的卡片管理
                 if (!servers.length) ml.appendChild(_fcEl('div', 'nv-muted', '尚未新增遠端 MCP 伺服器。'));
                 servers.forEach(function (s) {
                     const rt = window._novaMcpRuntime[s.id];
@@ -9180,6 +9230,7 @@ msg.files : (msg.file ? [msg.file] : []);
             if (!/^https?:\/\/.+/i.test(url)) { showToast('網址要以 http:// 或 https:// 開頭', 3500); return; }
             const a = window.novaFcCfg.servers();
             if (a.some(function (x) { return x.name === name; })) { showToast('已經有同名的伺服器', 3000); return; }
+            if (name === 'github' && window.NovaGitHub) { showToast('「github」這個名稱保留給下方的 GitHub 卡片，請在那裡設定權杖', 4500); return; }   // v1.5.19
             a.push({ id: 'm' + Date.now().toString(36), name: name, url: url, auth: auth, confirmWrites: confirmWrites, enabled: true });
             window.novaFcCfg.saveServers(a);
             ['fc-new-name', 'fc-new-url', 'fc-new-auth'].forEach(function (id) { document.getElementById(id).value = ''; });
@@ -16025,6 +16076,9 @@ window.startMultiAgentResearch = async function() {
         }
 
         async function handleSendMessage() {
+            // ★ v1.5.19（App v2.6.160）：/btw 插話——回答中或自主任務進行中也能送出（見 window._novaBtw；要在「思考中不能送出」之前攔截）
+            { const _bi = document.getElementById('user-input'); const _bt = ((_bi && _bi.value) || '').trim();
+              if (/^\/btw(\s|$)/i.test(_bt) && !window._novaBtwResending) { _bi.value = ''; try { autoResizeInput(_bi); updateSmartActionBtn(); } catch (e) { /* */ } window._novaBtw(_bt.replace(/^\/btw/i, '').trim()); return; } }
             const _novaIsVoiceTurn = !!window._novaVoiceTurnPending;   // v1.5.15（App v2.6.156）：這一則是不是語音自動送出（由語音辨識的送出計時器設定；對標桌面 v3.123.0）
             window._novaVoiceTurnPending = false;
             if(appState.isThinking) return;
@@ -16312,6 +16366,11 @@ window.startMultiAgentResearch = async function() {
 
             appState.isThinking = true; 
             updateSendButtonState(true);
+            // ★ v1.5.19：/btw 需要的狀態——這次送出的原文、等待結束用的 Promise、開始登記可中斷的連線
+            appState.lastSentUserText = text;
+            window._novaSendDoneP = new Promise(function (r) { window._novaSendDoneR = r; });
+            window._novaChatTracking = true;
+            const _novaStopSeqAtStart = window._novaStopSeq || 0;
 
             try {
                 const actionKeywords = ['打開', '開啟', 'open', '播放', '傳', '發', '發送', '導航', '帶我', '撥打', 'call', '打給', '幫我'];
@@ -16364,7 +16423,8 @@ window.startMultiAgentResearch = async function() {
                 let displayMessage = text;
 if (!text && filesDataToPass.length > 0) { displayMessage = `[夾帶檔案/畫面: ${filesDataToPass.map(f=>f.name).join(', ')}]`; }
                 
-                addMessage(displayMessage, 'user', null, [], filesDataToPass);
+                window._novaLastSentFiles = filesDataToPass.slice();   // ★ v1.5.19：/btw 重送時把原本的附檔一起帶上
+                if (!window._novaUserMsgAlreadyShown) addMessage(displayMessage, 'user', null, [], filesDataToPass);   // ★ v1.5.19：/btw 重送不重複顯示原本的問題
 input.value = ''; autoResizeInput(input); chatInitialInput = ''; clearChatFile(); 
                 
                 if (appState.isContinuous) {
@@ -17516,28 +17576,89 @@ if (appState.pendingAnalyzeContextId) {
 
             } catch (error) {
                 console.error("Handler Error:", error);
-                addMessage(`⚠️ [系統提示] ${error.message || '未知錯誤'}\n(可能是當前模型不支援此格式或伺服器壅塞，請稍後再試。)\n`, 'system');
+                // ★ v1.5.19：被 /btw 插話中斷的那一次不顯示錯誤（插話會接著重新回答）
+                if (!((window._novaStopSeq || 0) !== _novaStopSeqAtStart || /使用者已手動停止/.test(String((error && error.message) || ''))))
+                    addMessage(`⚠️ [系統提示] ${error.message || '未知錯誤'}\n(可能是當前模型不支援此格式或伺服器壅塞，請稍後再試。)\n`, 'system');
                 appState.pendingAnalyzeContextId = null; appState.pendingAnalyzeType = "";
             } finally {
                 appState.isThinking = false; 
                 updateSendButtonState(false); 
                 renderThinkingState(false);
+                window._novaChatTracking = false;   // ★ v1.5.19
+                try { const _dr = window._novaSendDoneR; window._novaSendDoneR = null; window._novaSendDoneP = null; if (_dr) _dr(); } catch (e) { /* */ }
             }
         }
+
+        // ★ v1.5.19（App v2.6.160）：/btw 插話——「重構當前任務（目前模型）」（對標桌面 nova-app-main.js v1.34.0）
+        //   ① 自主任務（novaAutoTask）執行中：記進任務的插話清單，下一回合判斷前併進任務目標並寫一筆歷史，由目前的判斷模型重新安排（不中斷正在做的那一步）。
+        //   ② 一般對話回答中：中斷目前的回答 → 等那一次 handleSendMessage 結束（最多 15 秒）→ 把「原本的問題＋插話」交給目前選的模型重新回答
+        //      （原本的附檔一起帶上；對話裡只多一則「💬 插話」，原本的問題不重複顯示）。同一題連續插話累積成 1. 2. 3.。
+        //   ③ 沒有進行中的回答或任務：當成一般訊息送出。
+        window._novaBtw = async function (note) {
+            note = String(note || '').trim();
+            if (!note) { showToast('用法：/btw 想補充或修改的事（回答中或自主任務進行中都可以用）', 4500); return; }
+            if (window.novaAutoTask && typeof window.novaAutoTask.isRunning === 'function' && window.novaAutoTask.isRunning() && typeof window.novaAutoTask.addNote === 'function') {
+                window.novaAutoTask.addNote(note);
+                addMessage('💬 插話：' + note, 'user');
+                addMessage('📝 已收到。自主任務會在下一回合判斷前依這句話重新安排後面的步驟（正在進行的這一步會先做完）。', 'system');
+                return;
+            }
+            const input = document.getElementById('user-input');
+            if (appState.isThinking) {
+                const orig = String(appState.lastSentUserText || '').replace(/\n\n【補充說明（我在你回答到一半時插話[\s\S]*$/, '');
+                if (!orig) { showToast('目前這個回答不是從輸入框送出的，沒辦法插話重構；請等它完成後再送出', 5000); return; }
+                const prevNotes = Array.isArray(window._novaBtwChain) && window._novaBtwChainFor === orig ? window._novaBtwChain : [];
+                addMessage('💬 插話：' + note, 'user');
+                const files = Array.isArray(window._novaLastSentFiles) ? window._novaLastSentFiles.slice() : [];
+                const doneP = window._novaSendDoneP;
+                window._novaStopSeq = (window._novaStopSeq || 0) + 1;   // Nova Fusion 據此不再換下一個模型、不再綜合／審查
+                window._novaChatAbortControllers.forEach(function (c) { try { c.abort('user_stop'); } catch (e) { /* */ } });
+                window._novaChatAbortControllers.clear();
+                if (doneP) await Promise.race([doneP, new Promise(function (r) { setTimeout(r, 15000); })]);
+                else { const t0 = Date.now(); while (appState.isThinking && Date.now() - t0 < 15000) await new Promise(function (r) { setTimeout(r, 150); }); }
+                if (appState.isThinking) { appState.isThinking = false; try { updateSendButtonState(false); renderThinkingState(false); } catch (e) { /* */ } }
+                const notes = prevNotes.concat([note]);
+                window._novaBtwChain = notes; window._novaBtwChainFor = orig;
+                const combined = orig + '\n\n【補充說明（我在你回答到一半時插話，請把下面這些納入、重新規劃整個回答；跟上面的問題有衝突時以這裡為準）】\n'
+                    + notes.map(function (n, i) { return (notes.length > 1 ? (i + 1) + '. ' : '') + n; }).join('\n');
+                const keep = input.value;
+                if (files.length) { appState.chatFiles = files; try { renderChatFilePreview(); } catch (e) { /* */ } }
+                input.value = combined;
+                window._novaUserMsgAlreadyShown = true; window._novaBtwResending = true;
+                try { await handleSendMessage(); }
+                finally {
+                    window._novaUserMsgAlreadyShown = false; window._novaBtwResending = false;
+                    if (keep && !input.value) { input.value = keep; try { autoResizeInput(input); } catch (e) { /* */ } }
+                }
+                return;
+            }
+            input.value = note; window._novaBtwResending = true;
+            try { await handleSendMessage(); } finally { window._novaBtwResending = false; }
+        };
 
         // ★ 提升為全域函式：handleSendMessage（通用意圖分類器）與
         //   fetchAIResponse 都需要呼叫，原本定義在 fetchAIResponse 內部
         //   導致跨函式呼叫時 ReferenceError: fetchWithTimeout is not defined
+        // ★ v1.5.19（App v2.6.160）：/btw 插話要能真的中斷進行中的回答——主聊天送出期間（window._novaChatTracking）建立的連線
+        //   登記在 window._novaChatAbortControllers；_novaBtw 以 abort('user_stop') 中斷，這裡丟出「使用者已手動停止」。
+        //   App 開了 CapacitorHttp，fetch 是原生請求、未必理會 signal，所以另外用 Promise.race 讓等待立刻結束（背景那個請求回來後直接丟掉）。
+        window._novaChatAbortControllers = window._novaChatAbortControllers || new Set();
         const fetchWithTimeout = async (url, fetchOpts, timeout = 300000) => {
             const controller = new AbortController();
-            const id = setTimeout(() => controller.abort(), timeout);
+            const id = setTimeout(() => controller.abort('timeout'), timeout);
+            const tracked = !!window._novaChatTracking;
+            if (tracked) window._novaChatAbortControllers.add(controller);
+            const abortP = new Promise((_, rej) => controller.signal.addEventListener('abort', () => rej(controller.signal.reason === 'user_stop' ? new Error('使用者已手動停止') : Object.assign(new Error('AbortError'), { name: 'AbortError' })), { once: true }));
+            abortP.catch(() => {});
             try {
-                const response = await fetch(url, { ...fetchOpts, signal: controller.signal });
-                clearTimeout(id);
+                const response = await Promise.race([fetch(url, { ...fetchOpts, signal: controller.signal }), abortP]);
                 return response;
             } catch (error) {
-                clearTimeout(id);
+                if (controller.signal.aborted && controller.signal.reason === 'user_stop') throw new Error('使用者已手動停止');
                 throw new Error(error.name === 'AbortError' ? '連線逾時，檔案可能過大或處理過久 (600s)' : error.message);
+            } finally {
+                clearTimeout(id);
+                if (tracked) window._novaChatAbortControllers.delete(controller);
             }
         };
 

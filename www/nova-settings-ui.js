@@ -1,7 +1,8 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-settings-ui.js — NOVA Android 設定頁重新分類（跟 index.html 放同一個資料夾 www/）
-   版本：v1.4.0
+   版本：v1.4.1
    版本紀錄：
+   v1.4.1 - App v2.6.160：切到「整合」分類時一併更新 GitHub 卡片的狀態（NovaGitHub._t.render()；卡片在 工具與 MCP 區塊，#nova-github-box）。
    v1.4.0 - App v2.6.159：「模型與金鑰」分類新增「⚛ Nova Fusion（綜合模型）」區塊（tab-fusion，內容 #nova-fusion-box 由 nova-fusion.js 繪製，對標桌面 desktop-patch v3.147.0）；
             切到「模型與金鑰」時呼叫 NovaFusion.renderSettings() 重畫（金鑰剛填好就能看到新可用的模型）。
    v1.3.2 - App v2.6.130：「⚡ Jev 快速判斷」區塊改名「⚡ 快速判斷（Jev／Gemini Decision）」（nova-jev.js Android v1.7.0 起可改用 Gemini Decision）。
@@ -83,6 +84,7 @@
         var KNOWN = ['main', 'voice', 'tg', 'ui', 'rec', 'cal', 'models', 'tools', 'memory', 'autotask'];
         tabs.forEach(function (t) { if ($(t) && KNOWN.indexOf(t.slice(4)) >= 0) { try { orig(t); } catch (e) { console.warn('[settings-ui] sync ' + t + ' 失敗：', e && e.message); } } });
         if (cat === 'models' && W.NovaFusion && typeof W.NovaFusion.renderSettings === 'function') { try { W.NovaFusion.renderSettings(); } catch (e) { console.warn('[settings-ui] fusion', e); } }   // v1.4.0
+        if (cat === 'integrations' && W.NovaGitHub && W.NovaGitHub._t && typeof W.NovaGitHub._t.render === 'function') { try { W.NovaGitHub._t.render(); } catch (e) { /* 忽略 */ } }   // v1.4.1
         if (cat === 'integrations' && typeof W.novaRemoteRenderSettings === 'function') { try { W.novaRemoteRenderSettings(); } catch (e) { /* 忽略 */ } }
         if (cat === 'agent' && typeof W.novaSkillRenderSettings === 'function') { try { W.novaSkillRenderSettings(); if (W.novaJevRenderSettings) W.novaJevRenderSettings(); } catch (e) { /* 技能區塊繪製失敗不影響其他 */ } }
         Array.prototype.forEach.call(document.querySelectorAll('#ns-cats [id^="tab-"]'), function (el) { el.classList.remove('hidden'); });
