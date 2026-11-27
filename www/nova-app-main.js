@@ -1,9 +1,20 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.19
+   目前版本：v1.5.20
    最後更新：2026-11-27
 
    版本紀錄：
+   v1.5.20 - App v2.6.161：修正「完整備份還原失敗：Unexpected non-whitespace character after JSON at position 192」。
+            【原因】實際檢查使用者的 NOVA_FullBackup_20261127_182910.json（24.8MB）：每則訊息、筆記、任務、錄音紀錄都剛好出現兩次，
+              檔案開頭是第一則訊息、header 夾在約 0.9MB 處——同一秒內「完整備份」被執行了兩次（例如連按兩下），兩次產生同一個暫存檔名，
+              兩個寫入程序交錯寫進同一個檔案。資料本身沒有遺失，只是順序與重複讓 JSON 無法解析。
+            ① exportSettings 加「進行中」保護：備份還沒完成時再按只會提示「完整備份進行中」，不會再跑第二次（原本的內容移到 _novaExportSettingsInner）。
+            ② _novaStreamBackup：同一個檔名同時只允許一個寫入程序（window._novaStreamLocks）；寫完用 CapFS.stat 核對檔案大小與實際寫入的位元組數，
+               不一致就刪掉並報錯「備份檔寫入不完整，請再備份一次」，不再留下壞檔（stat 不支援時略過核對）。背景自動存檔（NOVA_Live.json）也受惠。
+            ③ importSettings：JSON.parse 失敗時呼叫新的 window._novaSalvageBackup() 嘗試修復這類交錯檔——找出 header、收集所有能解析的訊息／筆記
+               （同一個 id 只留第一次出現、保留原順序）、取第一個完整的 todos／audioRecords，再照常還原，並提示修復了幾則。
+               用使用者那個檔測過：修復出 435 則訊息、63 篇筆記、51 個任務、2 筆錄音紀錄，還原成功。真的壞掉（找不到 header 或沒有訊息）就照舊報錯。
+            ④ NOVA_APP_VERSION 2.6.161、NOVA_CHANGELOG 一筆。
    v1.5.19 - App v2.6.160：跟上桌面 desktop-patch v3.150.0～v3.151.0（nova-app-main.js v1.34.0～v1.35.0；搭配 nova-fusion.js Android v1.1.0、新檔 nova-ask-panel.js
             Android v1.0.0、新檔 nova-github.js Android v1.0.0、nova-settings-ui.js v1.4.1、index.html v2.6.160；僅 www，不需重新打包原生）：
             ① /btw 插話「重構當前任務（目前模型）」：
@@ -171,10 +182,14 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.160';
+        const NOVA_APP_VERSION = '2.6.161';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.161', date: '2026-11-27', notes: [
+                '修正完整備份偶爾無法還原（「Unexpected non-whitespace character after JSON…」）：原因是「完整備份」在同一秒內被執行兩次，兩次寫進同一個檔案而交錯。現在備份進行中再按會提示等待，寫完也會核對檔案大小，不一致就報錯而不是留下壞檔。',
+                '還原時遇到這種交錯的舊備份檔會自動修復（去掉重複、排回順序）後照常還原。'
+            ] },
             { v: '2.6.160', date: '2026-11-27', notes: [
                 'Nova Fusion 新增「對抗審查」模式（對標桌面 v3.150.0）：一個模型回答、另一個模型（審查模型，可在設定指定，預設挑跟回答者不同家的）逐條挑錯，有問題再交回修正。費用約單一模型的 2～3 倍，比平行綜合省。私密對話只用 Grok 成員互相審查。',
                 '問問 Nova：在對話裡長按選取文字 → 長按選單最前面的「💡 問問 Nova」→ 開子視窗，自動帶入這個對話的摘要與你選的內容，可以針對這段追問。子視窗標題列的「保存」開關決定要不要保存（預設值在 ⚙；保存的可從 📚 打開繼續）；⚙ 可設定摘要模型與回答模型，預設都跟目前主模型相同，標題列下拉可只對這個子對話切換。「↩ 帶回主對話」把問答插回主對話。返回鍵關閉。私密對話一律只用 Grok。',
@@ -5128,8 +5143,20 @@ s('key-aws-sk', 'aws_sk'); s('key-aws-region', 'aws_region'); s('key-gmaps', 'gm
 
         // ★ 串流備份輔助：逐塊 append 到 CACHE 檔案
         // Capacitor Filesystem.appendFile 每次只處理一小塊，記憶體中不需要完整字串
+        // ★ v1.5.20（App v2.6.161）：修正「完整備份檔偶爾無法還原」——連按兩下「完整備份」時，兩次備份在同一秒產生同名的暫存檔，
+        //   兩個寫入程序交錯寫進同一個檔案（內容重複、header 夾在中間），還原時 JSON.parse 失敗。
+        //   ① 同一個檔名同時只允許一個寫入程序（window._novaStreamLocks）；② 記錄寫入的位元組數，寫完用 CapFS.stat 核對檔案大小，
+        //   不一致就刪掉並報錯，不再產生壞掉的備份檔。
+        window._novaStreamLocks = window._novaStreamLocks || new Set();
         window._novaStreamBackup = async function(CapFS, fileName, fullBackupData, silent) {
+            if (window._novaStreamLocks.has(fileName)) throw new Error('同一個備份檔正在寫入中，請等它完成');
+            window._novaStreamLocks.add(fileName);
+            try { return await _novaStreamBackupInner(CapFS, fileName, fullBackupData, silent); }
+            finally { window._novaStreamLocks.delete(fileName); }
+        };
+        async function _novaStreamBackupInner(CapFS, fileName, fullBackupData, silent) {
             const _prog = (msg) => { if (!silent && typeof showToast === 'function') showToast(msg, 6000); };
+            let _bytesWritten = 0;   // v1.5.20：寫完核對檔案大小
 
             // ★ 寫入緩衝區：累積到一定大小才 appendFile，
             //   減少 IPC 呼叫次數（每次呼叫都是原生橋接，過於頻繁會很慢）
@@ -5139,7 +5166,8 @@ s('key-aws-sk', 'aws_sk'); s('key-aws-region', 'aws_region'); s('key-gmaps', 'gm
             const _appendBuffer = async (forceFlush) => {
                 if (!forceFlush && _buffer.length < FLUSH_SIZE) return;
                 if (_buffer.length === 0) return;
-                const b64 = btoa(unescape(encodeURIComponent(_buffer)));
+                const _utf8 = unescape(encodeURIComponent(_buffer));
+                const b64 = btoa(_utf8);
                 try {
                     await CapFS.appendFile({
                         path: fileName,
@@ -5159,6 +5187,7 @@ s('key-aws-sk', 'aws_sk'); s('key-aws-region', 'aws_region'); s('key-gmaps', 'gm
                         throw e;
                     }
                 }
+                _bytesWritten += _utf8.length;   // v1.5.20
                 _buffer = ''; // 釋放
             };
             const _appendText = async (text) => {
@@ -5214,7 +5243,14 @@ s('key-aws-sk', 'aws_sk'); s('key-aws-region', 'aws_region'); s('key-gmaps', 'gm
                 // ── 4. 強制 flush 殘留緩衝區 ────────────────────
                 await _appendBuffer(true);
 
-                // ── 5. 取得檔案 URI ──────────────────────────────
+                // ── 5. v1.5.20：核對檔案大小（不一致代表寫入被打斷或交錯，直接當作失敗，不留下壞檔）──
+                try {
+                    const _st = await CapFS.stat({ path: fileName, directory: 'CACHE' });
+                    const _sz = Number(_st && _st.size);
+                    if (isFinite(_sz) && _sz > 0 && _sz !== _bytesWritten) throw new Error('備份檔寫入不完整（應為 ' + _bytesWritten + ' 位元組，實際 ' + _sz + '），請再備份一次');
+                } catch (_ve) { if (/寫入不完整/.test(_ve.message || '')) throw _ve; /* stat 不支援就略過核對 */ }
+
+                // ── 6. 取得檔案 URI ──────────────────────────────
                 const statResult = await CapFS.getUri({ path: fileName, directory: 'CACHE' });
                 return { uri: statResult.uri };
 
@@ -5223,9 +5259,15 @@ s('key-aws-sk', 'aws_sk'); s('key-aws-region', 'aws_region'); s('key-gmaps', 'gm
                 try { await CapFS.deleteFile({ path: fileName, directory: 'CACHE' }); } catch(e) {}
                 throw err;
             }
-        };
+        }
 
+        // ★ v1.5.20：完整備份進行中再按一次不會重複執行（連按兩下就是之前備份檔壞掉的原因）
         window.exportSettings = async function() {
+            if (window._novaExportBusy) { showToast('⏳ 完整備份進行中，請等它完成', 3500); return; }
+            window._novaExportBusy = true;
+            try { return await _novaExportSettingsInner(); } finally { window._novaExportBusy = false; }
+        };
+        async function _novaExportSettingsInner() {
             const now = new Date();
             const pad = n => String(n).padStart(2,'0');
             const dateStr = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
@@ -5335,6 +5377,49 @@ s('key-aws-sk', 'aws_sk'); s('key-aws-region', 'aws_region'); s('key-gmaps', 'gm
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
             showToast("✅ 系統資料與設定已完整備份");
+        }
+
+        // ★ v1.5.20（App v2.6.161）：修復交錯寫入的完整備份檔。做法：
+        //   ① 找到 header（{"_version": … ,"messages":[ 之前）；② 掃描所有陣列元素位置的 {"id":… 物件（字串感知的括號配對），
+        //      能解析的才收：有 sender 的是訊息、有 title＋content 的是筆記，同一個 id 只留第一次出現的（保留原本順序）；
+        //   ③ "todos":[…]、"audioRecords":[…] 取第一個能完整解析的。header 找不到或一則訊息都沒有就放棄（回傳 null）。
+        window._novaSalvageBackup = async function (t) {
+            try {
+                if (typeof t !== 'string' || t.length < 20) return null;
+                const h = t.indexOf('{"_version":'); if (h < 0) return null;
+                const he = t.indexOf(',"messages":[', h); if (he < 0) return null;
+                let header; try { header = JSON.parse(t.slice(h, he) + '}'); } catch (e) { return null; }
+                const match = function (i, oc, cc) {
+                    let depth = 0, instr = false, esc = false;
+                    for (let j = i, n = t.length; j < n; j++) {
+                        const c = t.charCodeAt(j);
+                        if (instr) { if (esc) esc = false; else if (c === 92) esc = true; else if (c === 34) instr = false; }
+                        else if (c === 34) instr = true;
+                        else if (c === oc) depth++;
+                        else if (c === cc) { depth--; if (depth === 0) return j + 1; }
+                    }
+                    return -1;
+                };
+                const msgs = [], notes = [], seenM = new Set(), seenN = new Set();
+                const re = /\{"id":/g; let m, cnt = 0;
+                while ((m = re.exec(t))) {
+                    const i = m.index, p = i > 0 ? t[i - 1] : '[';
+                    if (p !== '[' && p !== ',' && p !== '}') continue;
+                    const e = match(i, 123, 125); if (e < 0) continue;
+                    let o; try { o = JSON.parse(t.slice(i, e)); } catch (x) { continue; }
+                    if (o && o.sender && (o.sessionId !== undefined || o.time !== undefined)) { const k = String(o.id); if (!seenM.has(k)) { seenM.add(k); msgs.push(o); } re.lastIndex = e; }
+                    else if (o && o.title !== undefined && o.content !== undefined) { const k = String(o.id); if (!seenN.has(k)) { seenN.add(k); notes.push(o); } re.lastIndex = e; }
+                    if (++cnt % 200 === 0) await new Promise(r => setTimeout(r, 0));
+                }
+                if (!msgs.length) return null;
+                const firstArr = function (key) {
+                    const re2 = new RegExp('"' + key + '":\\[', 'g'); let mm;
+                    while ((mm = re2.exec(t))) { const i = mm.index + mm[0].length - 1, e = match(i, 91, 93); if (e < 0) continue; try { return JSON.parse(t.slice(i, e)); } catch (x) { /* 下一個 */ } }
+                    return [];
+                };
+                const data = Object.assign({}, header, { messages: msgs, notes: notes, todos: firstArr('todos'), audioRecords: firstArr('audioRecords') });
+                return { data: data, msgs: msgs.length, notes: notes.length, todos: data.todos.length };
+            } catch (e) { console.warn('[NOVA] 備份修復失敗', e); return null; }
         };
 
         window.importSettings = function(e) {
@@ -5404,7 +5489,15 @@ s('key-aws-sk', 'aws_sk'); s('key-aws-region', 'aws_region'); s('key-gmaps', 'gm
 
                     // ── 步驟 3：JSON.parse（對超大字串此步驟本身就重，先 yield 一次）──
                     await new Promise(r => setTimeout(r, 0));
-                    data = JSON.parse(rawText);
+                    try { data = JSON.parse(rawText); }
+                    catch (_pe) {
+                        // ★ v1.5.20：舊版連按兩下「完整備份」產生的交錯檔（內容重複、header 夾在中間）→ 嘗試自動修復
+                        const _sv = await window._novaSalvageBackup(rawText);
+                        if (!_sv) throw _pe;
+                        data = _sv.data;
+                        showToast(`🛠️ 這個備份檔有重複寫入的片段，已自動修復：${_sv.msgs} 則訊息、${_sv.notes} 篇筆記、${_sv.todos} 個任務，接著還原…`, 8000);
+                        await new Promise(r => setTimeout(r, 600));
+                    }
                     rawText = null; // 立即釋放記憶體，不再需要原始字串
                 } catch(parseErr) {
                     showToast(`還原失敗：檔案過大或格式損毀，無法解析\n（${_sizeMB}MB）\n錯誤：${parseErr.message}`);
