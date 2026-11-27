@@ -1,10 +1,14 @@
 /* ═══════════════════════════════════════════════════════════
-   NOVA FC v1.0.0 — 前端 Function Calling 迴圈＋工具註冊表＋Context Caching
+   NOVA FC v1.1.0 — 前端 Function Calling 迴圈＋工具註冊表＋Context Caching
    ------------------------------------------------------------
    給 NOVA Android 用（手機沒有 sidecar，整個迴圈在 WebView 裡跑）。對外只露出 window.NovaFC（Node 下是 module.exports）；
    不碰 DOM、不碰 appState，所有外部依賴（fetch、金鑰、確認視窗）都由呼叫端注入，可用 node 直接測試。
 
    版本紀錄：
+     v1.1.0 (2026-11-27) - App v2.6.162：工具呼叫跑滿 maxRounds 輪（預設 6）還沒有最終答案時，不再直接丟錯「超過 6 輪…強制停止」，
+        改成多送一次「不能呼叫工具」的請求（Gemini 用 toolConfig.functionCallingConfig.mode:'NONE'；OpenAI 相容 tool_choice:'none'），請模型依目前已取得的工具結果直接回答、
+        並說明還缺什麼資料。這一次也失敗才丟原本的錯誤。回傳值多 forcedFinal:true。
+        起因：使用者問「我的 GitHub 上有哪些 repository」，GitHub 白名單少了 search_repositories，模型一直換工具試，6 輪後整題失敗、什麼都沒回答。
      v1.0.1 (2026-11-13) - App v2.6.130：Context Caching 遇到 gemini-4-carbon／gemini-4-hydrogen 直接略過（它們只有隱式快取，不支援 cachedContents；
         原本會先送一次建立請求、失敗後才封鎖 10 分鐘）。對標桌面 nova-app-main.js v1.8.0／v1.10.0 的技能快取略過。
      v1.0.0 (2026-10-11) - 初版（App 2.6.22，批次 3）。
@@ -306,6 +310,21 @@
           })
         });
       }
+      // ★ v1.1.0：跑滿輪數 → 最後一次禁止呼叫工具，請模型依已取得的結果直接回答
+      emit({ type: 'force_final' });
+      try {
+        var fc = contents.concat([{ role: 'user', parts: [{ text: '（系統）工具呼叫次數已達上限，不能再呼叫任何工具。請依上面已經取得的工具結果，直接用繁體中文（台灣）回答使用者的問題；資料不足的部分請明確說明還缺什麼、可以怎麼查。' }] }]);
+        var fb = { contents: fc, tools: [{ functionDeclarations: declarations }], toolConfig: { functionCallingConfig: { mode: 'NONE' } } };   // 對話裡有 functionCall，所以照樣宣告工具、但禁止呼叫
+        if (opts.systemInstruction) fb.systemInstruction = { parts: [{ text: opts.systemInstruction }] };
+        if (opts.generationConfig) fb.generationConfig = opts.generationConfig;
+        var fr = await fetchImpl(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fb) });
+        if (fr.ok) {
+          var fd = await fr.json(); addUsage(usage, fd.usageMetadata);
+          var fcand = fd.candidates && fd.candidates[0];
+          var ftext = ((fcand && fcand.content && fcand.content.parts) || []).filter(function (p) { return !p.thought && p.text; }).map(function (p) { return p.text; }).join('');
+          if (ftext) return { text: ftext, rounds: maxRounds + 1, log: log, usage: usage, cacheUsed: cacheUsed, forcedFinal: true };
+        }
+      } catch (e) { /* 落到下面的錯誤 */ }
       throw new Error('超過 ' + maxRounds + ' 輪工具呼叫還沒有最終答案，強制停止（避免模型陷入呼叫迴圈）');
     } finally {
       for (var i = 0; i < createdCaches.length; i++) { await cacheDelete({ fetchImpl: fetchImpl, apiKey: opts.apiKey, name: createdCaches[i] }); }
@@ -349,6 +368,21 @@
       messages.push({ role: 'assistant', content: msg.content || null, tool_calls: tcs });
       tcs.forEach(function (tc, idx) { messages.push({ role: 'tool', tool_call_id: tc.id, content: results[idx].success ? results[idx].text : ('錯誤：' + results[idx].text) }); });
     }
+    // ★ v1.1.0：跑滿輪數 → 最後一次 tool_choice:'none'，請模型依已取得的結果直接回答
+    emit({ type: 'force_final' });
+    try {
+      var fm = messages.concat([{ role: 'user', content: '（系統）工具呼叫次數已達上限，不能再呼叫任何工具。請依上面已經取得的工具結果，直接用繁體中文（台灣）回答使用者的問題；資料不足的部分請明確說明還缺什麼、可以怎麼查。' }]);
+      var fr = await fetchImpl(opts.endpoint || 'https://api.x.ai/v1/chat/completions', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + opts.apiKey },
+        body: JSON.stringify({ model: opts.model, messages: fm, tools: oaTools, tool_choice: 'none' })
+      });
+      if (fr.ok) {
+        var fd = await fr.json();
+        if (fd.usage) { usage.prompt += +fd.usage.prompt_tokens || 0; usage.output += +fd.usage.completion_tokens || 0; }
+        var fmsg = fd.choices && fd.choices[0] && fd.choices[0].message;
+        if (fmsg && fmsg.content) return { text: fmsg.content, rounds: maxRounds + 1, log: log, usage: usage, cacheUsed: false, forcedFinal: true };
+      }
+    } catch (e) { /* 落到下面的錯誤 */ }
     throw new Error('超過 ' + maxRounds + ' 輪工具呼叫還沒有最終答案，強制停止（避免模型陷入呼叫迴圈）');
   }
   API.runOpenAILoop = runOpenAILoop;

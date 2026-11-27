@@ -2,15 +2,20 @@
   ════════════════════════════════════════════════════════════════
   nova-github.js — GitHub 對接（建立 repository、commit、開 PR）【NOVA Android 版】（跟 index.html 放同一個資料夾 www/）
   ════════════════════════════════════════════════════════════════
-  目前版本：Android v1.0.0
+  目前版本：Android v1.0.1
   最後更新：2026-11-27
 
   版本紀錄：
+  Android v1.0.1（App v2.6.162，2026-11-27）- 白名單加入 search_repositories（讀取類）。原本的白名單沒有任何「列出／搜尋 repository」的工具
+           （官方伺服器也沒有 list_repositories），問「我的 GitHub 上有哪些 repository」時模型只能一直換別的工具試，跑滿 6 輪後失敗。
+           現在模型可以先 get_me 取得帳號，再用 search_repositories（query: "user:帳號"）列出（權杖看得到的私人 repository 也會列出）。
+           已經連線的不用重設：每次開 App 會用新的白名單重新連線，或在 GitHub 卡片按「重新連線」立即生效。
+           （桌面 nova-github.js v1.0.1 的白名單也缺這個工具，桌面版會有同樣問題。）
   Android v1.0.0（App v2.6.160，2026-11-27）- 以桌面 nova-github.js v1.0.1 為底移植（desktop-patch v3.151.0；搭配 nova-app-main.js v1.5.19、index.html v2.6.160；
            僅 www，不需重新打包原生）。
            【做法】跟桌面一樣接 GitHub 官方的遠端 MCP 伺服器（https://api.githubcopilot.com/mcp/，Streamable HTTP），用你的 Personal Access Token 驗證，
              用 X-MCP-Tools 標頭只開放白名單工具（delete_repository 等管理工具 AI 完全看不到）。白名單與桌面相同：
-             讀取：get_me、get_file_contents、get_repository_tree、list_branches、list_commits、get_commit、search_code、list_pull_requests、pull_request_read、search_pull_requests
+             讀取：get_me、search_repositories（v1.0.1 加入）、get_file_contents、get_repository_tree、list_branches、list_commits、get_commit、search_code、list_pull_requests、pull_request_read、search_pull_requests
              寫入：create_repository、fork_repository、create_branch、create_or_update_file、push_files、create_pull_request、update_pull_request
              選用（預設關）：delete_file、merge_pull_request；進階可自訂工具清單。
            【手機版的差異】
@@ -34,12 +39,12 @@
 (function () {
     'use strict';
     if (window.NovaGitHub) return;
-    var VERSION = '1.0.0';
+    var VERSION = '1.0.1';
     var NAME = 'github', SID = 'github';
     var URL_ = 'https://api.githubcopilot.com/mcp/';
     var KEY = 'nova_key_github';
-    var READ_TOOLS = ['get_me', 'get_file_contents', 'get_repository_tree', 'list_branches', 'list_commits', 'get_commit', 'search_code',
-        'list_pull_requests', 'pull_request_read', 'search_pull_requests'];
+    var READ_TOOLS = ['get_me', 'search_repositories', 'get_file_contents', 'get_repository_tree', 'list_branches', 'list_commits', 'get_commit', 'search_code',
+        'list_pull_requests', 'pull_request_read', 'search_pull_requests'];   // v1.0.1：加 search_repositories
     var WRITE_TOOLS = ['create_repository', 'fork_repository', 'create_branch', 'create_or_update_file', 'push_files', 'create_pull_request', 'update_pull_request'];
     var S = { connected: false, busy: false, login: '', tools: 0, error: '' };
 
