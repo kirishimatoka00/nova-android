@@ -1,8 +1,10 @@
-/* nova-chatmenu.js — v1.0.1 (2026-10-16)
+/* nova-chatmenu.js — v1.1.0 (2026-11-28)
  * 對話紀錄與資料夾旁的功能收進「⋮」三點選單（對標桌面版）：
  *   對話：重新命名／建立分支對話／匯出成 Markdown（新增）／移至資料夾／刪除
  *   資料夾：重新命名資料夾／刪除資料夾（收合箭頭維持在最右邊）
  * 版本紀錄
+ *   v1.1.0 2026-11-28  App v2.6.165：私密對話的 ⋮ 選單最上面多「🔒 上鎖」（已上鎖則是「🔓 解除上鎖」，要輸入密碼），呼叫 nova-private.js v1.3.0 的 novaPrivateToggleLock。
+ *                      上鎖的對話做「建立分支對話」「匯出成 Markdown」「刪除」前要先輸入密碼（novaPrivateGuard）；「重新命名」「移至資料夾」不用。
  *   v1.0.1 2026-10-16  ⋮ 選單配色改由 nova-ui.css 的 .nova-item-menu 依主題決定（白晝模式上下不再有黑邊）
  *   v1.0.0 2026-10-11  首版。Markdown 匯出沿用 _novaExportTextFile（Capacitor 檔案輸出），內容格式同桌面版 exportChatSessionAsMarkdown。
  */
@@ -67,13 +69,21 @@
 
   W.openChatItemMenu = function (sid, event) {
     var noop = { stopPropagation: function () {} };
-    W._novaShowItemMenu(event, [
+    var guard = function (fn) { return function () { if (typeof W.novaPrivateGuard === 'function') W.novaPrivateGuard(sid, fn); else fn(); }; };   // v1.1.0
+    var items = [];
+    var isPriv = false; try { isPriv = !!(W.NovaPrivate && W.NovaPrivate.isPrivate(sid)); } catch (e) { /* */ }
+    if (isPriv && W.NovaPrivateLock && typeof W.novaPrivateToggleLock === 'function') {   // v1.1.0：私密對話可上鎖
+      var locked = W.NovaPrivateLock.isChatLocked(sid);
+      items.push({ label: locked ? '解除上鎖' : '上鎖', icon: locked ? 'ph-bold ph-lock-open' : 'ph-bold ph-lock', onClick: function () { W.novaPrivateToggleLock(sid); } });
+    }
+    items.push(
       { label: '重新命名', icon: 'ph-bold ph-pencil-simple', onClick: function () { W.renameChatSession(sid, noop); } },
-      { label: '建立分支對話', icon: 'ph-bold ph-git-fork', onClick: function () { W.branchChatSession(sid, noop); } },
-      { label: '匯出成 Markdown', icon: 'ph-bold ph-file-md', onClick: function () { W.exportChatSessionAsMarkdown(sid); } },
+      { label: '建立分支對話', icon: 'ph-bold ph-git-fork', onClick: guard(function () { W.branchChatSession(sid, noop); }) },
+      { label: '匯出成 Markdown', icon: 'ph-bold ph-file-md', onClick: guard(function () { W.exportChatSessionAsMarkdown(sid); }) },
       { label: '移至資料夾', icon: 'ph-fill ph-folder-open', onClick: function () { W.openMoveFolderModal(sid, noop); } },
-      { label: '刪除', icon: 'ph-bold ph-trash', danger: true, onClick: function () { W.deleteChatSession(sid, noop); } }
-    ]);
+      { label: '刪除', icon: 'ph-bold ph-trash', danger: true, onClick: guard(function () { W.deleteChatSession(sid, noop); }) }
+    );
+    W._novaShowItemMenu(event, items);
   };
   W.openChatFolderMenu = function (name, event) {
     W._novaShowItemMenu(event, [

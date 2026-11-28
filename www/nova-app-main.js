@@ -1,9 +1,15 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.23
+   目前版本：v1.5.24
    最後更新：2026-11-28
 
    版本紀錄：
+   v1.5.24 - App v2.6.165：私密對話個別上鎖（搭配 nova-private.js v1.3.0、nova-chatmenu.js v1.1.0）：
+            ① loadChatSession 的私密閘門：除了「還沒解鎖私密功能」，對「已上鎖的私密對話」（不是目前這個）每次都要輸入密碼；
+               密碼通過後以 window._novaGateOK 重新呼叫一次（原本這個旗標沒有被設定，這裡補上，避免重複詢問）。
+            ② appState 初始化：上次停在已上鎖的私密對話時，直接換成新對話 id（不先載入、不閃出內容）。
+            ③ 側邊欄：已上鎖的私密對話圖示改成鎖頭（ph-lock-simple）。
+            ④ NOVA_APP_VERSION 2.6.165、NOVA_CHANGELOG 一筆。
    v1.5.23 - App v2.6.164：只改 NOVA_APP_VERSION 與 NOVA_CHANGELOG 一筆（修正在 index.html v2.6.164：輸入框等四個視窗的層級）；本檔程式沒有其他改動。
    v1.5.22 - App v2.6.163：只改 NOVA_APP_VERSION 與 NOVA_CHANGELOG 一筆（改動在 nova-insight-core.js v1.5.1）；本檔程式沒有其他改動。
    v1.5.21 - App v2.6.162：只改 NOVA_APP_VERSION 與 NOVA_CHANGELOG 一筆（改動在 nova-fc.js v1.1.0、nova-github.js v1.0.1）；本檔程式沒有其他改動。
@@ -185,10 +191,14 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.164';
+        const NOVA_APP_VERSION = '2.6.165';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.165', date: '2026-11-28', notes: [
+                '私密對話可以個別上鎖：在側邊欄該對話的 ⋮ 選單按「上鎖」，之後每次要進入都必須重新輸入私密密碼（即使這次開 App 已經解鎖過）。上鎖目前這個對話會立刻離開；正在看上鎖的對話時切到背景超過 30 秒、或 App 重開，都會自動離開。上鎖的對話要建立分支、匯出、刪除也要先輸入密碼；選單裡的「解除上鎖」同樣要密碼。側邊欄上鎖的對話顯示鎖頭圖示。',
+                '這是進入時的密碼鎖，聊天紀錄本身沒有另外加密，也照樣會進完整備份與同步。'
+            ] },
             { v: '2.6.164', date: '2026-11-28', notes: [
                 '修正在側邊欄重新命名對話、專案資料夾時，輸入框被側邊欄擋住：輸入框（以及新增任務、管理資料夾、移至資料夾三個視窗）原本設定的顯示層級沒有生效，現在會蓋在側邊欄與其他全螢幕視窗上面。'
             ] },
@@ -2254,7 +2264,8 @@ async function encodeMp3(audioBuffer) {
             tgToken: localStorage.getItem('nova_tg_token') || '',
             tgChatId: localStorage.getItem('nova_tg_chatid') || '',
             messages: [], notes: [], todos: [], audioRecords: [], 
-            currentSessionId: localStorage.getItem('nova_current_session') || Date.now().toString(),
+            // v1.5.24：上次停在「已上鎖的私密對話」時，開 App 直接改成新對話（不先載入內容）
+            currentSessionId: (function () { var s = localStorage.getItem('nova_current_session'); try { if (s && JSON.parse(localStorage.getItem('nova_private_locked') || '[]').map(String).indexOf(String(s)) >= 0) { s = Date.now().toString(); localStorage.setItem('nova_current_session', s); } } catch (e) { /* */ } return s || Date.now().toString(); })(),
             pinnedSessions: JSON.parse(localStorage.getItem('nova_pinned_sessions') || '[]'),
             chatTitles: JSON.parse(localStorage.getItem('nova_chat_titles') || '{}'),
             theme: localStorage.getItem('nova_theme') || 'dark',
@@ -2727,7 +2738,7 @@ return html;
         };
 
         window.loadChatSession = function(sessionId) {
-    if (window.novaPrivateGate && !window._novaGateOK) { var _gsid = String(sessionId); if (window.NovaPrivate && NovaPrivate.isPrivate(_gsid) && window.NovaPrivateLock && !NovaPrivateLock.unlocked()) { novaPrivateGate(_gsid).then(function (ok) { if (ok) window.loadChatSession(sessionId); }); return; } }   // v2.6.63：私密對話需先解鎖
+    if (window.novaPrivateGate && !window._novaGateOK) { var _gsid = String(sessionId); if (window.NovaPrivate && NovaPrivate.isPrivate(_gsid) && window.NovaPrivateLock && (!NovaPrivateLock.unlocked() || (NovaPrivateLock.isChatLocked && NovaPrivateLock.isChatLocked(_gsid) && _gsid !== String(appState.currentSessionId)))) { novaPrivateGate(_gsid).then(function (ok) { if (ok) { window._novaGateOK = true; try { window.loadChatSession(sessionId); } finally { window._novaGateOK = false; } } }); return; } }   // v2.6.63：私密對話需先解鎖；v1.5.24：個別上鎖的私密對話每次進入都要輸入密碼
     appState.currentSessionId = String(sessionId);
     localStorage.setItem('nova_current_session', appState.currentSessionId);
     
@@ -12287,7 +12298,7 @@ msg.text === "請詳細描述畫面中的內容。" || msg.text === `[夾帶檔�
             // 點對話名稱載入，點按鈕不載入
             return `<div class="flex items-center rounded-xl mb-0.5 overflow-hidden ${isActive ? 'nova-chat-item-active' : 'nova-chat-item'}" style="background:${isActive ? 'rgba(71,85,105,0.35)' : 'transparent'};">
                 <div class="flex items-center gap-2 min-w-0 p-2.5 cursor-pointer" style="flex:1;overflow:hidden;background:transparent;" onclick="loadChatSession('${sid}')">
-                    <i class="ph-bold ${(window.NovaPrivate && NovaPrivate.isPrivate(sid)) ? 'ph-ghost' : 'ph-chat-circle'} text-base" style="flex-shrink:0;color:${isActive ? '#475569' : '#94a3b8'};"></i>
+                    <i class="ph-bold ${(window.NovaPrivate && NovaPrivate.isPrivate(sid)) ? ((window.NovaPrivateLock && NovaPrivateLock.isChatLocked && NovaPrivateLock.isChatLocked(sid)) ? 'ph-lock-simple' : 'ph-ghost') : 'ph-chat-circle'} text-base" style="flex-shrink:0;color:${isActive ? '#475569' : '#94a3b8'};"></i>
                     <span style="font-size:0.875rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:${isActive ? '600' : '400'};color:${isActive ? '#e2e8f0' : '#94a3b8'};">${escapeHtml(title)}</span>
                 </div>
                 <div style="display:flex;align-items:center;flex-shrink:0;background:transparent;">
