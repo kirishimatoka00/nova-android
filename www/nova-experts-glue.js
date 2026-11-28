@@ -1,7 +1,10 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-experts-glue.js — NOVA Android 多專家協作／多專家會議／並行作業的「接線層」（跟 index.html 放同一個資料夾 www/）
-   版本：v1.9.0
+   版本：v1.9.1
    版本紀錄：
+   v1.9.1 - App v2.6.173：Bot 的 TravelAgent 工具改成跟桌面相同的 3 個（nova-bots.js v1.3.1-android.1）：TRAVEL_TOOLS、botUnsupported 的清單跟著縮成
+            travel_where_am_i／travel_nearby／travel_route；「旅遊與周邊助理」的提示改成用 travel_nearby 的 category（parking／weather）與 subcategory（YouBike）、place 查停車、天氣、指定地點。
+            botNative 的 travel_* 執行不變（仍交給 NovaTravelCore.run）。
    v1.9.0 - App v2.6.172（使用者要求：TravelAgent 所有功能都能被 Bot 呼叫）：
             ① 多 Bot 的原生工具執行（botNative）多一支：travel_*（7 個，nova-bots.js v1.3.0-android.1 的 travel 群組）交給 NovaTravelCore.run，結果用 NovaTravelCore.format 轉成文字。
                NovaTravelCore 沒載入時這 7 個列為不支援（botUnsupported）。
@@ -1323,7 +1326,7 @@ window.NovaExpertsGlue = (function () {
         return BOT_ALWAYS_UNSUPPORTED.concat(tm ? [] : BOT_NEEDS_TERMUX, has('gmailmod') ? [] : BOT_NEEDS_GMAILMOD, has('calendar') ? [] : BOT_NEEDS_CAL,
             has('docs') ? [] : ['docs_write'], fc ? [] : BOT_NEEDS_FIRECRAWL, (window.NovaSkills && window.NovaSkills.getManifest) ? [] : ['skill_list', 'skill_run'],
             window.NovaMemory ? [] : ['memory_core_get_all'], window.NovaTransit ? [] : (window.NovaTransit === undefined ? ['transit_thsr', 'transit_tra', 'transit_metro', 'transit_bus'] : []),
-            window.NovaTravelCore ? [] : ['travel_where_am_i', 'travel_nearby', 'travel_route', 'travel_weather', 'travel_place_search', 'travel_parking', 'travel_open_map']);   // v1.9.0
+            window.NovaTravelCore ? [] : ['travel_where_am_i', 'travel_nearby', 'travel_route']);   // v1.9.0／v1.9.1
     }
     function BOTS() { return window.NovaBots; }
     try { if (BOTS()) BOTS().UNSUPPORTED = botUnsupported(); } catch (e) { /* ignore */ }
@@ -1603,14 +1606,15 @@ window.NovaExpertsGlue = (function () {
         return { created: created };
     }
     // v1.9.0：「＋ 建立 TravelAgent 專家」：新增專家 x_travel 並勾好 TravelAgent 工具（已存在就只補勾工具）
-    const TRAVEL_TOOLS = ['travel_where_am_i', 'travel_nearby', 'travel_route', 'travel_weather', 'travel_place_search', 'travel_parking', 'travel_open_map'];
+    const TRAVEL_TOOLS = ['travel_where_am_i', 'travel_nearby', 'travel_route'];   // v1.9.1：同桌面
     async function createTravelExpert() {
         const list = loadExperts(); let created = false;
         if (!list.some(function (e) { return e.id === 'x_travel'; })) {
             list.push({ id: 'x_travel', name: '旅遊與周邊助理', icon: '🗺️', enabled: true, builtin: false, web: false, model: '', kb: { docTypes: [], folderIds: [], docIds: [] },
                 role: '你是使用者的旅遊與周邊助理，負責回答「我在哪、附近有什麼、某地周邊有什麼、怎麼去、要多久、哪裡停車、還有沒有車位、YouBike、天氣」這類問題，也能幫忙規劃一趟行程的順序與交通。',
-                knowledge: '【鐵則】位置、距離、路線、時間、停車剩餘車位、YouBike、天氣一律先呼叫 TravelAgent 工具（travel_where_am_i／travel_nearby／travel_route／travel_weather／travel_place_search／travel_parking）取得再回答，不可憑印象或自己估算。'
-                    + '問「某地附近」就帶 place；不確定是哪個地點先用 travel_place_search；問路線附上 Google 地圖導航連結；距離是直線距離要講清楚。只有使用者要求看地圖時才用 travel_open_map。工具回報查不到或失敗就照實說。' });
+                knowledge: '【鐵則】位置、距離、路線、時間、停車剩餘車位、YouBike、天氣一律先呼叫 TravelAgent 工具（travel_where_am_i／travel_nearby／travel_route）取得再回答，不可憑印象或自己估算。'
+                    + '問「某地附近」就在 travel_nearby 帶 place；停車剩餘車位用 category=parking，YouBike 用 category=transit、subcategory=YouBike，天氣用 category=weather 或 travel_where_am_i；'
+                    + '問路線用 travel_route（從別處出發就帶 origin），附上 Google 地圖導航連結；距離是直線距離要講清楚。工具回報查不到或失敗就照實說。' });
             saveExperts(list); created = true;
         }
         const st = await getBotStore(), cur = (await st.botList()).find(function (x) { return x && x.id === 'x_travel'; }) || BOTS().defaultProfile('x_travel');

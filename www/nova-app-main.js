@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.31
+   目前版本：v1.5.32
    最後更新：2026-11-28
 
    版本紀錄：
+   v1.5.32 - App v2.6.173：NOVA_APP_VERSION 2.6.173、NOVA_CHANGELOG 一筆（Bot 的 TravelAgent 工具改跟桌面相同；程式在 nova-bots.js v1.3.1-android.1、nova-experts-glue.js v1.9.1，這個檔只改版本號）。
    v1.5.31 - App v2.6.172：TravelAgent 全功能給一般對話用（搭配 nova-travel-core.js v1.3.0）：
             ① 不走工具迴圈的模型（OpenAI、DeepSeek 等）送出前先查資料的條件，從 looksNearby（只有「附近／我在哪」）改成 NovaTravelCore.wantsContext：
                路線（「○○怎麼去」「從 A 到 B 要多久」）、停車剩餘車位、YouBike、今天天氣也會先查好放進提示。
@@ -202,10 +203,13 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.172';
+        const NOVA_APP_VERSION = '2.6.173';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.173', date: '2026-11-28', notes: [
+                '多 Bot 的 TravelAgent 工具改成跟桌面版完全相同：在每位 Bot 的「🔧 工具 → 個人資料」勾「TravelAgent 我的位置／附近設施／路線」（上一版手機自己另開的「TravelAgent」群組拿掉）。手機與桌面同步 Bot 設定時不會再被濾掉；在上一版勾過那個群組的 Bot 請重新勾一次。停車剩餘車位、YouBike、天氣、指定地點周邊都由「附近設施」查。一般對話的 7 個工具不變。'
+            ] },
             { v: '2.6.172', date: '2026-11-28', notes: [
                 'TravelAgent 的功能都能讓 AI 直接用：一般對話（不用開多專家）問「我在哪、附近有什麼、台北101 周邊停車場還有位子嗎、附近 YouBike、台中天氣、○○怎麼去、從 A 到 B 要多久、幫我打開地圖」都會直接查 TravelAgent。Gemini／Grok 會自己選工具（共 7 個：位置、周邊、路線、天氣、地點搜尋、停車與 YouBike、打開地圖）；OpenAI、DeepSeek 等模型則由 App 先查好資料再交給模型回答（天氣只處理今天，明天以後的預報不在這裡）。',
                 '多 Bot：每位 Bot 的「🔧 工具」多一個「TravelAgent」群組可以勾選（預設不勾，因為會用到你的位置）；「🤖 多 Bot」分頁多一個「＋ 建立『旅遊與周邊助理』」，一鍵建立並勾好工具。注意：桌面版沒有這組工具，若在桌面改過同一位 Bot 的設定，同步回手機後可能要重新勾。'
