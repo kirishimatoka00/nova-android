@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.26
+   目前版本：v1.5.27
    最後更新：2026-11-28
 
    版本紀錄：
+   v1.5.27 - App v2.6.168：NOVA_APP_VERSION 2.6.168、NOVA_CHANGELOG 一筆（社群近況研究 Reddit 改用 SerpApi 備援；程式在 nova-social.js v1.0.3，這個檔只改版本號）。
    v1.5.26 - App v2.6.167：NOVA_APP_VERSION 2.6.167、NOVA_CHANGELOG 一筆（社群近況研究 Reddit RSS 備援、Polymarket 預設不查；程式在 nova-social.js v1.0.2，這個檔只改版本號）。
    v1.5.25 - App v2.6.166：NOVA_APP_VERSION 2.6.166、NOVA_CHANGELOG 一筆（社群近況研究修正，程式改在 nova-social.js v1.0.1，這個檔只改版本號）。
    v1.5.24 - App v2.6.165：私密對話個別上鎖（搭配 nova-private.js v1.3.0、nova-chatmenu.js v1.1.0）：
@@ -193,10 +194,13 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.167';
+        const NOVA_APP_VERSION = '2.6.168';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.168', date: '2026-11-28', notes: [
+                '社群近況研究：Reddit 已在 11 月 13 日停用 RSS，上一版的 RSS 備援拿掉，Old Reddit 重試也拿掉（Old Reddit 已限制存取）。現在 Reddit 被擋時，如果有設定 SerpApi 金鑰，就改用 Google 搜「site:reddit.com 主題」（每次用掉 1 次 SerpApi 額度）；這類結果沒有讚數與留言數，會標示「互動數不明（Google）」。沒有金鑰時，錯誤訊息會提示可以設定。'
+            ] },
             { v: '2.6.167', date: '2026-11-28', notes: [
                 '社群近況研究：Reddit 的搜尋介面被擋時，改讀 Reddit 搜尋的 RSS（和 Project Insight 讀 Reddit 同一類公開通道）。RSS 沒有讚數與留言數，這類結果會標示「互動數不明（RSS）」，排序只看相關度與新鮮度。',
                 'Polymarket 在你的網路被封鎖，所以預設不再查（AI 自動查詢與試搜卡片都不含），需要時可在試搜卡片手動勾選；試搜卡片會記住你勾選的來源。'

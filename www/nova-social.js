@@ -1,8 +1,17 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-social.js — NOVA Android「社群近況研究」：某個主題「最近 N 天」在 Reddit／Hacker News／GitHub／YouTube／Polymarket 大家怎麼說
    （跟 index.html 放同一個資料夾 www/）
-   版本：v1.0.2
+   版本：v1.0.3
    版本紀錄（只記這個檔案自己的變更）：
+   v1.0.3 - App v2.6.168：Reddit 已在 2026-11-13 停用 RSS（官方公告；搜尋 RSS 同樣停用），Old Reddit 也改成只給版主與近期使用者，
+            v1.0.1 的 old.reddit.com 重試與 v1.0.2 的 search.rss 備援都已經沒有用，拿掉（parseRedditAtom／fetchRedditRss 刪除）。
+            ① 新備援：www.reddit.com/search.json 被擋時，若有設定 SerpApi 金鑰（appState.keys.serpapi），改用 SerpApi 的 Google 搜尋查「site:reddit.com 主題」，
+               時間窗用 Google 的 tbs=qdr:d／w／m；從網址取看板（r/xxx）與文章 id，日期取 Google 結果的 date（「3 days ago」「Nov 25, 2026」都會換算），
+               換算不出來就不濾日期（Google 的時間篩選已經先擋過一次）。每次被擋時會用掉 1 次 SerpApi 額度；不抓熱門留言。
+            ② 這類結果沿用 v1.0.2 的標記：engagement_unknown（排序時互動分給中間值 0.3）、卡片顯示「互動數不明（Google）」、
+               來源狀態寫「N 筆（經 SerpApi 搜 Google，無讚數／留言數）」。沒有 SerpApi 金鑰時，Reddit 的錯誤訊息會提示可以設定金鑰。
+            ③ Polymarket 預設不查（v1.0.2）維持不變。
+            【誠實限制】沙盒連不到 SerpApi／Reddit，欄位對照照 SerpApi organic_results 的格式寫成，用假資料測過，沒在真機驗證。
    v1.0.2 - App v2.6.167（手機自己的調整，桌面沒有）：
             ① Reddit 第三道備援：www／old 的 search.json 都被擋（或連不上）時，改讀 Reddit 搜尋的 RSS（www.reddit.com/search.rss，Atom 格式），
                跟 Project Insight 讀 r/worldnews/.rss 同一類公開通道，且一樣用 App 的 fetch、不自帶 NOVA 的 User-Agent。
@@ -44,7 +53,7 @@
    ═══════════════════════════════════════════════════════════════════════ */
 (function (root) {
   'use strict';
-  var VERSION = '1.0.2';
+  var VERSION = '1.0.3';
   var SOURCES = ['reddit', 'hackernews', 'github', 'youtube', 'polymarket'];
   var DEFAULT_SOURCES = ['reddit', 'hackernews', 'github', 'youtube'];   // v1.0.2：Polymarket 在使用者的網路被封鎖，預設不查
   var SRC_ZH = { reddit: 'Reddit', hackernews: 'Hacker News', github: 'GitHub', youtube: 'YouTube', polymarket: 'Polymarket' };
@@ -141,10 +150,10 @@
   async function fetchReddit(q, days, n) {
     var rq = qs({ q: q, sort: 'relevance', t: redditT(days), limit: Math.min(50, n * 2), raw_json: 1, include_over_18: 'off' }), d;
     try { d = await httpJson('https://www.reddit.com/search.json?' + rq); }
-    catch (e) {   // v1.0.1：被擋時改用瀏覽器 UA 走 old.reddit.com 再試一次
-      if (!(e && (e.status === 403 || e.status === 429))) throw e;
-      try { d = await httpJson('https://old.reddit.com/search.json?' + rq, { 'User-Agent': BROWSER_UA }); }
-      catch (e2) { return await fetchRedditRss(q, days, n); }   // v1.0.2：JSON 介面都被擋 → 改讀搜尋 RSS
+    catch (e) {   // v1.0.3：被擋 → 有 SerpApi 金鑰就改用 Google 搜 site:reddit.com（RSS 已在 11-13 停用、Old Reddit 也限制存取）
+      if (serpKey()) return await fetchRedditSerp(q, days, n);
+      if (e && (e.status === 403 || e.status === 429)) throw new Error(e.message + '；Reddit 已關閉 RSS 並限制未登入存取，設定 SerpApi 金鑰後會改用 Google 搜 site:reddit.com');
+      throw e;
     }
     var cutoff = nowS() - days * 86400, items = [];
     (((d || {}).data || {}).children || []).forEach(function (ch) {
@@ -177,36 +186,36 @@
     return items;
   }
 
-  // v1.0.2：Reddit 搜尋 RSS（Atom）。和 Project Insight 一樣用 App 的 fetch（原生環境由 CapacitorHttp 接手），不自帶 User-Agent
-  function xmlUnesc(t) { return String(t || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#x27;/g, "'").replace(/&amp;/g, '&'); }
-  function parseRedditAtom(xml, days, now) {
-    var cutoff = (now || nowS()) - days * 86400, items = [];
-    (String(xml || '').match(/<entry[\s>][\s\S]*?<\/entry>/g) || []).forEach(function (e) {
-      var g = function (re) { var m = e.match(re); return m ? m[1] : ''; };
-      var title = xmlUnesc(g(/<title[^>]*>([\s\S]*?)<\/title>/)).trim();
-      var link = g(/<link[^>]*href="([^"]+)"/);
-      if (!title || !link) return;
-      link = xmlUnesc(link);
-      var when = g(/<published>([^<]+)<\/published>/) || g(/<updated>([^<]+)<\/updated>/);
-      var ts = when ? Date.parse(when) / 1000 : 0;
-      if (ts && ts < cutoff) return;
-      var sub = g(/<category[^>]*term="([^"]+)"/), au = xmlUnesc(g(/<author>\s*<name>([^<]+)<\/name>/)).replace(/^\/?u\//, '');
-      var html = xmlUnesc(g(/<content[^>]*>([\s\S]*?)<\/content>/)), ext = '';
-      var lm = html.match(/<a href="(https?:\/\/[^"]+)">\[link\]<\/a>/); if (lm && !/^https?:\/\/(www\.|old\.)?reddit\.com\//i.test(lm[1])) ext = lm[1];
-      var txt = html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]+>/g, ' ').replace(/submitted by\s+\/u\/\S+|\[link\]|\[comments\]/g, ' ');
-      var idm = link.match(/\/comments\/([a-z0-9]+)/i);
-      items.push({ source: 'reddit', id: idm ? idm[1] : link, title: clip(title, 300), url: link, external_url: ext, community: sub ? 'r/' + sub : 'Reddit', author: au,
-        created: ts || null, metrics: {}, engagement: 0, engagement_unknown: true, via_rss: true, snippet: clip(xmlUnesc(txt), 400) });
+  // v1.0.3：SerpApi（Google）搜 site:reddit.com
+  function serpKey() { try { return (root.appState && root.appState.keys && root.appState.keys.serpapi) || localStorage.getItem('nova_key_serpapi') || ''; } catch (e) { return ''; } }
+  var MON = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+  function serpDate(t, now) {   // 「3 days ago」「5 hours ago」「Nov 25, 2026」「2026年11月25日」「3 天前」→ 秒
+    t = String(t || '').trim(); now = now || nowS(); if (!t) return 0;
+    var m = t.match(/(\d+)\s*(minute|min|hour|hr|day|week|month|year)s?\s+ago/i) || t.match(/(\d+)\s*(分鐘|小時|天|週|周|個月|月|年)前/);
+    if (m) { var u = m[2].toLowerCase(), k = { minute: 60, min: 60, '分鐘': 60, hour: 3600, hr: 3600, '小時': 3600, day: 86400, '天': 86400, week: 604800, '週': 604800, '周': 604800, month: 2592000, '個月': 2592000, '月': 2592000, year: 31536000, '年': 31536000 }[u]; return k ? now - parseInt(m[1], 10) * k : 0; }
+    m = t.match(/([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})/); if (m && MON[m[1].toLowerCase()] != null) return Date.UTC(+m[3], MON[m[1].toLowerCase()], +m[2]) / 1000;
+    m = t.match(/(\d{4})\s*[年\/-]\s*(\d{1,2})\s*[月\/-]\s*(\d{1,2})/); if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3]) / 1000;
+    return 0;
+  }
+  function parseRedditSerp(d, days, now) {
+    now = now || nowS(); var cutoff = now - days * 86400, items = [];
+    ((d && d.organic_results) || []).forEach(function (r) {
+      var link = String(r.link || ''), m = link.match(/^https?:\/\/(?:www\.|old\.|new\.)?reddit\.com\/r\/([^\/?#]+)(?:\/comments\/([a-z0-9]+))?/i);
+      if (!m || !r.title) return;
+      var ts = serpDate(r.date, now);
+      if (ts && ts < cutoff - 86400) return;   // Google 的日期只到天：多留一天容差
+      var title = String(r.title).replace(/\s*[:\-|]\s*r\/[A-Za-z0-9_]+\s*$/, '').replace(/\s*-\s*Reddit\s*$/i, '');
+      items.push({ source: 'reddit', id: m[2] || link, title: clip(title, 300), url: link.replace(/^https?:\/\/(old|new)\./i, 'https://www.'), external_url: '',
+        community: 'r/' + m[1], author: '', created: ts || null, metrics: {}, engagement: 0, engagement_unknown: true, via_serp: true, snippet: clip(r.snippet || '', 400) });
     });
     return items;
   }
-  async function fetchRedditRss(q, days, n) {
-    var url = 'https://www.reddit.com/search.rss?' + qs({ q: q, sort: 'relevance', t: redditT(days), limit: Math.min(50, n * 2), include_over_18: 'off' });
-    var r;
-    try { r = await withTimeout(root.fetch(url, { headers: { 'Accept': 'application/atom+xml, application/rss+xml, text/xml;q=0.9, */*;q=0.5' } }), TIMEOUT); }
-    catch (e) { throw netErr(e); }
-    if (!r.ok) throw httpErr(r.status);
-    return parseRedditAtom(await r.text(), days).slice(0, n);
+  async function fetchRedditSerp(q, days, n) {
+    var tbs = days <= 1 ? 'qdr:d' : days <= 7 ? 'qdr:w' : days <= 31 ? 'qdr:m' : 'qdr:y';
+    var cjk = /[㐀-鿿]/.test(q);
+    var d = await httpJson('https://serpapi.com/search.json?' + qs({ engine: 'google', q: 'site:reddit.com ' + q, tbs: tbs, num: Math.min(20, Math.max(10, n)), hl: cjk ? 'zh-tw' : 'en', gl: cjk ? 'tw' : 'us', api_key: serpKey() }));
+    if (d && d.error && !(d.organic_results || []).length) { if (/hasn't returned any results/i.test(d.error)) return []; throw new Error('SerpApi：' + clip(d.error, 120)); }
+    return parseRedditSerp(d, days).slice(0, n);
   }
 
   async function fetchHackernews(q, days, n) {
@@ -317,7 +326,7 @@
       arr.forEach(function (x) { mx = Math.max(mx, Math.log1p(Math.max(0, +x.engagement || 0))); });
       mx = mx || 1;
       arr.forEach(function (x) {
-        var eng = x.engagement_unknown ? 0.3 : Math.log1p(Math.max(0, +x.engagement || 0)) / mx;   // v1.0.2：RSS 沒有互動數 → 中間值
+        var eng = x.engagement_unknown ? 0.3 : Math.log1p(Math.max(0, +x.engagement || 0)) / mx;   // v1.0.2/v1.0.3：沒有互動數（SerpApi 備援）→ 中間值
         var rel = relevance(qtok, x.title + ' ' + (x.snippet || '') + ' ' + (x.community || ''));
         var rec = x.created ? Math.exp(-Math.max(0, (now - x.created) / 86400) / Math.max(1, days / 2)) : 0.5;
         x.score = Math.round((0.5 * eng + 0.3 * rel + 0.2 * rec) * 1e4) / 1e4;
@@ -360,7 +369,7 @@
       try {
         var arr = await FETCHERS[src](qEn, days, per);
         if (!arr.length && (src === 'reddit' || src === 'youtube') && qEn !== query) arr = await FETCHERS[src](query, days, per);
-        results = results.concat(arr); notes[src] = arr.length + ' 筆' + (arr.some(function (x) { return x.via_rss; }) ? '（RSS 備援，無讚數／留言數）' : '');
+        results = results.concat(arr); notes[src] = arr.length + ' 筆' + (arr.some(function (x) { return x.via_serp; }) ? '（經 SerpApi 搜 Google，無讚數／留言數）' : '');
       } catch (e) { notes[src] = String((e && e.message) || e).slice(0, 160); }
     }));
     var qtok = tokens(query).concat(tokens(qEn)).filter(function (k, i, a) { return a.indexOf(k) === i; });
@@ -389,7 +398,7 @@
       if (it.external_url) s.link = it.external_url;
       if (it.snippet) s.snippet = clip(it.snippet, 220);
       if (it.top_comments) s.top_comments = it.top_comments.slice(0, 2);
-      if (it.engagement_unknown) s.engagement_unknown = true;   // v1.0.2：RSS 備援的 Reddit，沒有讚數／留言數
+      if (it.engagement_unknown) s.engagement_unknown = true;   // v1.0.3：經 SerpApi 的 Reddit，沒有讚數／留言數
       if (it.also_on) {   // v1.0.1：只列其他平台（去重）；同平台相似的另給筆數
         var oth = {}; it.also_on.forEach(function (a) { if (!a.same_source) oth[a.source] = 1; });
         if (Object.keys(oth).length) s.also_on = Object.keys(oth).sort();
@@ -474,7 +483,7 @@
             return '<div style="padding:6px 0;border-top:1px solid rgba(127,127,127,.2);font-size:12px;line-height:1.5">'
               + '<div><span class="nv-muted">' + SRC_ZH[it.source] + (it.date ? '・' + it.date : '') + '・' + esc(it.community || '') + '</span></div>'
               + '<a href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.title) + '</a>'
-              + '<div class="nv-muted">' + (it.engagement_unknown ? '互動數不明（RSS）' : fmtMetrics(it.metrics)) + alsoText(it) + '</div></div>';
+              + '<div class="nv-muted">' + (it.engagement_unknown ? '互動數不明（Google）' : fmtMetrics(it.metrics)) + alsoText(it) + '</div></div>';
           }).join('') : '<p class="nv-muted">這段時間內沒有相關的討論。</p>');
       } catch (e) { out.innerHTML = '<p class="nv-muted">❌ ' + esc((e && e.message) || e) + '</p>'; }
       busy = false; btn.disabled = false; btn.textContent = '試搜';
@@ -484,6 +493,6 @@
 
   root.NovaSocial = { version: VERSION, sources: SOURCES.slice(), search: search, aiSearch: aiSearch, looksLikeSocial: looksLikeSocial, wantsAuto: wantsAuto,
     declarations: declarations, run: run, format: format, mount: mount,
-    _t: { tokens: tokens, relevance: relevance, similar: similar, normUrl: normUrl, parseRedditAtom: parseRedditAtom, scoreItems: scoreItems, mergeDupes: mergeDupes, parseYtHtml: parseYtHtml, ytNum: ytNum, ytAgo: ytAgo, FETCHERS: FETCHERS } };
+    _t: { tokens: tokens, relevance: relevance, similar: similar, normUrl: normUrl, parseRedditSerp: parseRedditSerp, serpDate: serpDate, scoreItems: scoreItems, mergeDupes: mergeDupes, parseYtHtml: parseYtHtml, ytNum: ytNum, ytAgo: ytAgo, FETCHERS: FETCHERS } };
   if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot(); }
 })(typeof window !== 'undefined' ? window : globalThis);
