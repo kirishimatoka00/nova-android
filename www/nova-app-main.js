@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.27
+   目前版本：v1.5.28
    最後更新：2026-11-28
 
    版本紀錄：
+   v1.5.28 - App v2.6.169：NOVA_APP_VERSION 2.6.169、NOVA_CHANGELOG 一筆（TravelAgent 指定地點周邊、AI 可用、介面重新設計；程式在 nova-travel-core.js v1.2.0、nova-travel.js v1.2.0；AI 工具宣告由 NovaTravelCore.declarations() 動態帶入，這個檔只改版本號）。
    v1.5.27 - App v2.6.168：NOVA_APP_VERSION 2.6.168、NOVA_CHANGELOG 一筆（社群近況研究 Reddit 改用 SerpApi 備援；程式在 nova-social.js v1.0.3，這個檔只改版本號）。
    v1.5.26 - App v2.6.167：NOVA_APP_VERSION 2.6.167、NOVA_CHANGELOG 一筆（社群近況研究 Reddit RSS 備援、Polymarket 預設不查；程式在 nova-social.js v1.0.2，這個檔只改版本號）。
    v1.5.25 - App v2.6.166：NOVA_APP_VERSION 2.6.166、NOVA_CHANGELOG 一筆（社群近況研究修正，程式改在 nova-social.js v1.0.1，這個檔只改版本號）。
@@ -194,10 +195,15 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.168';
+        const NOVA_APP_VERSION = '2.6.169';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.169', date: '2026-11-28', notes: [
+                'TravelAgent 可以看「指定地點」的周邊：上方搜尋地點後，結果多一個「🎯 看周邊」，天氣、7 類設施、停車剩餘車位、YouBike 都改查那裡；上方會顯示「正在看○○周邊」，可一鍵回到我的位置（返回鍵也可以）。這時的路線與導航仍從你的目前位置出發。',
+                'AI 也能用：問「台北101 附近有什麼吃的」「新竹火車站周邊停車場」時，TravelAgent 工具會查那個地點的周邊（想在地圖上看也可以請 AI 打開）；路線規劃也能指定出發地（從 A 到 B）。',
+                'TravelAgent 介面重新設計：地圖下方改成圓角面板、天氣卡片、帶各類顏色的分類與設施圖示、距離膠囊、查詢中的載入動畫。'
+            ] },
             { v: '2.6.168', date: '2026-11-28', notes: [
                 '社群近況研究：Reddit 已在 11 月 13 日停用 RSS，上一版的 RSS 備援拿掉，Old Reddit 重試也拿掉（Old Reddit 已限制存取）。現在 Reddit 被擋時，如果有設定 SerpApi 金鑰，就改用 Google 搜「site:reddit.com 主題」（每次用掉 1 次 SerpApi 額度）；這類結果沒有讚數與留言數，會標示「互動數不明（Google）」。沒有金鑰時，錯誤訊息會提示可以設定。'
             ] },

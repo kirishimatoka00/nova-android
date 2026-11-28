@@ -1,9 +1,19 @@
 /* ═══════════════════════════════════════════════════════════════════
    nova-travel-core.js — NOVA Android「TravelAgent」資料引擎（定位、周邊 2 公里設施、停車剩餘車位、天氣、路線規劃）
-   版本：v1.1.3（2026-11-18，App v2.6.149）
+   版本：v1.2.0（2026-11-28，App v2.6.169）
    介面在 nova-travel.js；本檔不碰畫面，只負責抓資料與給 AI 用的工具（travel_where_am_i／travel_nearby／travel_route）。
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.2.0 - App v2.6.169（使用者要求：可以查「指定地點」的周邊，不只目前位置；這個能力也要給 AI 用）：
+            ① API.geocode(q, near)：地名／店名／地址／「緯度,經度」→ 第一個候選（沿用 API.search：Google 模式先用 Places 文字搜尋，否則 Nominatim → Photon）。
+            ② API.scan({pos}) 原本就能指定中心；指定地點時 pos 帶 src:'place'、name、addr。lastScan 只記「目前位置」的掃描（目的地搜尋的「周邊清單比對」
+               與 AI 的 2 分鐘快取不會被指定地點的結果混進來）；指定地點的結果另外快取在 placeScans（同一點 120 公尺內、2 分鐘內重用，最多 6 筆）。
+            ③ AI 工具 travel_nearby 新增 place（例「台北101」「新竹火車站」「台中市西屯區市政路 386 號」「25.03,121.56」）：有給就先地理編碼，
+               改查那個地點周邊（天氣、停車剩餘車位、YouBike 也是那裡的）；結果的 location 標明「指定地點」、附 matched（實際比對到的地點）與其他候選，
+               距離是「離該地點」的直線距離，每筆的 navigate 連結從使用者目前位置出發。新增 show_map：設 true 時打開 TravelAgent 顯示該地點周邊。
+               travel_route 新增 origin（出發地，省略＝目前位置）。描述同步更新，讓模型知道「○○附近有什麼」要帶 place。
+            ④ contextFor（給不支援工具呼叫的模型先查資料）：句子是「○○附近／周邊／一帶的…」且○○不是「我／這裡／這邊」時，帶 place 查。
+            ⑤ looksLikeTravel 多認「旁邊／一帶有什麼」「附近的」。
    v1.1.3 - App v2.6.149：定位優先用原生 NovaLoc 外掛（LocationManager，見 NovaLocPlugin.java）；WebView 的 navigator.geolocation 在權限轉接卡住時
             不會回呼也不會逾時。舊 APK（沒有 NovaLoc）照舊用 navigator.geolocation，但外層加硬逾時，保證會走到後面的退路。錯誤訊息依原因（沒權限／定位沒開／逾時）。
    v1.1.2 - App v2.6.144：子分類（使用者要求）。grpOf() 給每個設施 grp：醫療＝醫院／診所／中醫／牙醫／藥局（中醫靠名稱「中醫／國醫／漢醫」或 OSM
@@ -76,7 +86,7 @@
    ═══════════════════════════════════════════════════════════════════ */
 (function (root) {
   'use strict';
-  var API = { VERSION: '1.1.2' };
+  var API = { VERSION: '1.2.0' };
   var LS = (function () { try { return root.localStorage; } catch (e) { return null; } })();
 
   // ───────────────────────── 共用 ─────────────────────────
@@ -783,11 +793,35 @@
     }
     await Promise.all([pAddr, pWx, pOsm, pPark, pBike]);
     res.at = Date.now();
-    lastScan = res;
+    if (pos.src === 'place') rememberPlace(res); else lastScan = res;   // v1.2.0：指定地點的結果不混進 lastScan
     return res;
   };
   var lastScan = null;
   API.lastScan = function () { return lastScan; };
+  // v1.2.0：指定地點的掃描快取
+  var placeScans = [];
+  function rememberPlace(res) { placeScans = placeScans.filter(function (x) { return dist(x.pos.lat, x.pos.lon, res.pos.lat, res.pos.lon) > 120; }); placeScans.unshift(res); placeScans.length = Math.min(placeScans.length, 6); }
+  function placeHit(lat, lon, r, needItems) {
+    return placeScans.filter(function (x) { return Date.now() - x.at < 120000 && x.radius >= r && dist(x.pos.lat, x.pos.lon, lat, lon) <= 120 && (!needItems || x.items.length || x.osmErr == null); })[0] || null;
+  }
+  /** v1.2.0：地名／店名／地址／「緯度,經度」→ {name,lat,lon,addr,src,cands}（cands＝其他候選） */
+  API.geocode = async function (q, near) {
+    var list = await API.search(q, near || lastPos || undefined);
+    if (!list.length) throw new Error('找不到「' + q + '」這個地點');
+    var top = Object.assign({}, list[0]); top.cands = list.slice(1, 4); return top;
+  };
+  /** v1.2.0：以指定地點為中心掃描；place 可以是字串或 {lat,lon,name,addr} */
+  API.scanPlace = async function (place, opts) {
+    opts = opts || {};
+    var pl = typeof place === 'string' ? await API.geocode(place, opts.near) : place;
+    if (!pl || !isFinite(pl.lat) || !isFinite(pl.lon)) throw new Error('地點沒有座標');
+    var r = Math.max(300, Math.min(+opts.radius || 2000, 5000));
+    var hit = !opts.force && placeHit(pl.lat, pl.lon, r, opts.needItems !== false);
+    if (hit) return hit;
+    var res = await API.scan(Object.assign({}, opts, { radius: r, pos: { lat: +pl.lat, lon: +pl.lon, acc: 0, src: 'place', name: pl.name || '指定地點', addr: pl.addr || '', at: Date.now() } }));
+    res.place = pl;
+    return res;
+  };
 
   // ───────────────────────── 目的地搜尋 ─────────────────────────
   API.search = async function (q, near) {
@@ -943,11 +977,19 @@
   function wxForAi(w) { if (!w) return null; return { now: w.text + ' ' + Math.round(w.temp) + '°C（體感 ' + Math.round(w.feels) + '°C）', humidity: w.humidity + '%', wind: w.wind + ' km/h', uv: w.uv, today: Math.round(w.tmin) + '~' + Math.round(w.tmax) + '°C，降雨機率 ' + (w.pop == null ? '—' : w.pop + '%'), next_hours: (w.hours || []).map(function (h) { return h.t + ' ' + h.text + ' ' + Math.round(h.temp) + '° 降雨' + (h.pop == null ? '—' : h.pop + '%'); }).join('；') }; }
   function locForAi(res) {
     var p = res.pos, a = res.addr || {};
+    if (p.src === 'place') return { place: p.name, address: a.text || p.addr || '', city: a.city || '', district: a.district || '', lat: +p.lat.toFixed(5), lon: +p.lon.toFixed(5),
+      source: '指定地點（不是使用者目前位置；距離都是離這個地點的直線距離）' };
     return { address: a.text || '', city: a.city || '', district: a.district || '', lat: +p.lat.toFixed(5), lon: +p.lon.toFixed(5), accuracy_m: p.acc || undefined,
       source: p.src === 'gps' ? '手機定位（剛取得）' : p.src === 'app' ? 'App 稍早的定位' : '上次成功的定位', note: p.warn || undefined };
   }
   async function scanFor(a, needItems) {
     var r = Math.max(300, Math.min(+a.radius_m || 2000, 5000));
+    var pq = String(a.place || '').trim();
+    if (pq && !/^(這裡|這邊|這附近|目前位置|我的位置|我這裡|我這邊|here|current location)$/i.test(pq)) {   // v1.2.0：指定地點
+      var pl = await API.geocode(pq, lastPos || undefined);
+      var rs = await API.scanPlace(pl, { radius: r, needItems: needItems, provider: API.provider() });
+      rs._matched = pl; return rs;
+    }
     var ls = lastScan;
     if (ls && Date.now() - ls.at < 120000 && ls.radius >= r && (!needItems || ls.items.length || ls.osmErr == null)) return ls;
     if (!needItems) {   // 只要位置＋天氣：不跑 Overpass
@@ -973,6 +1015,11 @@
         var subc = String(a.subcategory || '').trim(); if (subc === '超商') subc = '便利商店'; if (subc === '百貨' || subc === '商場') subc = '購物中心'; if (/^(ubike|u-bike|youbike)$/i.test(subc)) subc = 'YouBike';
         if (subc && cat === 'all') { Object.keys(API.SUBS).some(function (k) { if (API.SUBS[k].some(function (x) { return x[0] === subc; })) { cat = k; return true; } return false; }); }
         var out = { ok: true, location: locForAi(r1), radius: fmtDist(r1.radius), weather: wxForAi(r1.wx) };
+        if (r1._matched) {   // v1.2.0
+          out.matched = r1._matched.name + (r1._matched.addr ? '（' + r1._matched.addr + '）' : '');
+          if (r1._matched.cands && r1._matched.cands.length) out.other_candidates = r1._matched.cands.map(function (c) { return c.name + (c.addr ? '（' + c.addr + '）' : ''); });
+          if (a.show_map && root.NovaTravel && root.NovaTravel.showNearby) { try { root.NovaTravel.showNearby(r1._matched); } catch (e) { /* */ } }
+        }
         if (cat !== 'weather') {
           var pool = r1.items.filter(function (it) {
             if (kw && (it.name + ' ' + it.sub + ' ' + (it.brand || '') + ' ' + (it.cuisine || '')).toLowerCase().indexOf(kw) < 0) return false;
@@ -992,18 +1039,19 @@
           if (r1.osmErr) out.error = r1.osmErr;
         }
         if (r1.notes.length) out.notes = r1.notes;
-        out.tip = '使用者可從「＋選單 → TravelAgent」看地圖與完整清單。';
+        out.tip = r1._matched ? '使用者可在 TravelAgent 搜尋這個地點、按「看周邊」看地圖與完整清單。navigate 連結從使用者目前位置出發。' : '使用者可從「＋選單 → TravelAgent」看地圖與完整清單。';
         return out;
       }
       if (tool === 'travel_route') {
         var mode = { car: 'driving', drive: 'driving', driving: 'driving', '開車': 'driving', walk: 'walking', walking: 'walking', '走路': 'walking', '步行': 'walking',
           bike: 'cycling', bicycle: 'cycling', cycling: 'cycling', '自行車': 'cycling', '單車': 'cycling', '腳踏車': 'cycling', moto: 'moto', scooter: 'moto', motorcycle: 'moto', '機車': 'moto', '騎車': 'moto', transit: 'transit', '大眾運輸': 'transit', bus: 'transit', mrt: 'transit' }[String(a.mode || 'driving').toLowerCase()] || 'driving';
         var dest = String(a.destination || '').trim(); if (!dest) return { ok: false, error: '缺少 destination（目的地）' };
-        var here = await API.locate({});
-        var cands = await API.search(dest, here); if (!cands.length) return { ok: false, error: '找不到「' + dest + '」' };
-        var to = cands[0], rt = await API.route({ lat: here.lat, lon: here.lon, name: '目前位置' }, { lat: to.lat, lon: to.lon, name: to.name }, mode);
+        var here = await API.locate({}), oq = String(a.origin || '').trim(), from = { lat: here.lat, lon: here.lon, name: '目前位置' };
+        if (oq && !/^(這裡|目前位置|我的位置|here|current location)$/i.test(oq)) { var og = await API.geocode(oq, here); from = { lat: og.lat, lon: og.lon, name: og.name }; }   // v1.2.0：指定出發地
+        var cands = await API.search(dest, from); if (!cands.length) return { ok: false, error: '找不到「' + dest + '」' };
+        var to = cands[0], rt = await API.route(from, { lat: to.lat, lon: to.lon, name: to.name }, mode);
         if (a.show_map && root.NovaTravel && root.NovaTravel.showRoute) { try { root.NovaTravel.showRoute(to, mode); } catch (e) { /* */ } }
-        return { ok: true, from: '目前位置' + (here.warn ? '（' + here.warn + '）' : ''), to: { name: to.name, address: to.addr || '' }, mode: { driving: '開車', walking: '步行', cycling: '自行車', moto: '機車', transit: '大眾運輸' }[mode],
+        return { ok: true, from: from.name === '目前位置' ? '目前位置' + (here.warn ? '（' + here.warn + '）' : '') : from.name, to: { name: to.name, address: to.addr || '' }, mode: { driving: '開車', walking: '步行', cycling: '自行車', moto: '機車', transit: '大眾運輸' }[mode],
           distance: fmtDist(rt.dist), duration: fmtDur(rt.dur), steps: rt.steps.slice(0, 14).map(function (s) { return s.text + (s.dist ? '（' + fmtDist(s.dist) + '）' : ''); }),
           other_plans: rt.plans && rt.plans.length > 1 ? rt.plans.slice(1).map(function (p) { return fmtDur(p.dur) + '：' + p.steps.filter(function (s) { return s.kind === 'ride'; }).map(function (s) { return s.text; }).join(' → '); }) : undefined,
           google_maps_navigation: rt.gmaps, other_candidates: cands.slice(1, 4).map(function (c) { return c.name + (c.addr ? '（' + c.addr + '）' : ''); }), source: rt.src };
@@ -1018,35 +1066,40 @@
     return [
       { name: 'travel_where_am_i', label: 'TravelAgent 我的位置', description: 'TravelAgent：取得使用者「現在所在的位置」（手機定位→地址、縣市、行政區、經緯度）與當地即時天氣。使用者問「我在哪／我現在的位置／這裡是哪裡／這附近天氣」時一定先呼叫。',
         parameters: { type: 'object', properties: {} } },
-      { name: 'travel_nearby', label: 'TravelAgent 附近設施', description: 'TravelAgent：查使用者目前位置附近（預設 2 公里內）的設施，依距離排序：加油站（含充電站）、停車場（有 TDX 時含即時剩餘車位）、醫療（醫院、診所、牙醫、藥局）、餐飲美食、休閒娛樂（分室內／室外）、購物賣場、大眾運輸（車站、公車站、YouBike 可借可還）＋天氣。使用者問「這附近有什麼／附近有沒有○○／離我最近的○○／附近哪裡可以停車」時一定先呼叫，不要用網路搜尋代替。',
+      { name: 'travel_nearby', label: 'TravelAgent 附近設施', description: 'TravelAgent：查使用者目前位置附近、或任何指定地點（place）附近（預設 2 公里內）的設施，依距離排序：加油站（含充電站）、停車場（有 TDX 時含即時剩餘車位）、醫療（醫院、診所、牙醫、藥局）、餐飲美食、休閒娛樂（分室內／室外）、購物賣場、大眾運輸（車站、公車站、YouBike 可借可還）＋天氣。使用者問「這附近有什麼／附近有沒有○○／離我最近的○○／附近哪裡可以停車」時一定先呼叫，不要用網路搜尋代替。問「台北101 附近有什麼吃的／新竹火車站周邊停車場／某地址附近的藥局」這種指定地點的，帶 place。',
         parameters: { type: 'object', properties: {
+          place: S('指定地點（地名、店名、地址或「緯度,經度」）；省略＝使用者目前位置。例：台北101、新竹火車站、台中市西屯區市政路386號'),
+          show_map: { type: 'boolean', description: '有 place 且使用者想在地圖上看時設 true，會打開 TravelAgent 顯示該地點周邊' },
           category: S('all（預設，全部各取幾個）、fuel、parking、medical、food、fun、shop、transit、weather'),
           subcategory: S('子分類（可省略）：醫療＝醫院／診所／中醫／牙醫／藥局；購物＝便利商店／購物中心／超市；運輸＝捷運／公車／YouBike'),
           keyword: S('名稱／品牌／料理關鍵字過濾（例如 全家、拉麵、中油、牙醫），可省略'),
           indoor: { type: 'boolean', description: '只看室內（true）或室外（false）的休閒地點；省略＝都要' },
           radius_m: { type: 'number', description: '半徑公尺，預設 2000，最大 5000' },
           limit: { type: 'number', description: '每類最多幾筆（預設：全部模式 4、單一類別 10）' } } } },
-      { name: 'travel_route', label: 'TravelAgent 路線規劃', description: 'TravelAgent：從使用者目前位置規劃到目的地的路線（距離、時間、逐步指示）並附 Google 地圖導航連結。使用者說「帶我去／怎麼去／導航到／開車到○○要多久」時呼叫。目的地可以是地名、店名、地址或「緯度,經度」。',
+      { name: 'travel_route', label: 'TravelAgent 路線規劃', description: 'TravelAgent：從使用者目前位置規劃到目的地的路線（距離、時間、逐步指示）並附 Google 地圖導航連結。使用者說「帶我去／怎麼去／導航到／開車到○○要多久」時呼叫。目的地可以是地名、店名、地址或「緯度,經度」。問「從 A 到 B」時把 A 放 origin。',
         parameters: { type: 'object', properties: {
+          origin: S('出發地（可省略＝使用者目前位置）'),
           destination: S('目的地（地名、店名、地址或 緯度,經度）'),
           mode: S('driving（預設）、moto（機車，需 Google 金鑰）、walking、cycling、transit（大眾運輸；有 Google 金鑰用 Google，否則需 TDX 金鑰）'),
           show_map: { type: 'boolean', description: '使用者明確要「導航／帶我去／在地圖上看」時設 true，會打開 TravelAgent 地圖顯示這條路線' } }, required: ['destination'] } }
     ].map(function (d) { d.readOnly = true; return d; });
   };
   /** 這句話跟「使用者所在位置／周邊／路線」有關嗎（決定要不要帶 TravelAgent 工具） */
-  var RX = /附近|周邊|週邊|周遭|這一?帶|這裡有|這邊有|離我最?近|最近的(加油|停車|醫院|診所|藥局|餐廳|超商|便利|超市|捷運|車站|公車|公園|咖啡|廁所)|我(現在)?在哪|我的位置|我目前的?位置|我所在|所在(地|位置)|這裡是哪|導航|帶我去|怎麼去|怎麼走|開車到|走路到|騎車到|多遠|多久會到|路線規劃|停車位|哪裡(可以)?停車|找停車/;
+  var RX = /附近|周邊|週邊|周遭|這一?帶|一帶|旁邊有|這裡有|這邊有|離我最?近|最近的(加油|停車|醫院|診所|藥局|餐廳|超商|便利|超市|捷運|車站|公車|公園|咖啡|廁所)|我(現在)?在哪|我的位置|我目前的?位置|我所在|所在(地|位置)|這裡是哪|導航|帶我去|怎麼去|怎麼走|開車到|走路到|騎車到|多遠|多久會到|路線規劃|停車位|哪裡(可以)?停車|找停車/;
   API.looksLikeTravel = function (text) { return RX.test(String(text || '')); };
   /** 比較嚴格：用來在不支援工具呼叫的模型前先抓資料帶進提示 */
   var RX_NEAR = /附近|周邊|週邊|周遭|這一?帶|這裡有|這邊有|離我最?近|我(現在)?在哪|我的位置|我目前的?位置|我所在|所在(地|位置)|這裡是哪|哪裡(可以)?停車|找停車/;
   API.looksNearby = function (text) { return RX_NEAR.test(String(text || '')); };
   /** 給不支援工具呼叫的模型：先查好資料，回傳要放進提示的文字 */
+  API._placeOf = function (t) { var pm = String(t || '').match(/([^\s，。！？、,.!?「」]{2,30}?)\s*的?\s*(附近|周邊|週邊|周遭|一帶|旁邊)/); if (!pm) return ''; var p = pm[1].replace(/^(請問|幫我|幫忙|查一?下|找一?下|搜尋|查|找|想知道|告訴我|我想去|我要去|去|在|到)+/, '').replace(/(的)$/, ''); return (/^(我|我們|我家|這|這裡|這邊|這個|目前|現在|離我|你)/.test(p) || p.length < 2) ? '' : p; };
   API.contextFor = async function (text) {
     var t = String(text || ''), cat = 'all';
     [['fuel', /加油|充電/], ['parking', /停車/], ['medical', /醫院|診所|藥局|牙醫|看病|急診/], ['food', /吃|餐|美食|咖啡|小吃|飲料|早餐|午餐|晚餐|宵夜/], ['fun', /玩|休閒|娛樂|景點|公園|電影|遊樂/],
       ['shop', /買|購物|賣場|超市|超商|便利商店|百貨|商場|量販/], ['transit', /捷運|公車|車站|youbike|交通|搭車/i], ['weather', /天氣|下雨|溫度|氣溫/]].some(function (x) { if (x[1].test(t)) { cat = x[0]; return true; } return false; });
     var where = /我(現在)?在哪|我的位置|我目前的?位置|我所在|所在(地|位置)|這裡是哪/.test(t) && cat === 'all';
-    var r = where ? await API.run('travel_where_am_i', {}) : await API.run('travel_nearby', { category: cat, limit: cat === 'all' ? 3 : 8 });
-    return '【TravelAgent 即時資料（App 剛用手機定位查到的，請據此回答；距離是直線距離）】\n' + API.format(r, 6000);
+    var place = where ? '' : API._placeOf(t);   // v1.2.0：「○○附近」
+    var r = where ? await API.run('travel_where_am_i', {}) : await API.run('travel_nearby', { category: cat, limit: cat === 'all' ? 3 : 8, place: place || undefined });
+    return '【TravelAgent 即時資料（' + (place ? '「' + place + '」周邊，不是使用者目前位置' : 'App 剛用手機定位查到的') + '，請據此回答；距離是直線距離）】\n' + API.format(r, 6000);
   };
 
   root.NovaTravelCore = API;
