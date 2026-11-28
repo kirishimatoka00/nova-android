@@ -1,5 +1,9 @@
 /* [NOVA Android] nova-tasks.js — 由 NOVA Desktop 同名檔案原樣移植（純邏輯、不碰 DOM／appState，行為與桌面版一致）。
-   Android 移植版本紀錄：v1.0.0-android.1 - 批次 4 初次移植，內容未修改。 */
+   Android 移植版本紀錄：
+     v1.0.1-android.1 (2026-11-28，App v2.6.174) - 【手機版獨有】派工提示多一條規則 6：需要使用者位置（附近、最近、離我、導航、怎麼去）的任務，
+       instruction 要寫「以使用者目前位置為準（用 TravelAgent 工具定位）」，不可自行假設地點（例如台北車站），也不可寫「無法取得位置」。
+       起因：使用者交辦「導航到離我最近的停車場」，成品寫「系統無法取得 GPS，以台北車站周邊為預設地點」（推測是派工改寫指令時自己補了預設地點）。
+     v1.0.0-android.1 - 批次 4 初次移植，內容未修改。 */
 /* ═══════════════════════════════════════════════════════════════════
  * nova-tasks.js  v1.0.0  —  多專家「並行作業」引擎（純邏輯，不碰 DOM）
  * 最後更新：2026-10-10
@@ -173,6 +177,7 @@
           '3. type 只能是：report（報告／彙整）、research（需要上網蒐集的研究）、slides（簡報／PPT）、code（網頁或前端程式）。\n' +
           '4. instruction 要具體完整（包含使用者提到的主題、範圍、格式要求），讓專家不必再問；title 6~14 字。\n' +
           '5. 最多 ' + settings.maxTasks + ' 個任務；id 用 t1、t2…。\n' +
+          '6. 需要使用者所在位置的任務（附近、最近、離我、導航、怎麼去），instruction 寫「以使用者目前位置為準（用 TravelAgent 工具定位）」，不可自行假設地點（例如台北車站），也不可寫無法取得位置。\n' +   // Android v1.0.1-android.1
           '只輸出：{"tasks":[{"id":"t1","assignee":"專家名稱","title":"…","type":"report","instruction":"…","dependsOn":[]}]}';
         var r = await deps.callModel({ model: modelFor(deps, 'dispatcher', settings), system: sys, text: user, json: true, thinking: 'low', maxOutputTokens: 2500, tag: '派工' });
         var j = parseJson(r && r.text);

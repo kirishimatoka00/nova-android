@@ -1,5 +1,8 @@
 /* [NOVA Android] nova-bots.js — 由 NOVA Desktop 同名檔案（v1.6.0）移植（純邏輯、不碰 DOM／appState）。
    Android 移植版本紀錄：
+     v1.3.2-android.1 (2026-11-28，App v2.6.174) - 有 TravelAgent 工具的 Bot，系統提示多一段【位置】規則：需要使用者位置、附近、距離、路線時一定先呼叫
+       travel_where_am_i／travel_nearby／travel_route，不可自行假設地點、不可說無法取得定位（除非工具回報失敗，要照實轉述錯誤）；交辦內容若寫了假設地點，以工具查到的實際位置為準。
+       起因：使用者交辦「導航到離我最近的停車場」，勾了 TravelAgent 的 Bot 4 秒就交出「無法取得 GPS，以台北車站為預設」的成品，推測沒有呼叫工具。
      v1.3.1-android.1 (2026-11-28，App v2.6.173) - 對齊桌面 v1.7.0 的 TravelAgent 工具（使用者指出桌面已經有）：v1.3.0-android.1 自己另開的 travel 群組與 7 個工具拿掉，
        改成跟桌面完全相同的 3 個：travel_where_am_i／travel_nearby／travel_route，放在「個人資料」群組（預設不勾），標籤、說明、參數逐字照桌面；
        「個人資料」群組說明同桌面加上「位置」。這樣 Bot 設定在手機與桌面之間同步不會被濾掉。
@@ -171,6 +174,13 @@
   API.UNSUPPORTED = [];   // Android：手機版沒有的工具（由膠水層填入）；只影響「給模型的可用工具」，不改設定資料
   API.TOOL_GROUPS = { base: '基本', data: '資料查詢', transit: '大眾運輸（高鐵／台鐵／捷運／公車；用 TDX 官方 API，需先填 TDX 金鑰，需明確勾選）', ext: '進階唯讀（Firecrawl／瀏覽器讀取／MCP 與技能清單／桌面觀察／核心記憶；需明確勾選）', personal: '個人資料（信件／行事曆／雲端／位置，需明確勾選）', write: '寫入動作（需總開關＋逐 Bot 勾選；高風險動作每次都會問你）', power: '進階動作（瀏覽器操作／Python／PowerShell／MCP／技能／桌面；需「進階動作總開關」＋逐 Bot 勾選；每次都會問你，排程不執行）' };
 
+  // Android v1.3.2-android.1：有 TravelAgent 工具時，強制先定位、不准假設地點
+  function travelRule(allowed) {
+    var has = (allowed || []).filter(function (t) { return /^travel_/.test(t); });
+    if (!has.length) return '';
+    return '\n【位置】只要任務牽涉使用者的所在位置、附近、最近、距離、導航或路線，第一步一定先呼叫 ' + has.join('／') + ' 取得使用者的實際位置與資料，再根據工具結果作答。'
+      + '不可自行假設地點（例如台北車站），也不可說「無法取得定位／GPS」——除非工具真的回報失敗，那就照實轉述工具的錯誤訊息。交辦內容裡如果寫了假設的地點，一律以工具查到的使用者實際位置為準。';
+  }
   function defaultToolNames() {
     return Object.keys(TOOLS).filter(function (k) { return TOOLS[k].group !== 'personal' && TOOLS[k].group !== 'write' && TOOLS[k].group !== 'transit' && TOOLS[k].group !== 'ext' && TOOLS[k].group !== 'power'; });
   }
@@ -484,7 +494,7 @@
     o.allowed.forEach(function (t) { var d = Core.schemaFor(t, o.prov, TOOLS[t]); if (d) decls.push(d); });
     var ctrl = ['finish'].concat(o.canDelegate ? ['delegate'].concat(settings.maxDiscussTurns > 0 ? ['discuss'] : []).concat(settings.maxReviews > 0 && settings.maxDiscussTurns > 0 ? ['review'] : []) : []);
     ctrl.forEach(function (k) { decls.push(Core.schemaFor(k, o.prov, CTRL_FNS[k])); });
-    var sys = o.persona + nativeGuide(o.allowed, o.canDelegate, o.targets) + rulesBlock().replace('- 不要重複用相同參數呼叫同一個工具；資訊夠了就收尾。', '- 不要重複用相同參數呼叫同一個工具；資訊夠了就呼叫 finish。');
+    var sys = o.persona + nativeGuide(o.allowed, o.canDelegate, o.targets) + rulesBlock().replace('- 不要重複用相同參數呼叫同一個工具；資訊夠了就收尾。', '- 不要重複用相同參數呼叫同一個工具；資訊夠了就呼叫 finish。') + travelRule(o.allowed);
     var sig = {}, first = true;
     var cctx = { allowed: o.allowed, bot: ctx.bot, profile: ctx.profile, deps: deps, task: task, rememberBox: o.rememberBox, settings: settings, sources: o.sources, kbNames: o.kbNames, taskId: task.id, source: ctx.source || '' };
     var res = await Core.runToolLoop({
@@ -567,7 +577,7 @@
     if (!targets.length) canDelegate = false;
 
     var persona = '你是「' + bot.displayName + '」。' + (bot.role ? '\n【你的角色】\n' + bot.role : '') + (bot.knowledge ? '\n【你的專業知識與立場】\n' + bot.knowledge : '') + memBlock;
-    var sys = persona + '\n\n' + toolsBlock(allowed, canDelegate, targets) + protocolBlock(canDelegate) + rulesBlock();
+    var sys = persona + '\n\n' + toolsBlock(allowed, canDelegate, targets) + protocolBlock(canDelegate) + rulesBlock() + travelRule(allowed);   // Android v1.3.2-android.1
 
     var steps = [], sig = {}, dupHits = 0, rememberLeft = 3, sources = [], kbNames = {}, usedTools = [], badJson = 0;
     var header = '【任務】' + task.title + '\n【詳細要求】\n' + task.instruction + upstreamBlock(ctx.upstream) + '\n\n' + finalFormat(task.type);
