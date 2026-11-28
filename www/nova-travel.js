@@ -1,10 +1,15 @@
 /* ═══════════════════════════════════════════════════════════════════
    nova-travel.js — NOVA Android「TravelAgent」介面（全螢幕頁，入口在＋選單，和 Project Insight 一樣）
-   版本：v1.2.1（2026-11-28，App v2.6.170）
+   版本：v1.2.2（2026-11-28，App v2.6.171）
    資料全部來自 nova-travel-core.js（NovaTravelCore）；地圖用 Leaflet 1.9.4（www/vendor/leaflet/，打開時才載入），底圖 CARTO（白晝 Voyager／黑夜 Dark Matter，
    連續載入失敗改用 OpenStreetMap 標準圖）。
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.2.2 - App v2.6.171（使用者要求：下方資訊面板可以往上拖放大閱讀範圍、往下拖放大地圖）：
+            面板頂端的把手區（加高成 28px 的拖曳區）可以上下拖，地圖高度跟著手指走；放開時吸附到三段：
+            「展開」（地圖只留 64px 窄條、面板幾乎全螢幕）／「一般」（原本的 38% 螢幕高）／「地圖」（面板只留搜尋列與分類列，地圖最大）。
+            「地圖」段收起天氣卡，讓搜尋列與分類列露出來。輕點把手在三段之間循環。地圖矮於 120px 時隱藏右側三顆地圖按鈕。拖曳後地圖會重新計算尺寸（Leaflet invalidateSize）。
+            看路線時（.rt）若沒拖過照舊放大地圖；拖過就以拖的高度為準。用 Pointer Events，把手設 touch-action:none 避免跟捲動搶手勢。
    v1.2.1 - App v2.6.170：頁尾資料來源多列「臺北市停車管理工程處（停車）」（台北市停車場改用停管處清單時，見 nova-travel-core.js v1.2.1）。其他沒改。
    v1.2.0 - App v2.6.169（使用者要求：①可以看指定地點的周邊 ②AI 也能用 ③美化介面）：
      ① 指定地點周邊：上方搜尋框搜到地點後，每個結果有「🎯 看周邊」（另一個鈕「🧭 路線」＝原本的功能）。看周邊時 S.center＝該地點，
@@ -81,7 +86,9 @@
     '#ntv-map .mapmsg{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);z-index:400;color:#64748b;font-size:13px;text-align:center;padding:0 20px}',
     // 底部面板
     '#ntv-sheet{flex:1;min-height:0;display:flex;flex-direction:column;margin-top:-18px;position:relative;z-index:2;background:var(--b);border-radius:20px 20px 0 0;box-shadow:var(--sh)}',
-    '#ntv-sheet .grab{flex:none;width:40px;height:4px;border-radius:2px;background:var(--bd);margin:8px auto 2px}',
+    '#ntv-sheet .grabz{flex:none;height:26px;display:flex;align-items:center;justify-content:center;touch-action:none;cursor:grab;margin-bottom:-4px}',   // v1.2.2：拖曳區
+    '#ntv-sheet .grab{width:44px;height:5px;border-radius:3px;background:var(--bd);transition:background .15s,width .15s}#ntv-sheet .grabz.drag .grab{background:var(--ac);width:56px}',
+    '#ntv-sheet.mini #ntv-wx{display:none}#ntv-map.small .fab{display:none!important}#ntv-map.anim{transition:height .22s ease}',
     // 天氣卡
     '#ntv-wx{flex:none;margin:4px 12px 2px;padding:8px 12px;border-radius:var(--r);background:var(--c);border:1px solid var(--bd);display:flex;flex-wrap:wrap;align-items:center;column-gap:12px;row-gap:6px;white-space:nowrap;min-height:54px}',
     '#ntv-wx .now{display:flex;align-items:center;gap:6px;flex:none}#ntv-wx .now .ic{font-size:28px;line-height:1}#ntv-wx .now b{font-size:24px;font-weight:800;letter-spacing:-.5px}',
@@ -144,7 +151,7 @@
       '<button class="ib" data-act="refresh" aria-label="重新定位"><i class="ph ph-arrows-clockwise" id="ntv-rf"></i></button></div>' +
       '<div id="ntv-map" class="nv-keep"><div class="mapmsg" id="ntv-mapmsg">地圖載入中…</div>' +
       '<button class="fab lay" data-act="tiles" aria-label="切換底圖">🗺</button><button class="fab fit" data-act="fit" aria-label="顯示全部">⤢</button><button class="fab me" data-act="me" aria-label="回到我的位置"><i class="ph-bold ph-crosshair"></i></button></div>' +
-      '<div id="ntv-sheet"><div class="grab"></div>' +
+      '<div id="ntv-sheet"><div class="grabz" id="ntv-grab" role="button" aria-label="拖曳調整地圖與清單大小"><div class="grab"></div></div>' +
       '<form id="ntv-sr" autocomplete="off"><div class="box"><i class="ph ph-magnifying-glass"></i><input id="ntv-q" type="search" placeholder="搜尋地點：去哪裡，或看哪裡的周邊" enterkeyhint="search"></div><button type="submit" aria-label="搜尋"><i class="ph-bold ph-arrow-right"></i></button></form>' +
       '<div id="ntv-ctr"></div>' +
       '<div id="ntv-wx"><span class="mut sm">天氣載入中…</span></div>' +
@@ -152,7 +159,48 @@
     D.body.appendChild(w);
     w.addEventListener('click', onClick);
     w.addEventListener('change', function (e) { if (e.target && e.target.id === 'ntv-pref') { C.providerPref(e.target.value); toast(e.target.value === 'ask' ? '之後每次打開都會詢問' : e.target.value === 'google' ? '之後一律使用 Google 地圖' : '之後一律使用 OpenStreetMap', 2200); } });
+    initDrag();   // v1.2.2
     $('ntv-sr').addEventListener('submit', function (e) { e.preventDefault(); doSearch($('ntv-q').value); try { $('ntv-q').blur(); } catch (e2) { /* */ } });
+  }
+
+  /* ───────── v1.2.2：拖曳面板（調整地圖／清單比例） ───────── */
+  var SNAP = null;   // 目前吸附的段位：'full'（面板展開）｜'mid'｜'map'；null＝沒拖過（用 CSS 預設）
+  function snapH(k) {
+    var win = $('ntv-win'), top = win.querySelector('.top'), H = win.clientHeight - (top ? top.offsetHeight : 56);
+    if (k === 'full') return 64 + 18;
+    if (k === 'map') return Math.max(200, H - 150);   // 面板留 搜尋列＋分類列
+    return Math.round(H * 0.42);
+  }
+  function setMapH(h, anim) {
+    var m = $('ntv-map'); if (!m) return;
+    var win = $('ntv-win'), top = win.querySelector('.top'), H = win.clientHeight - (top ? top.offsetHeight : 56);
+    h = Math.max(64 + 18, Math.min(h, H - 120));
+    m.classList.toggle('anim', !!anim); m.style.height = h + 'px'; m.style.minHeight = '0';
+    m.classList.toggle('small', h < 120 + 18);
+  }
+  function applySnap(k, anim) { SNAP = k; var sh = $('ntv-sheet'); if (sh) sh.classList.toggle('mini', k === 'map'); setMapH(snapH(k), anim); setTimeout(function () { MP && MP.resize(); }, anim ? 260 : 30); }
+  function initDrag() {
+    var g = $('ntv-grab'); if (!g) return;
+    var st = null;
+    g.addEventListener('pointerdown', function (e) {
+      var m = $('ntv-map'); st = { y: e.clientY, h: m.getBoundingClientRect().height, moved: false, id: e.pointerId };
+      try { g.setPointerCapture(e.pointerId); } catch (er) { /* */ }
+      g.classList.add('drag'); m.classList.remove('anim'); e.preventDefault();
+    });
+    g.addEventListener('pointermove', function (e) {
+      if (!st) return; var dy = e.clientY - st.y; if (Math.abs(dy) > 4) st.moved = true;
+      if (st.moved) setMapH(st.h + dy, false);
+    });
+    function end(e) {
+      if (!st) return; var s0 = st; st = null; g.classList.remove('drag');
+      try { g.releasePointerCapture(s0.id); } catch (er) { /* */ }
+      if (!s0.moved) { var order = ['mid', 'full', 'map'], cur = SNAP || 'mid'; return applySnap(order[(order.indexOf(cur) + 1) % 3], true); }   // 輕點：循環
+      var h = $('ntv-map').getBoundingClientRect().height, best = 'mid', bd = 1e9;
+      ['full', 'mid', 'map'].forEach(function (k) { var d = Math.abs(snapH(k) - h); if (d < bd) { bd = d; best = k; } });
+      applySnap(best, true);
+    }
+    g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
+    W.addEventListener('resize', function () { if (SNAP && S.open) applySnap(SNAP, false); });
   }
 
   /* ───────── 地圖（v1.1.0：Google Maps JavaScript API／Leaflet 兩種實作，同一組介面） ─────────
@@ -696,5 +744,5 @@
   }
   function boot() { addEntry(); setInterval(addEntry, 3000); }
   if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', boot); else boot();
-  W.NovaTravel = { version: '1.2.1', init: function (h) { H = h || {}; }, open: open, close: close, showRoute: showRoute, showNearby: showNearby, setCenter: setCenter, _S: S, _map: function () { return MP; } };
+  W.NovaTravel = { version: '1.2.2', _snap: function (k) { applySnap(k, false); }, init: function (h) { H = h || {}; }, open: open, close: close, showRoute: showRoute, showNearby: showNearby, setCenter: setCenter, _S: S, _map: function () { return MP; } };
 })(window);

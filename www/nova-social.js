@@ -1,8 +1,16 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-social.js — NOVA Android「社群近況研究」：某個主題「最近 N 天」在 Reddit／Hacker News／GitHub／YouTube／Polymarket 大家怎麼說
    （跟 index.html 放同一個資料夾 www/）
-   版本：v1.0.3
+   版本：v1.0.4
    版本紀錄（只記這個檔案自己的變更）：
+   v1.0.4 - App v2.6.171（使用者真機截圖：YouTube「搜尋結果解析失敗」）：
+            ① 原因（推斷）：請求帶的是手機版 Chrome 的 User-Agent，YouTube 回行動版頁面（m.youtube.com），行動版把 ytInitialData 寫成
+               跳脫過的 JS 字串（var ytInitialData = '\x7b\x22…'），舊解析器只會找後面第一個「{」，抓到別段程式碼 → JSON 解析失敗。
+            ② 改成：YouTube 請求改帶桌面版 Chrome（Windows）的 User-Agent；解析器找出頁面裡每一個 ytInitialData 指派（ytInitialData = …／window["ytInitialData"] = …），
+               後面是「{」就用括號配對取 JSON，是引號就先把 JS 字串（\xNN、\uNNNN、\n…）還原再解析；第一個失敗就試下一個。
+            ③ 影片卡片除了桌面版的 videoRenderer，也認行動版的 videoWithContextRenderer／compactVideoRenderer（標題 headline、觀看數 shortViewCountText、頻道 shortBylineText）。
+            ④ 失敗訊息帶上原因（找不到資料／JSON 解析失敗／找不到影片卡片），之後真機出錯比較好判斷。
+            【誠實限制】沙盒連不到 YouTube，用依兩種頁面寫法做成的假資料測過，沒在真機驗證；YouTube 改版仍可能失效。
    v1.0.3 - App v2.6.168：Reddit 已在 2026-11-13 停用 RSS（官方公告；搜尋 RSS 同樣停用），Old Reddit 也改成只給版主與近期使用者，
             v1.0.1 的 old.reddit.com 重試與 v1.0.2 的 search.rss 備援都已經沒有用，拿掉（parseRedditAtom／fetchRedditRss 刪除）。
             ① 新備援：www.reddit.com/search.json 被擋時，若有設定 SerpApi 金鑰（appState.keys.serpapi），改用 SerpApi 的 Google 搜尋查「site:reddit.com 主題」，
@@ -53,11 +61,12 @@
    ═══════════════════════════════════════════════════════════════════════ */
 (function (root) {
   'use strict';
-  var VERSION = '1.0.3';
+  var VERSION = '1.0.4';
   var SOURCES = ['reddit', 'hackernews', 'github', 'youtube', 'polymarket'];
   var DEFAULT_SOURCES = ['reddit', 'hackernews', 'github', 'youtube'];   // v1.0.2：Polymarket 在使用者的網路被封鎖，預設不查
   var SRC_ZH = { reddit: 'Reddit', hackernews: 'Hacker News', github: 'GitHub', youtube: 'YouTube', polymarket: 'Polymarket' };
   var UA = 'NOVA-Android/1.0 (personal research assistant; +https://github.com/kirishimatoka00/nova-android)';
+  var DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';   // v1.0.4
   var BROWSER_UA = 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36';
   var TIMEOUT = 12000, CACHE_TTL = 900e3;
   var CACHE = {};
@@ -268,28 +277,53 @@
     return nowS() - parseInt(m[1], 10) * mul;
   }
   function ytDur(s) { var p = String(s || '').split(':').map(function (x) { return parseInt(x, 10); }); if (!p.length || p.some(isNaN)) return null; return p.reduce(function (a, b) { return a * 60 + b; }, 0); }
-  function parseYtHtml(html, n) {
-    var i = html.indexOf('ytInitialData'); if (i < 0) throw new SocialError('YouTube 頁面裡找不到搜尋結果（可能改版或要求同意 Cookie）');
-    var s = html.indexOf('{', i); if (s < 0) throw new SocialError('YouTube 頁面格式不符');
-    var depth = 0, inStr = false, esc = false, e = -1;
-    for (var k = s; k < html.length; k++) {
-      var c = html.charCodeAt(k);
-      if (inStr) { if (esc) esc = false; else if (c === 92) esc = true; else if (c === 34) inStr = false; continue; }
-      if (c === 34) inStr = true; else if (c === 123) depth++; else if (c === 125) { depth--; if (depth === 0) { e = k; break; } }
+  // v1.0.4：還原 JS 字串字面值（行動版 YouTube 的 ytInitialData 是 '\x7b\x22…'）
+  function jsUnescape(str) {
+    return str.replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|.)/g, function (m, g) {
+      if (g[0] === 'x' && g.length === 3) return String.fromCharCode(parseInt(g.slice(1), 16));
+      if (g[0] === 'u' && g.length === 5) return String.fromCharCode(parseInt(g.slice(1), 16));
+      return { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v', '0': '\0' }[g] != null ? { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v', '0': '\0' }[g] : g;
+    });
+  }
+  function ytCandidates(html) {   // 回傳每一個 ytInitialData 指派的 JSON 文字
+    var out = [], re = /ytInitialData["'\]]*\s*=\s*/g, m;
+    while ((m = re.exec(html)) && out.length < 6) {
+      var s = m.index + m[0].length, c = html.charAt(s);
+      if (c === '{') {
+        var depth = 0, inStr = false, esc = false, e = -1;
+        for (var k = s; k < html.length; k++) {
+          var cc = html.charCodeAt(k);
+          if (inStr) { if (esc) esc = false; else if (cc === 92) esc = true; else if (cc === 34) inStr = false; continue; }
+          if (cc === 34) inStr = true; else if (cc === 123) depth++; else if (cc === 125) { depth--; if (depth === 0) { e = k; break; } }
+        }
+        if (e > 0) out.push(html.slice(s, e + 1));
+      } else if (c === "'" || c === '"') {
+        var q = c, k2 = s + 1, bs = false;
+        for (; k2 < html.length; k2++) { var ch = html.charAt(k2); if (bs) { bs = false; continue; } if (ch === '\\') { bs = true; continue; } if (ch === q) break; }
+        if (k2 < html.length) out.push(jsUnescape(html.slice(s + 1, k2)));
+      }
     }
-    if (e < 0) throw new SocialError('YouTube 頁面格式不符');
-    var data; try { data = JSON.parse(html.slice(s, e + 1)); } catch (er) { throw new SocialError('YouTube 搜尋結果解析失敗'); }
+    return out;
+  }
+  function parseYtHtml(html, n) {
+    var cands = ytCandidates(String(html || ''));
+    if (!cands.length) throw new SocialError('YouTube 頁面裡找不到搜尋結果資料（可能改版或要求同意 Cookie）');
+    var data = null, lastErr = '';
+    for (var ci = 0; ci < cands.length && !data; ci++) { try { data = JSON.parse(cands[ci]); } catch (er) { lastErr = er.message; } }
+    if (!data) throw new SocialError('YouTube 搜尋結果 JSON 解析失敗（' + String(lastErr).slice(0, 60) + '）');
     var vids = [];
     (function walk(o, d) {
       if (!o || typeof o !== 'object' || d > 40 || vids.length >= n * 2) return;
-      if (o.videoRenderer && o.videoRenderer.videoId) { vids.push(o.videoRenderer); return; }
+      var vr = (o.videoRenderer && o.videoRenderer.videoId && o.videoRenderer) || (o.videoWithContextRenderer && o.videoWithContextRenderer.videoId && o.videoWithContextRenderer) || (o.compactVideoRenderer && o.compactVideoRenderer.videoId && o.compactVideoRenderer);   // v1.0.4：行動版卡片
+      if (vr) { vids.push(vr); return; }
       if (Array.isArray(o)) { for (var a = 0; a < o.length; a++) walk(o[a], d + 1); return; }
       for (var key in o) if (Object.prototype.hasOwnProperty.call(o, key)) walk(o[key], d + 1);
     })(data, 0);
+    if (!vids.length) throw new SocialError('YouTube 頁面裡找不到影片卡片（可能改版）');
     return vids.map(function (v) {
-      var views = ytNum(ytText(v.viewCountText)), ch = ytText(v.ownerText) || ytText(v.longBylineText) || 'YouTube';
+      var views = ytNum(ytText(v.viewCountText) || ytText(v.shortViewCountText)), ch = ytText(v.ownerText) || ytText(v.longBylineText) || ytText(v.shortBylineText) || 'YouTube';
       var snip = ''; try { snip = ytText(((v.detailedMetadataSnippets || [])[0] || {}).snippetText) || ytText(v.descriptionSnippet); } catch (er) { /* */ }
-      return { source: 'youtube', id: v.videoId, title: clip(ytText(v.title), 300), url: 'https://www.youtube.com/watch?v=' + v.videoId, external_url: '',
+      return { source: 'youtube', id: v.videoId, title: clip(ytText(v.title) || ytText(v.headline), 300), url: 'https://www.youtube.com/watch?v=' + v.videoId, external_url: '',
         community: ch, author: ch, created: ytAgo(ytText(v.publishedTimeText)),
         metrics: { views: views, duration_s: ytDur(ytText(v.lengthText)) }, engagement: views ? views / 100 : 0, snippet: clip(snip, 300) };
     });
@@ -297,7 +331,7 @@
   async function fetchYoutube(q, days, n) {
     var key = days <= 1 ? 1 : days <= 7 ? 7 : 31;
     var html = await httpText('https://www.youtube.com/results?search_query=' + encodeURIComponent(q).replace(/%20/g, '+') + '&sp=' + YT_SP[key] + '&hl=en&gl=US',
-      { 'User-Agent': BROWSER_UA, 'Accept': 'text/html', 'Accept-Language': 'en-US,en;q=0.8' });
+      { 'User-Agent': DESKTOP_UA, 'Accept': 'text/html', 'Accept-Language': 'en-US,en;q=0.8' });   // v1.0.4：桌面版 UA 才會拿到桌面版頁面
     var items = parseYtHtml(html, n);
     items.sort(function (a, b) { return b.engagement - a.engagement; });
     return items.slice(0, n);
