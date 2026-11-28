@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.25
+   目前版本：v1.5.26
    最後更新：2026-11-28
 
    版本紀錄：
+   v1.5.26 - App v2.6.167：NOVA_APP_VERSION 2.6.167、NOVA_CHANGELOG 一筆（社群近況研究 Reddit RSS 備援、Polymarket 預設不查；程式在 nova-social.js v1.0.2，這個檔只改版本號）。
    v1.5.25 - App v2.6.166：NOVA_APP_VERSION 2.6.166、NOVA_CHANGELOG 一筆（社群近況研究修正，程式改在 nova-social.js v1.0.1，這個檔只改版本號）。
    v1.5.24 - App v2.6.165：私密對話個別上鎖（搭配 nova-private.js v1.3.0、nova-chatmenu.js v1.1.0）：
             ① loadChatSession 的私密閘門：除了「還沒解鎖私密功能」，對「已上鎖的私密對話」（不是目前這個）每次都要輸入密碼；
@@ -192,10 +193,14 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.166';
+        const NOVA_APP_VERSION = '2.6.167';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.167', date: '2026-11-28', notes: [
+                '社群近況研究：Reddit 的搜尋介面被擋時，改讀 Reddit 搜尋的 RSS（和 Project Insight 讀 Reddit 同一類公開通道）。RSS 沒有讚數與留言數，這類結果會標示「互動數不明（RSS）」，排序只看相關度與新鮮度。',
+                'Polymarket 在你的網路被封鎖，所以預設不再查（AI 自動查詢與試搜卡片都不含），需要時可在試搜卡片手動勾選；試搜卡片會記住你勾選的來源。'
+            ] },
             { v: '2.6.166', date: '2026-11-28', notes: [
                 '社群近況研究修正（和桌面版同一個問題）：比對網址時把「?」後面整段刪掉，所有 YouTube 影片、所有 Hacker News 貼文都被當成同一則，幾十筆結果被併成兩三筆、「也出現在」列出一長串 YouTube、YouTube…。現在保留網址參數（只去掉追蹤參數），「也出現在」只列其他平台，同平台相似的另外顯示筆數。',
                 'Reddit 被擋（403／429）時改用一般瀏覽器身分再試一次；憑證錯誤改成白話說明（通常是網路被攔截）；試搜卡片會記住上次選的天數。'

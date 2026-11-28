@@ -1,8 +1,16 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-social.js — NOVA Android「社群近況研究」：某個主題「最近 N 天」在 Reddit／Hacker News／GitHub／YouTube／Polymarket 大家怎麼說
    （跟 index.html 放同一個資料夾 www/）
-   版本：v1.0.1
+   版本：v1.0.2
    版本紀錄（只記這個檔案自己的變更）：
+   v1.0.2 - App v2.6.167（手機自己的調整，桌面沒有）：
+            ① Reddit 第三道備援：www／old 的 search.json 都被擋（或連不上）時，改讀 Reddit 搜尋的 RSS（www.reddit.com/search.rss，Atom 格式），
+               跟 Project Insight 讀 r/worldnews/.rss 同一類公開通道，且一樣用 App 的 fetch、不自帶 NOVA 的 User-Agent。
+               RSS 沒有讚數、留言數，也抓不到熱門留言：這些 Reddit 結果標記 engagement_unknown，排序時互動分改給中間值 0.3（不會因為「0 讚」被壓到最後），
+               卡片顯示「互動數不明（RSS）」、來源狀態寫「N 筆（RSS 備援，無讚數／留言數）」，給 AI 的資料也帶 engagement_unknown。
+            ② Polymarket 預設不查：使用者確認在他的網路被封鎖。SOURCES 仍有 polymarket，但 DEFAULT_SOURCES 不含它——
+               AI 工具沒指定 sources 時、試搜卡片第一次開啟時都不查；卡片上仍可手動勾選。試搜卡片會記住勾選的來源（localStorage nova_social_sources）。
+            【誠實限制】沙盒連不到 Reddit，Atom 解析用 Reddit RSS 的格式寫成的假資料測過，沒在真機驗證 search.rss 是否也會被擋。
    v1.0.1 - App v2.6.166。對照桌面 nova_social.py v1.0.1／nova-integrations.js v1.0.1 的同一批問題修正（手機也有）：
             ① 合併錯誤：normUrl() 把網址「?」後面整段刪掉（還把整串轉小寫），所有 YouTube（watch?v=…）都變成 youtube.com/watch、
                所有 Hacker News（item?id=…）都變成 news.ycombinator.com/item，於是幾十筆被併成兩三筆、「也出現在」列出一長串同平台名稱。
@@ -36,8 +44,9 @@
    ═══════════════════════════════════════════════════════════════════════ */
 (function (root) {
   'use strict';
-  var VERSION = '1.0.1';
+  var VERSION = '1.0.2';
   var SOURCES = ['reddit', 'hackernews', 'github', 'youtube', 'polymarket'];
+  var DEFAULT_SOURCES = ['reddit', 'hackernews', 'github', 'youtube'];   // v1.0.2：Polymarket 在使用者的網路被封鎖，預設不查
   var SRC_ZH = { reddit: 'Reddit', hackernews: 'Hacker News', github: 'GitHub', youtube: 'YouTube', polymarket: 'Polymarket' };
   var UA = 'NOVA-Android/1.0 (personal research assistant; +https://github.com/kirishimatoka00/nova-android)';
   var BROWSER_UA = 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36';
@@ -134,7 +143,8 @@
     try { d = await httpJson('https://www.reddit.com/search.json?' + rq); }
     catch (e) {   // v1.0.1：被擋時改用瀏覽器 UA 走 old.reddit.com 再試一次
       if (!(e && (e.status === 403 || e.status === 429))) throw e;
-      d = await httpJson('https://old.reddit.com/search.json?' + rq, { 'User-Agent': BROWSER_UA });
+      try { d = await httpJson('https://old.reddit.com/search.json?' + rq, { 'User-Agent': BROWSER_UA }); }
+      catch (e2) { return await fetchRedditRss(q, days, n); }   // v1.0.2：JSON 介面都被擋 → 改讀搜尋 RSS
     }
     var cutoff = nowS() - days * 86400, items = [];
     (((d || {}).data || {}).children || []).forEach(function (ch) {
@@ -165,6 +175,38 @@
       } catch (e) { /* 留言抓不到不影響 */ }
     }));
     return items;
+  }
+
+  // v1.0.2：Reddit 搜尋 RSS（Atom）。和 Project Insight 一樣用 App 的 fetch（原生環境由 CapacitorHttp 接手），不自帶 User-Agent
+  function xmlUnesc(t) { return String(t || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#x27;/g, "'").replace(/&amp;/g, '&'); }
+  function parseRedditAtom(xml, days, now) {
+    var cutoff = (now || nowS()) - days * 86400, items = [];
+    (String(xml || '').match(/<entry[\s>][\s\S]*?<\/entry>/g) || []).forEach(function (e) {
+      var g = function (re) { var m = e.match(re); return m ? m[1] : ''; };
+      var title = xmlUnesc(g(/<title[^>]*>([\s\S]*?)<\/title>/)).trim();
+      var link = g(/<link[^>]*href="([^"]+)"/);
+      if (!title || !link) return;
+      link = xmlUnesc(link);
+      var when = g(/<published>([^<]+)<\/published>/) || g(/<updated>([^<]+)<\/updated>/);
+      var ts = when ? Date.parse(when) / 1000 : 0;
+      if (ts && ts < cutoff) return;
+      var sub = g(/<category[^>]*term="([^"]+)"/), au = xmlUnesc(g(/<author>\s*<name>([^<]+)<\/name>/)).replace(/^\/?u\//, '');
+      var html = xmlUnesc(g(/<content[^>]*>([\s\S]*?)<\/content>/)), ext = '';
+      var lm = html.match(/<a href="(https?:\/\/[^"]+)">\[link\]<\/a>/); if (lm && !/^https?:\/\/(www\.|old\.)?reddit\.com\//i.test(lm[1])) ext = lm[1];
+      var txt = html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]+>/g, ' ').replace(/submitted by\s+\/u\/\S+|\[link\]|\[comments\]/g, ' ');
+      var idm = link.match(/\/comments\/([a-z0-9]+)/i);
+      items.push({ source: 'reddit', id: idm ? idm[1] : link, title: clip(title, 300), url: link, external_url: ext, community: sub ? 'r/' + sub : 'Reddit', author: au,
+        created: ts || null, metrics: {}, engagement: 0, engagement_unknown: true, via_rss: true, snippet: clip(xmlUnesc(txt), 400) });
+    });
+    return items;
+  }
+  async function fetchRedditRss(q, days, n) {
+    var url = 'https://www.reddit.com/search.rss?' + qs({ q: q, sort: 'relevance', t: redditT(days), limit: Math.min(50, n * 2), include_over_18: 'off' });
+    var r;
+    try { r = await withTimeout(root.fetch(url, { headers: { 'Accept': 'application/atom+xml, application/rss+xml, text/xml;q=0.9, */*;q=0.5' } }), TIMEOUT); }
+    catch (e) { throw netErr(e); }
+    if (!r.ok) throw httpErr(r.status);
+    return parseRedditAtom(await r.text(), days).slice(0, n);
   }
 
   async function fetchHackernews(q, days, n) {
@@ -275,7 +317,7 @@
       arr.forEach(function (x) { mx = Math.max(mx, Math.log1p(Math.max(0, +x.engagement || 0))); });
       mx = mx || 1;
       arr.forEach(function (x) {
-        var eng = Math.log1p(Math.max(0, +x.engagement || 0)) / mx;
+        var eng = x.engagement_unknown ? 0.3 : Math.log1p(Math.max(0, +x.engagement || 0)) / mx;   // v1.0.2：RSS 沒有互動數 → 中間值
         var rel = relevance(qtok, x.title + ' ' + (x.snippet || '') + ' ' + (x.community || ''));
         var rec = x.created ? Math.exp(-Math.max(0, (now - x.created) / 86400) / Math.max(1, days / 2)) : 0.5;
         x.score = Math.round((0.5 * eng + 0.3 * rel + 0.2 * rec) * 1e4) / 1e4;
@@ -306,7 +348,7 @@
     var days = parseInt(opt.days, 10); days = isNaN(days) ? 30 : Math.max(1, Math.min(31, days));
     var limit = parseInt(opt.limit, 10); limit = isNaN(limit) ? 25 : Math.max(5, Math.min(60, limit));
     var srcs = (Array.isArray(opt.sources) ? opt.sources : []).filter(function (s) { return SOURCES.indexOf(s) >= 0; });
-    if (!srcs.length) srcs = SOURCES.slice();
+    if (!srcs.length) srcs = DEFAULT_SOURCES.slice();
     var per = Math.max(6, Math.min(20, limit));
     var qEn = String(opt.en_query || '').trim() || query;
     var ck = JSON.stringify([query, qEn, days, srcs.slice().sort(), limit]);
@@ -318,7 +360,7 @@
       try {
         var arr = await FETCHERS[src](qEn, days, per);
         if (!arr.length && (src === 'reddit' || src === 'youtube') && qEn !== query) arr = await FETCHERS[src](query, days, per);
-        results = results.concat(arr); notes[src] = arr.length + ' 筆';
+        results = results.concat(arr); notes[src] = arr.length + ' 筆' + (arr.some(function (x) { return x.via_rss; }) ? '（RSS 備援，無讚數／留言數）' : '');
       } catch (e) { notes[src] = String((e && e.message) || e).slice(0, 160); }
     }));
     var qtok = tokens(query).concat(tokens(qEn)).filter(function (k, i, a) { return a.indexOf(k) === i; });
@@ -347,6 +389,7 @@
       if (it.external_url) s.link = it.external_url;
       if (it.snippet) s.snippet = clip(it.snippet, 220);
       if (it.top_comments) s.top_comments = it.top_comments.slice(0, 2);
+      if (it.engagement_unknown) s.engagement_unknown = true;   // v1.0.2：RSS 備援的 Reddit，沒有讚數／留言數
       if (it.also_on) {   // v1.0.1：只列其他平台（去重）；同平台相似的另給筆數
         var oth = {}; it.also_on.forEach(function (a) { if (!a.same_source) oth[a.source] = 1; });
         if (Object.keys(oth).length) s.also_on = Object.keys(oth).sort();
@@ -371,7 +414,7 @@
         query: { type: 'string', description: '要查的主題（使用者原文）' },
         en_query: { type: 'string', description: '英文關鍵字（建議提供）' },
         days: { type: 'integer', description: '1-30，預設 30' },
-        sources: { type: 'string', description: '選填，逗號分隔：reddit,hackernews,github,youtube,polymarket（預設全部）' },
+        sources: { type: 'string', description: '選填，逗號分隔：reddit,hackernews,github,youtube,polymarket（預設不含 polymarket：使用者的網路連不到）' },
         limit: { type: 'integer', description: '預設 20' } }, required: ['query'] } }];
   }
   async function run(name, args) { if (name !== 'social_recent') return { ok: false, error: '未知的工具：' + name }; return await aiSearch(args); }
@@ -387,6 +430,7 @@
     return a.join('　');
   }
   var busy = false;
+  function lsSrcs() { var v = null; try { v = localStorage.getItem('nova_social_sources'); } catch (e) { /* */ } return v == null ? DEFAULT_SOURCES.slice() : v.split(',').filter(Boolean); }   // v1.0.2
   function lsDays() { var d = 30; try { d = parseInt(localStorage.getItem('nova_social_days') || '30', 10); } catch (e) { /* */ } return (d >= 1 && d <= 31) ? d : 30; }
   function alsoText(it) {   // v1.0.1：只列其他平台、去重；同平台相似另外計數
     var seen = {}, also = [], same = 0;
@@ -408,7 +452,7 @@
       + '<input id="nsoc-q" class="nv-input" style="width:100%;margin-top:6px" placeholder="主題（例：Gemini 4、電動機車）">'
       + '<input id="nsoc-en" class="nv-input" style="width:100%;margin-top:6px" placeholder="英文關鍵字（選填，例：Gemini 4）">'
       + '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px"><label class="nv-muted">最近 <input id="nsoc-days" type="number" min="1" max="31" value="' + esc(lsDays()) + '" class="nv-input" style="width:64px"> 天</label>'
-      + SOURCES.map(function (s) { return '<label class="nv-muted" style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" data-nsoc-src="' + s + '" checked style="accent-color:#a855f7">' + SRC_ZH[s] + '</label>'; }).join('')
+      + SOURCES.map(function (s) { return '<label class="nv-muted" style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" data-nsoc-src="' + s + '"' + (lsSrcs().indexOf(s) >= 0 ? ' checked' : '') + ' style="accent-color:#a855f7">' + SRC_ZH[s] + '</label>'; }).join('')
       + '</div><div style="margin-top:8px"><button type="button" class="nv-btn nv-primary" id="nsoc-go">試搜</button></div>'
       + '<div id="nsoc-out" style="margin-top:8px"></div>';
     card.parentNode.insertBefore(box, card.nextSibling);
@@ -418,17 +462,19 @@
       var q = document.getElementById('nsoc-q').value.trim(), out = document.getElementById('nsoc-out'), btn = this;
       if (!q) { out.innerHTML = '<p class="nv-muted">請先輸入主題。</p>'; return; }
       var srcs = Array.prototype.slice.call(box.querySelectorAll('[data-nsoc-src]')).filter(function (c) { return c.checked; }).map(function (c) { return c.getAttribute('data-nsoc-src'); });
+      try { localStorage.setItem('nova_social_sources', srcs.join(',')); } catch (e) { /* */ }   // v1.0.2
+      if (!srcs.length) { out.innerHTML = '<p class="nv-muted">請至少勾選一個來源。</p>'; return; }
       try { localStorage.setItem('nova_social_days', String(document.getElementById('nsoc-days').value)); } catch (e) { /* */ }
       busy = true; btn.disabled = true; btn.textContent = '搜尋中…'; out.innerHTML = '<p class="nv-muted">同時查各平台，約 5～15 秒…</p>';
       try {
         var r = await search(q, { en_query: document.getElementById('nsoc-en').value, days: document.getElementById('nsoc-days').value, sources: srcs, limit: 25 });
-        var notes = Object.keys(r.source_notes).map(function (k) { var ok = /^\d+ 筆$/.test(r.source_notes[k]); return '<span style="white-space:nowrap">' + (ok ? '🟢' : '🔴') + ' ' + SRC_ZH[k] + '：' + esc(r.source_notes[k]) + '</span>'; }).join('　');
+        var notes = Object.keys(r.source_notes).map(function (k) { var ok = /^\d+ 筆/.test(r.source_notes[k]); return '<span style="white-space:nowrap">' + (ok ? '🟢' : '🔴') + ' ' + SRC_ZH[k] + '：' + esc(r.source_notes[k]) + '</span>'; }).join('　');
         out.innerHTML = '<p class="nv-muted" style="line-height:1.7">' + notes + (r.cached ? '　（15 分鐘內的快取）' : '') + '</p>'
           + (r.items.length ? r.items.map(function (it) {
             return '<div style="padding:6px 0;border-top:1px solid rgba(127,127,127,.2);font-size:12px;line-height:1.5">'
               + '<div><span class="nv-muted">' + SRC_ZH[it.source] + (it.date ? '・' + it.date : '') + '・' + esc(it.community || '') + '</span></div>'
               + '<a href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.title) + '</a>'
-              + '<div class="nv-muted">' + fmtMetrics(it.metrics) + alsoText(it) + '</div></div>';
+              + '<div class="nv-muted">' + (it.engagement_unknown ? '互動數不明（RSS）' : fmtMetrics(it.metrics)) + alsoText(it) + '</div></div>';
           }).join('') : '<p class="nv-muted">這段時間內沒有相關的討論。</p>');
       } catch (e) { out.innerHTML = '<p class="nv-muted">❌ ' + esc((e && e.message) || e) + '</p>'; }
       busy = false; btn.disabled = false; btn.textContent = '試搜';
@@ -438,6 +484,6 @@
 
   root.NovaSocial = { version: VERSION, sources: SOURCES.slice(), search: search, aiSearch: aiSearch, looksLikeSocial: looksLikeSocial, wantsAuto: wantsAuto,
     declarations: declarations, run: run, format: format, mount: mount,
-    _t: { tokens: tokens, relevance: relevance, similar: similar, normUrl: normUrl, scoreItems: scoreItems, mergeDupes: mergeDupes, parseYtHtml: parseYtHtml, ytNum: ytNum, ytAgo: ytAgo, FETCHERS: FETCHERS } };
+    _t: { tokens: tokens, relevance: relevance, similar: similar, normUrl: normUrl, parseRedditAtom: parseRedditAtom, scoreItems: scoreItems, mergeDupes: mergeDupes, parseYtHtml: parseYtHtml, ytNum: ytNum, ytAgo: ytAgo, FETCHERS: FETCHERS } };
   if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot(); }
 })(typeof window !== 'undefined' ? window : globalThis);
