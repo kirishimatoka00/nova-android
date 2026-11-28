@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.24
+   目前版本：v1.5.25
    最後更新：2026-11-28
 
    版本紀錄：
+   v1.5.25 - App v2.6.166：NOVA_APP_VERSION 2.6.166、NOVA_CHANGELOG 一筆（社群近況研究修正，程式改在 nova-social.js v1.0.1，這個檔只改版本號）。
    v1.5.24 - App v2.6.165：私密對話個別上鎖（搭配 nova-private.js v1.3.0、nova-chatmenu.js v1.1.0）：
             ① loadChatSession 的私密閘門：除了「還沒解鎖私密功能」，對「已上鎖的私密對話」（不是目前這個）每次都要輸入密碼；
                密碼通過後以 window._novaGateOK 重新呼叫一次（原本這個旗標沒有被設定，這裡補上，避免重複詢問）。
@@ -191,10 +192,14 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.165';
+        const NOVA_APP_VERSION = '2.6.166';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.166', date: '2026-11-28', notes: [
+                '社群近況研究修正（和桌面版同一個問題）：比對網址時把「?」後面整段刪掉，所有 YouTube 影片、所有 Hacker News 貼文都被當成同一則，幾十筆結果被併成兩三筆、「也出現在」列出一長串 YouTube、YouTube…。現在保留網址參數（只去掉追蹤參數），「也出現在」只列其他平台，同平台相似的另外顯示筆數。',
+                'Reddit 被擋（403／429）時改用一般瀏覽器身分再試一次；憑證錯誤改成白話說明（通常是網路被攔截）；試搜卡片會記住上次選的天數。'
+            ] },
             { v: '2.6.165', date: '2026-11-28', notes: [
                 '私密對話可以個別上鎖：在側邊欄該對話的 ⋮ 選單按「上鎖」，之後每次要進入都必須重新輸入私密密碼（即使這次開 App 已經解鎖過）。上鎖目前這個對話會立刻離開；正在看上鎖的對話時切到背景超過 30 秒、或 App 重開，都會自動離開。上鎖的對話要建立分支、匯出、刪除也要先輸入密碼；選單裡的「解除上鎖」同樣要密碼。側邊欄上鎖的對話顯示鎖頭圖示。',
                 '這是進入時的密碼鎖，聊天紀錄本身沒有另外加密，也照樣會進完整備份與同步。'

@@ -1,8 +1,18 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-social.js — NOVA Android「社群近況研究」：某個主題「最近 N 天」在 Reddit／Hacker News／GitHub／YouTube／Polymarket 大家怎麼說
    （跟 index.html 放同一個資料夾 www/）
-   版本：v1.0.0
+   版本：v1.0.1
    版本紀錄（只記這個檔案自己的變更）：
+   v1.0.1 - App v2.6.166。對照桌面 nova_social.py v1.0.1／nova-integrations.js v1.0.1 的同一批問題修正（手機也有）：
+            ① 合併錯誤：normUrl() 把網址「?」後面整段刪掉（還把整串轉小寫），所有 YouTube（watch?v=…）都變成 youtube.com/watch、
+               所有 Hacker News（item?id=…）都變成 news.ycombinator.com/item，於是幾十筆被併成兩三筆、「也出現在」列出一長串同平台名稱。
+               改成保留查詢參數（只去掉 utm_*、fbclid、gclid、si、feature 等追蹤參數並排序；參數保留大小寫，YouTube 影片 ID 分大小寫），# 後面照樣去掉。
+            ② 同平台的相似標題仍可合併，但 also_on 多記 same_source；試搜卡片「也出現在」只列其他平台且不重複，同平台的另外顯示「同平台另有 N 則相似」；
+               給 AI 的 also_on 也只列其他平台，另給 similar_same_source 筆數。
+            ③ Reddit 回 403／429 時，改用瀏覽器 User-Agent 走 old.reddit.com 再試一次（仍可能失敗）。
+            ④ 憑證錯誤（SSLHandshake／Trust anchor／CERTIFICATE_VERIFY_FAILED）改成白話：連線被網路中的設備攔截（電信商封鎖頁、防毒 HTTPS 掃描、公司代理），NOVA 不會略過驗證。
+            ⑤ 試搜卡片記住上次的天數（localStorage nova_social_days），並說明「天數」＝發布時間在這段期間內。
+            【誠實限制】沙盒連不到這些網站；①② 用假資料單元測試（40 筆不同影片／貼文不再被併），③④ 沒在真機實測。
    v1.0.0 - App v2.6.156。新檔，JS 移植桌面 python-engine/nova_social.py v1.0.0（desktop-patch v3.145.0；概念借鏡 mvanhorn/last30days-skill）。
             手機沒有 Python 引擎，改成在 App 裡直接連各平台（App 內 GET 走 CapacitorHttp 原生請求，沒有瀏覽器 CORS 問題，並帶 NOVA 自己的 User-Agent）。
             ① 來源（全部免金鑰）：
@@ -26,7 +36,7 @@
    ═══════════════════════════════════════════════════════════════════════ */
 (function (root) {
   'use strict';
-  var VERSION = '1.0.0';
+  var VERSION = '1.0.1';
   var SOURCES = ['reddit', 'hackernews', 'github', 'youtube', 'polymarket'];
   var SRC_ZH = { reddit: 'Reddit', hackernews: 'Hacker News', github: 'GitHub', youtube: 'YouTube', polymarket: 'Polymarket' };
   var UA = 'NOVA-Android/1.0 (personal research assistant; +https://github.com/kirishimatoka00/nova-android)';
@@ -49,17 +59,27 @@
     if (status === 403) return '被拒絕（HTTP 403）';
     return 'HTTP ' + status;
   }
+  function netErr(e) {   // v1.0.1：憑證錯誤改白話
+    var m = String((e && e.message) || e);
+    if (/CERTIFICATE_VERIFY_FAILED|SSLHandshake|Trust anchor|CertPathValidator|certificate/i.test(m))
+      return new Error('憑證驗證失敗：連線被網路中的設備攔截（電信商封鎖頁、防毒軟體的 HTTPS 掃描或公司代理），為了安全不會略過驗證。若用瀏覽器開這個網站也打不開，就是被封鎖。');
+    return e;
+  }
+  function httpErr(status) { var e = new Error(errText(status)); e.status = status; return e; }
   async function httpText(url, headers) {
     var h = Object.assign({ 'User-Agent': UA, 'Accept': 'application/json' }, headers || {});
     var CH = nativeHttp();
     if (CH) {
-      var nr = await withTimeout(CH.request({ method: 'GET', url: url, headers: h, responseType: 'text', connectTimeout: TIMEOUT, readTimeout: TIMEOUT }), TIMEOUT + 2000);
-      if (nr.status < 200 || nr.status >= 300) throw new Error(errText(nr.status));
+      var nr;
+      try { nr = await withTimeout(CH.request({ method: 'GET', url: url, headers: h, responseType: 'text', connectTimeout: TIMEOUT, readTimeout: TIMEOUT }), TIMEOUT + 2000); }
+      catch (e) { throw netErr(e); }
+      if (nr.status < 200 || nr.status >= 300) throw httpErr(nr.status);
       return typeof nr.data === 'string' ? nr.data : JSON.stringify(nr.data);
     }
     var hh = Object.assign({}, h); delete hh['User-Agent'];   // 瀏覽器不允許改 UA
-    var r = await withTimeout(root.fetch(url, { headers: hh }), TIMEOUT);
-    if (!r.ok) throw new Error(errText(r.status));
+    var r;
+    try { r = await withTimeout(root.fetch(url, { headers: hh }), TIMEOUT); } catch (e) { throw netErr(e); }
+    if (!r.ok) throw httpErr(r.status);
     return await r.text();
   }
   async function httpJson(url, headers) {
@@ -95,15 +115,27 @@
     var inter = 0, uni = {}; la.forEach(function (k) { uni[k] = 1; if (kb[k]) inter++; }); lb.forEach(function (k) { uni[k] = 1; });
     return inter / Object.keys(uni).length >= 0.6;
   }
-  function normUrl(u) {
-    u = String(u || '').trim().toLowerCase();
-    return u.replace(/^https?:\/\/(www\.|m\.|old\.)?/, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+  var TRACK = /^(utm_.*|fbclid|gclid|mc_cid|mc_eid|ref|ref_src|si|feature|share_id)$/i;
+  function normUrl(u) {   // v1.0.1：保留查詢參數（YouTube 的 v=、HN 的 id= 才能分辨不同內容），只去掉追蹤參數
+    u = String(u || '').trim().replace(/#.*$/, '');
+    var i = u.indexOf('?'), base = i >= 0 ? u.slice(0, i) : u, q = i >= 0 ? u.slice(i + 1) : '';
+    base = base.toLowerCase().replace(/^https?:\/\/(www\.|m\.|old\.)?/, '').replace(/\/+$/, '');
+    if (!q) return base;
+    var pairs = q.split('&').filter(Boolean).map(function (kv) { var j = kv.indexOf('='); return j >= 0 ? [kv.slice(0, j), kv.slice(j + 1)] : [kv, '']; })
+      .filter(function (p) { var k = p[0]; try { k = decodeURIComponent(k); } catch (e) { /* */ } return !TRACK.test(k); })
+      .sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0); });
+    return base + (pairs.length ? '?' + pairs.map(function (p) { return p[0] + '=' + p[1]; }).join('&') : '');
   }
 
   /* ───────── 各來源 ───────── */
   function redditT(days) { return days <= 1 ? 'day' : days <= 7 ? 'week' : days <= 31 ? 'month' : 'year'; }
   async function fetchReddit(q, days, n) {
-    var d = await httpJson('https://www.reddit.com/search.json?' + qs({ q: q, sort: 'relevance', t: redditT(days), limit: Math.min(50, n * 2), raw_json: 1, include_over_18: 'off' }));
+    var rq = qs({ q: q, sort: 'relevance', t: redditT(days), limit: Math.min(50, n * 2), raw_json: 1, include_over_18: 'off' }), d;
+    try { d = await httpJson('https://www.reddit.com/search.json?' + rq); }
+    catch (e) {   // v1.0.1：被擋時改用瀏覽器 UA 走 old.reddit.com 再試一次
+      if (!(e && (e.status === 403 || e.status === 429))) throw e;
+      d = await httpJson('https://old.reddit.com/search.json?' + rq, { 'User-Agent': BROWSER_UA });
+    }
     var cutoff = nowS() - days * 86400, items = [];
     (((d || {}).data || {}).children || []).forEach(function (ch) {
       var p = (ch && ch.data) || {};
@@ -260,7 +292,7 @@
         var o = out[i], ok = [normUrl(o.url), normUrl(o.external_url)].filter(Boolean);
         if (keys.some(function (k) { return ok.indexOf(k) >= 0; }) || similar(it.title, o.title)) { dup = o; break; }
       }
-      if (!dup) out.push(it); else (dup.also_on = dup.also_on || []).push({ source: it.source, url: it.url, metrics: it.metrics });
+      if (!dup) out.push(it); else (dup.also_on = dup.also_on || []).push({ source: it.source, url: it.url, metrics: it.metrics, same_source: it.source === dup.source });
     });
     return out;
   }
@@ -315,7 +347,11 @@
       if (it.external_url) s.link = it.external_url;
       if (it.snippet) s.snippet = clip(it.snippet, 220);
       if (it.top_comments) s.top_comments = it.top_comments.slice(0, 2);
-      if (it.also_on) s.also_on = it.also_on.map(function (a) { return a.source; });
+      if (it.also_on) {   // v1.0.1：只列其他平台（去重）；同平台相似的另給筆數
+        var oth = {}; it.also_on.forEach(function (a) { if (!a.same_source) oth[a.source] = 1; });
+        if (Object.keys(oth).length) s.also_on = Object.keys(oth).sort();
+        var ns = it.also_on.filter(function (a) { return a.same_source; }).length; if (ns) s.similar_same_source = ns;
+      }
       return s;
     });
     return { ok: true, query: r.query, days: r.days, window_start: r.window_start, source_notes: r.source_notes, items: slim,
@@ -351,6 +387,16 @@
     return a.join('　');
   }
   var busy = false;
+  function lsDays() { var d = 30; try { d = parseInt(localStorage.getItem('nova_social_days') || '30', 10); } catch (e) { /* */ } return (d >= 1 && d <= 31) ? d : 30; }
+  function alsoText(it) {   // v1.0.1：只列其他平台、去重；同平台相似另外計數
+    var seen = {}, also = [], same = 0;
+    (it.also_on || []).forEach(function (a) {
+      if (a.same_source || a.source === it.source) { same++; return; }
+      if (!seen[a.source]) { seen[a.source] = 1; also.push(SRC_ZH[a.source] || a.source); }
+    });
+    var t = (also.length ? '也出現在 ' + also.join('、') : '') + (same ? (also.length ? '；' : '') + '同平台另有 ' + same + ' 則相似' : '');
+    return t ? '　' + esc(t) : '';
+  }
   function mount() {
     var list = document.getElementById('fc-builtin-list');
     var card = list && list.closest ? list.closest('.nv-card') : null;
@@ -358,19 +404,21 @@
     var box = document.createElement('div');
     box.className = 'nv-card'; box.id = 'nova-social-box';
     box.innerHTML = '<h4>🗣 社群近況研究</h4>'
-      + '<p class="nv-muted">查某個主題最近幾天在 Reddit、Hacker News、GitHub、YouTube、Polymarket 的熱門討論（免金鑰）。對話裡問「最近大家怎麼看…」「…的口碑」時，Gemini／Grok 會自己呼叫（上面內建工具的「社群近況研究」可關閉）。這裡可以先試搜，確認哪些平台在你的網路連得到。</p>'
+      + '<p class="nv-muted">查某個主題最近幾天在 Reddit、Hacker News、GitHub、YouTube、Polymarket 的熱門討論（免金鑰）。對話裡問「最近大家怎麼看…」「…的口碑」時，Gemini／Grok 會自己呼叫（上面內建工具的「社群近況研究」可關閉）。這裡可以先試搜，確認哪些平台在你的網路連得到。「最近 N 天」指發布時間在這段期間內。</p>'
       + '<input id="nsoc-q" class="nv-input" style="width:100%;margin-top:6px" placeholder="主題（例：Gemini 4、電動機車）">'
       + '<input id="nsoc-en" class="nv-input" style="width:100%;margin-top:6px" placeholder="英文關鍵字（選填，例：Gemini 4）">'
-      + '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px"><label class="nv-muted">最近 <input id="nsoc-days" type="number" min="1" max="31" value="30" class="nv-input" style="width:64px"> 天</label>'
+      + '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px"><label class="nv-muted">最近 <input id="nsoc-days" type="number" min="1" max="31" value="' + esc(lsDays()) + '" class="nv-input" style="width:64px"> 天</label>'
       + SOURCES.map(function (s) { return '<label class="nv-muted" style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" data-nsoc-src="' + s + '" checked style="accent-color:#a855f7">' + SRC_ZH[s] + '</label>'; }).join('')
       + '</div><div style="margin-top:8px"><button type="button" class="nv-btn nv-primary" id="nsoc-go">試搜</button></div>'
       + '<div id="nsoc-out" style="margin-top:8px"></div>';
     card.parentNode.insertBefore(box, card.nextSibling);
+    document.getElementById('nsoc-days').onchange = function () { try { localStorage.setItem('nova_social_days', String(this.value)); } catch (e) { /* */ } };   // v1.0.1
     document.getElementById('nsoc-go').onclick = async function () {
       if (busy) return;
       var q = document.getElementById('nsoc-q').value.trim(), out = document.getElementById('nsoc-out'), btn = this;
       if (!q) { out.innerHTML = '<p class="nv-muted">請先輸入主題。</p>'; return; }
       var srcs = Array.prototype.slice.call(box.querySelectorAll('[data-nsoc-src]')).filter(function (c) { return c.checked; }).map(function (c) { return c.getAttribute('data-nsoc-src'); });
+      try { localStorage.setItem('nova_social_days', String(document.getElementById('nsoc-days').value)); } catch (e) { /* */ }
       busy = true; btn.disabled = true; btn.textContent = '搜尋中…'; out.innerHTML = '<p class="nv-muted">同時查各平台，約 5～15 秒…</p>';
       try {
         var r = await search(q, { en_query: document.getElementById('nsoc-en').value, days: document.getElementById('nsoc-days').value, sources: srcs, limit: 25 });
@@ -380,7 +428,7 @@
             return '<div style="padding:6px 0;border-top:1px solid rgba(127,127,127,.2);font-size:12px;line-height:1.5">'
               + '<div><span class="nv-muted">' + SRC_ZH[it.source] + (it.date ? '・' + it.date : '') + '・' + esc(it.community || '') + '</span></div>'
               + '<a href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.title) + '</a>'
-              + '<div class="nv-muted">' + fmtMetrics(it.metrics) + (it.also_on ? '　也出現在 ' + it.also_on.map(function (a) { return SRC_ZH[a.source]; }).join('、') : '') + '</div></div>';
+              + '<div class="nv-muted">' + fmtMetrics(it.metrics) + alsoText(it) + '</div></div>';
           }).join('') : '<p class="nv-muted">這段時間內沒有相關的討論。</p>');
       } catch (e) { out.innerHTML = '<p class="nv-muted">❌ ' + esc((e && e.message) || e) + '</p>'; }
       busy = false; btn.disabled = false; btn.textContent = '試搜';
