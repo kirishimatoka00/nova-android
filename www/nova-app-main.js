@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.28
+   目前版本：v1.5.29
    最後更新：2026-11-28
 
    版本紀錄：
+   v1.5.29 - App v2.6.170：NOVA_APP_VERSION 2.6.170、NOVA_CHANGELOG 一筆（TravelAgent 台北市停車場修正；程式在 nova-travel-core.js v1.2.1，這個檔只改版本號）。
    v1.5.28 - App v2.6.169：NOVA_APP_VERSION 2.6.169、NOVA_CHANGELOG 一筆（TravelAgent 指定地點周邊、AI 可用、介面重新設計；程式在 nova-travel-core.js v1.2.0、nova-travel.js v1.2.0；AI 工具宣告由 NovaTravelCore.declarations() 動態帶入，這個檔只改版本號）。
    v1.5.27 - App v2.6.168：NOVA_APP_VERSION 2.6.168、NOVA_CHANGELOG 一筆（社群近況研究 Reddit 改用 SerpApi 備援；程式在 nova-social.js v1.0.3，這個檔只改版本號）。
    v1.5.26 - App v2.6.167：NOVA_APP_VERSION 2.6.167、NOVA_CHANGELOG 一筆（社群近況研究 Reddit RSS 備援、Polymarket 預設不查；程式在 nova-social.js v1.0.2，這個檔只改版本號）。
@@ -195,10 +196,13 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.169';
+        const NOVA_APP_VERSION = '2.6.170';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.170', date: '2026-11-28', notes: [
+                'TravelAgent 修正台北市找不到停車場：TDX 的台北市停車場清單沒有座標，所以一直是 0 處、也不會去查剩餘車位。台北市改用臺北市停車管理工程處的停車場清單（不需要金鑰），有 TDX 金鑰時再加上即時剩餘車位（汽車／機車）。其他縣市照舊走 TDX；TDX 清單沒有座標時會直接說明。沒有金鑰時的提示改成正確的設定位置（專家管理 → 🤖 多 Bot → 交通 API）。'
+            ] },
             { v: '2.6.169', date: '2026-11-28', notes: [
                 'TravelAgent 可以看「指定地點」的周邊：上方搜尋地點後，結果多一個「🎯 看周邊」，天氣、7 類設施、停車剩餘車位、YouBike 都改查那裡；上方會顯示「正在看○○周邊」，可一鍵回到我的位置（返回鍵也可以）。這時的路線與導航仍從你的目前位置出發。',
                 'AI 也能用：問「台北101 附近有什麼吃的」「新竹火車站周邊停車場」時，TravelAgent 工具會查那個地點的周邊（想在地圖上看也可以請 AI 打開）；路線規劃也能指定出發地（從 A 到 B）。',

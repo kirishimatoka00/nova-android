@@ -1,9 +1,19 @@
 /* ═══════════════════════════════════════════════════════════════════
    nova-travel-core.js — NOVA Android「TravelAgent」資料引擎（定位、周邊 2 公里設施、停車剩餘車位、天氣、路線規劃）
-   版本：v1.2.0（2026-11-28，App v2.6.169）
+   版本：v1.2.1（2026-11-28，App v2.6.170）
    介面在 nova-travel.js；本檔不碰畫面，只負責抓資料與給 AI 用的工具（travel_where_am_i／travel_nearby／travel_route）。
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.2.1 - App v2.6.170（使用者回報：TravelAgent 用 TDX 取不到停車場與車位）：
+            ① 原因：TDX 的台北市路外停車場清單（/v1/Parking/OffStreet/CarPark/City/Taipei）沒有座標（新北市同樣，v1.0.2 已改市府資料），
+               所以範圍內永遠 0 處，連帶也不會去查剩餘車位。台北市改用停管處「臺北市停車場資訊」
+               （tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_alldesc.json，data.park[]，TWD97 tw97x／tw97y → 沿用 tm2ToWgs 換算），
+               不需要金鑰；清單在記憶體快取 12 小時、精簡版存 localStorage nova_tpe_parks_v1（24 小時）。
+               剩餘車位：有 TDX 金鑰時查 TDX ParkingAvailability/City/Taipei（60 秒），以 CarParkID 對應（完全相同或去掉英文字母與前導 0 後的數字相同）；
+               沒有金鑰時只顯示總格數，提示設定位置。沒有用停管處的 TCMSV_allavailable.json（據其他開發者實測更新會停住，不可靠）。
+            ② 其他縣市：TDX 有回停車場但全部沒有座標時，提示改成「TDX 這個縣市的停車場清單沒有座標，無法依距離篩選」，不再只寫「範圍內 0 處」。
+            ③ 沒有金鑰時的提示改成正確的設定位置「專家管理 → 🤖 多 Bot → 交通 API（TDX 金鑰）」（原本寫成「設定 → 專家與 Bot」）。
+            【誠實限制】沙盒連不到 TDX 與台北市資料，欄位依停管處公開說明與其他專案的實作寫成，用假資料測過，沒在真機驗證；TCMSV 與 TDX 的 ID 對應方式待真機確認。
    v1.2.0 - App v2.6.169（使用者要求：可以查「指定地點」的周邊，不只目前位置；這個能力也要給 AI 用）：
             ① API.geocode(q, near)：地名／店名／地址／「緯度,經度」→ 第一個候選（沿用 API.search：Google 模式先用 Places 文字搜尋，否則 Nominatim → Photon）。
             ② API.scan({pos}) 原本就能指定中心；指定地點時 pos 帶 src:'place'、name、addr。lastScan 只記「目前位置」的掃描（目的地搜尋的「周邊清單比對」
@@ -86,7 +96,7 @@
    ═══════════════════════════════════════════════════════════════════ */
 (function (root) {
   'use strict';
-  var API = { VERSION: '1.2.0' };
+  var API = { VERSION: '1.2.1' };
   var LS = (function () { try { return root.localStorage; } catch (e) { return null; } })();
 
   // ───────────────────────── 共用 ─────────────────────────
@@ -470,6 +480,58 @@
     }
     return { items: near, stat: '新北市開放資料：停車場 ' + ntpcCache.st.length + ' 處，範圍內 ' + near.length + ' 處', note: note };
   }
+  // v1.2.1：台北市停管處停車場清單（TDX 台北市 CarPark 沒有座標）
+  var TPE_DESC = 'https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_alldesc.json', TPE_LS = 'nova_tpe_parks_v1';
+  var tpeCache = { st: null, stAt: 0, av: null, avAt: 0 };
+  function pidKey(x) { return String(x == null ? '' : x).replace(/[^0-9]/g, '').replace(/^0+/, ''); }
+  function parseTpeDesc(d) {
+    var arr = (d && d.data && (d.data.park || d.data.Park)) || (d && d.park) || (Array.isArray(d) ? d : []);
+    return arr.map(function (p) {
+      var x = parseFloat(p.tw97x || p.TW97X), y = parseFloat(p.tw97y || p.TW97Y); if (!(x > 100000 && y > 2000000)) return null;
+      var ll = tm2ToWgs(x, y), ad = String(p.address || p.ADDRESS || '');
+      return { pid: String(p.id || p.ID || ''), name: p.name || p.NAME || '停車場', lat: +ll[0].toFixed(6), lon: +ll[1].toFixed(6), addr: ad && ad.indexOf('臺北') !== 0 && ad.indexOf('台北') !== 0 ? '臺北市' + ad : ad,
+        fare: String(p.payex || p.PAYEX || '').slice(0, 160), hours: p.serviceTime || p.SERVICETIME || '', total: +(p.totalcar || p.TOTALCAR) || undefined, totalMoto: +(p.totalmotor || p.TOTALMOTOR) || undefined };
+    }).filter(Boolean);
+  }
+  API._parseTpeDesc = parseTpeDesc;
+  async function tpeList() {
+    if (tpeCache.st && Date.now() - tpeCache.stAt < 43200000) return tpeCache.st;
+    try { var c = JSON.parse((LS && LS.getItem(TPE_LS)) || 'null'); if (c && c.at && Date.now() - c.at < 86400000 && Array.isArray(c.list) && c.list.length) { tpeCache.st = c.list; tpeCache.stAt = c.at; return c.list; } } catch (e) { /* */ }
+    var list = parseTpeDesc(await httpJson(TPE_DESC, { timeout: 25000, what: '台北市停車場資料' }));
+    if (!list.length) throw new Error('台北市停車場資料沒有可用的座標');
+    tpeCache.st = list; tpeCache.stAt = Date.now();
+    try { LS.setItem(TPE_LS, JSON.stringify({ at: tpeCache.stAt, list: list })); } catch (e) { /* 空間不足就只放記憶體 */ }
+    return list;
+  }
+  async function fetchTpeParking(lat, lon, r) {
+    var list = await tpeList();
+    var near = list.map(function (p) { var d = dist(lat, lon, p.lat, p.lon); return d <= r ? Object.assign({ id: 'tpe:' + p.pid, cat: 'parking', sub: '停車場', d: Math.round(d), src: '台北市' }, p) : null; }).filter(Boolean);
+    var note = '';
+    if (near.length && API.hasTdx()) {
+      try {
+        if (!tpeCache.av || Date.now() - tpeCache.avAt > 60000) {
+          var avs = lst(await NT()._tdxGet('/v1/Parking/OffStreet/ParkingAvailability/City/Taipei', { $select: 'CarParkID,TotalSpaces,AvailableSpaces,Availabilities,ServiceStatus,FullStatus,DataCollectTime' }, 60));
+          var m = {}; avs.forEach(function (a) { m[String(a.CarParkID)] = a; var k = pidKey(a.CarParkID); if (k && !m['#' + k]) m['#' + k] = a; });
+          tpeCache.av = m; tpeCache.avAt = Date.now(); tpeCache.avN = avs.length;
+        }
+        var hit = 0;
+        near.forEach(function (it) { var a = tpeCache.av[it.pid] || tpeCache.av['#' + pidKey(it.pid)]; if (!a) return; hit++; applyAvail(it, a); });
+        if (!hit) note = '台北市剩餘車位：TDX 回 ' + (tpeCache.avN || 0) + ' 處，但範圍內的停車場對不到編號';
+      } catch (e) { note = '台北市剩餘車位查詢失敗：' + e.message; }
+    } else if (near.length) note = '台北市停車場只有總格數；設定 TDX 金鑰後會顯示剩餘車位（專家管理 → 🤖 多 Bot → 交通 API）';
+    return { items: near, stat: '台北市停管處：停車場 ' + list.length + ' 處，範圍內 ' + near.length + ' 處', note: note };
+  }
+  function applyAvail(it, a) {
+    if (a.TotalSpaces > 0) it.total = a.TotalSpaces;
+    if (a.AvailableSpaces >= 0) it.avail = a.AvailableSpaces;
+    (a.Availabilities || []).forEach(function (x) {
+      if (!(x.AvailableSpaces >= 0)) return;
+      if (x.SpaceType === 1) it.car = x.AvailableSpaces; else if (x.SpaceType === 2) it.moto = x.AvailableSpaces;
+    });
+    if (a.ServiceStatus === 0) it.closed = true;
+    if (a.FullStatus === 1) it.full = true;
+    if (a.DataCollectTime) it.at = a.DataCollectTime;
+  }
   /** 半徑內 TDX 停車場（含剩餘車位） */
   async function fetchParking(lat, lon, r, addrCity) {
     var t = NT(), hasTdx = API.hasTdx();
@@ -479,14 +541,20 @@
       try { var np = await fetchNtpcParking(lat, lon, r); items = items.concat(np.items); stats.push(np.stat); if (np.note) notes.push(np.note); }
       catch (e) { notes.push('新北市停車資料查詢失敗：' + e.message); }
     }
+    if (cities.indexOf('Taipei') >= 0) {   // v1.2.1：台北市用停管處清單（TDX 台北市 CarPark 沒有座標）＋TDX 剩餘車位
+      try { var tp = await fetchTpeParking(lat, lon, r); items = items.concat(tp.items); stats.push(tp.stat); if (tp.note) notes.push(tp.note); }
+      catch (e) { notes.push('台北市停車資料查詢失敗：' + e.message); }
+    }
+    var others = cities.filter(function (c) { return c !== 'NewTaipei' && c !== 'Taipei'; });
     if (!hasTdx) {
-      if (!items.length) notes.push(cities.indexOf('NewTaipei') >= 0 ? '範圍內沒有新北市公有停車場資料' : '沒有設定 TDX 金鑰，停車場沒有剩餘車位資訊（設定 → 專家與 Bot → 交通 API）');
+      if (others.length) notes.push('沒有設定 TDX 金鑰，' + others.map(function (c) { return CITY_ZH[c]; }).join('、') + '的停車場沒有資料（專家管理 → 🤖 多 Bot → 交通 API）');
+      else if (!items.length) notes.push('範圍內沒有公有停車場資料');
       return { items: items, note: notes.join('；') };
     }
     if (!cities.length) return { items: items, note: '這個位置不在 TDX 停車資料涵蓋的縣市' };
     for (var i = 0; i < cities.length; i++) {
       var city = cities[i];
-      if (city === 'NewTaipei') continue;   // 新北市已用市府資料
+      if (city === 'NewTaipei' || city === 'Taipei') continue;   // 新北市、台北市已用市府資料（v1.2.1 台北市）
       try {
         var parks = lst(await t._tdxGet('/v1/Parking/OffStreet/CarPark/City/' + city, { $select: 'CarParkID,CarParkName,CarParkPosition,Address,FareDescription' }, 43200));
         var withPos = parks.filter(function (p) { var q = p.CarParkPosition || {}; return isFinite(q.PositionLat) && isFinite(q.PositionLon) && q.PositionLat; }).length;
@@ -497,23 +565,13 @@
             addr: p.Address || '', fare: p.FareDescription || '', src: 'TDX', city: city };
         }).filter(Boolean);
         stats.push(CITY_ZH[city] + '：TDX 停車場 ' + parks.length + ' 處（有座標 ' + withPos + '），範圍內 ' + near.length + ' 處');
+        if (parks.length && !withPos) notes.push('TDX 的' + CITY_ZH[city] + '停車場清單沒有座標，無法依距離篩選');   // v1.2.1
         if (!near.length) continue;
         var avs = [];
         try { avs = lst(await t._tdxGet('/v1/Parking/OffStreet/ParkingAvailability/City/' + city, { $select: 'CarParkID,TotalSpaces,AvailableSpaces,Availabilities,ServiceStatus,FullStatus,DataCollectTime' }, 60)); }
         catch (e) { notes.push(city + ' 剩餘車位查詢失敗：' + e.message); }
         var byId = {}; avs.forEach(function (a) { byId[a.CarParkID] = a; });
-        near.forEach(function (it) {
-          var a = byId[it.pid]; if (!a) return;
-          if (a.TotalSpaces > 0) it.total = a.TotalSpaces;
-          if (a.AvailableSpaces >= 0) it.avail = a.AvailableSpaces;
-          (a.Availabilities || []).forEach(function (x) {
-            if (!(x.AvailableSpaces >= 0)) return;
-            if (x.SpaceType === 1) it.car = x.AvailableSpaces; else if (x.SpaceType === 2) it.moto = x.AvailableSpaces;
-          });
-          if (a.ServiceStatus === 0) it.closed = true;
-          if (a.FullStatus === 1) it.full = true;
-          if (a.DataCollectTime) it.at = a.DataCollectTime;
-        });
+        near.forEach(function (it) { var a = byId[it.pid]; if (a) applyAvail(it, a); });
         items = items.concat(near);
       } catch (e) { notes.push(city + '：' + e.message); }
     }

@@ -1,10 +1,11 @@
 /* ═══════════════════════════════════════════════════════════════════
    nova-travel.js — NOVA Android「TravelAgent」介面（全螢幕頁，入口在＋選單，和 Project Insight 一樣）
-   版本：v1.2.0（2026-11-28，App v2.6.169）
+   版本：v1.2.1（2026-11-28，App v2.6.170）
    資料全部來自 nova-travel-core.js（NovaTravelCore）；地圖用 Leaflet 1.9.4（www/vendor/leaflet/，打開時才載入），底圖 CARTO（白晝 Voyager／黑夜 Dark Matter，
    連續載入失敗改用 OpenStreetMap 標準圖）。
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.2.1 - App v2.6.170：頁尾資料來源多列「臺北市停車管理工程處（停車）」（台北市停車場改用停管處清單時，見 nova-travel-core.js v1.2.1）。其他沒改。
    v1.2.0 - App v2.6.169（使用者要求：①可以看指定地點的周邊 ②AI 也能用 ③美化介面）：
      ① 指定地點周邊：上方搜尋框搜到地點後，每個結果有「🎯 看周邊」（另一個鈕「🧭 路線」＝原本的功能）。看周邊時 S.center＝該地點，
         天氣、7 類設施、停車剩餘車位、YouBike 都改查那裡（nova-travel-core.js v1.2.0 的 scan({pos:{src:'place'}})），地圖中心改成 🎯 圖釘，
@@ -480,7 +481,7 @@
       } else h += shown.map(itemCard).join('') + (list.length > shown.length ? '<div class="note">只列最近 ' + shown.length + ' 個（共 ' + list.length + ' 個）</div>' : '');
     }
     var gm = S.res.provider === 'google' && !S.res.gErr;
-    h += '<div class="note">資料：' + (gm ? 'Google 地圖' : 'OpenStreetMap') + (C.hasTdx() ? '、交通部 TDX（停車、YouBike）' : '') + (S.res.items.some(function (x) { return x.src === '新北市'; }) ? '、新北市政府開放資料（停車）' : '') + '、Open-Meteo。距離為' + (S.res.pos.src === 'place' ? '離「' + esc(S.res.pos.name || '指定地點') + '」的' : '') + '直線距離。' + (S.res.at ? ' 更新於 ' + new Date(S.res.at).toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' }) : '') + '</div>';
+    h += '<div class="note">資料：' + (gm ? 'Google 地圖' : 'OpenStreetMap') + (C.hasTdx() ? '、交通部 TDX（停車、YouBike）' : '') + (S.res.items.some(function (x) { return x.src === '新北市'; }) ? '、新北市政府開放資料（停車）' : '') + (S.res.items.some(function (x) { return x.src === '台北市'; }) ? '、臺北市停車管理工程處（停車）' : '') + '、Open-Meteo。距離為' + (S.res.pos.src === 'place' ? '離「' + esc(S.res.pos.name || '指定地點') + '」的' : '') + '直線距離。' + (S.res.at ? ' 更新於 ' + new Date(S.res.at).toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' }) : '') + '</div>';
     if (C.googleKey()) {   // v1.1.0：Google／OpenStreetMap 切換
       var isG = C.provider() === 'google';
       h += '<div class="note">' + (isG ? (S.res.gErr ? '目前用 Google 地圖；地點資料這次用 OpenStreetMap。' : '目前用 Google 地圖與地點資料。') : (C.googleBroken() ? 'Google 地圖無法使用：' + esc(C.googleBroken()) + '。' : '目前用 OpenStreetMap 免費資料。')) +
@@ -695,5 +696,5 @@
   }
   function boot() { addEntry(); setInterval(addEntry, 3000); }
   if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', boot); else boot();
-  W.NovaTravel = { version: '1.2.0', init: function (h) { H = h || {}; }, open: open, close: close, showRoute: showRoute, showNearby: showNearby, setCenter: setCenter, _S: S, _map: function () { return MP; } };
+  W.NovaTravel = { version: '1.2.1', init: function (h) { H = h || {}; }, open: open, close: close, showRoute: showRoute, showNearby: showNearby, setCenter: setCenter, _S: S, _map: function () { return MP; } };
 })(window);
