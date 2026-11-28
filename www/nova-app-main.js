@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.22
+   目前版本：v1.5.23
    最後更新：2026-11-28
 
    版本紀錄：
+   v1.5.23 - App v2.6.164：只改 NOVA_APP_VERSION 與 NOVA_CHANGELOG 一筆（修正在 index.html v2.6.164：輸入框等四個視窗的層級）；本檔程式沒有其他改動。
    v1.5.22 - App v2.6.163：只改 NOVA_APP_VERSION 與 NOVA_CHANGELOG 一筆（改動在 nova-insight-core.js v1.5.1）；本檔程式沒有其他改動。
    v1.5.21 - App v2.6.162：只改 NOVA_APP_VERSION 與 NOVA_CHANGELOG 一筆（改動在 nova-fc.js v1.1.0、nova-github.js v1.0.1）；本檔程式沒有其他改動。
    v1.5.20 - App v2.6.161：修正「完整備份還原失敗：Unexpected non-whitespace character after JSON at position 192」。
@@ -184,10 +185,13 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.163';
+        const NOVA_APP_VERSION = '2.6.164';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.164', date: '2026-11-28', notes: [
+                '修正在側邊欄重新命名對話、專案資料夾時，輸入框被側邊欄擋住：輸入框（以及新增任務、管理資料夾、移至資料夾三個視窗）原本設定的顯示層級沒有生效，現在會蓋在側邊欄與其他全螢幕視窗上面。'
+            ] },
             { v: '2.6.163', date: '2026-11-28', notes: [
                 'Insight 預判修正（對標桌面 nova-insight.js v1.19.1）：模型有時把「關鍵驅動因素／觀察指標／翻轉條件／情境／引用」回成一段文字而不是清單，原本整個預判會失敗（「…slice(...).map is not a function」或「…filter is not a function」），現在會自動切成清單照常完成。'
             ] },
