@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.21
-   最後更新：2026-11-27
+   目前版本：v1.5.22
+   最後更新：2026-11-28
 
    版本紀錄：
+   v1.5.22 - App v2.6.163：只改 NOVA_APP_VERSION 與 NOVA_CHANGELOG 一筆（改動在 nova-insight-core.js v1.5.1）；本檔程式沒有其他改動。
    v1.5.21 - App v2.6.162：只改 NOVA_APP_VERSION 與 NOVA_CHANGELOG 一筆（改動在 nova-fc.js v1.1.0、nova-github.js v1.0.1）；本檔程式沒有其他改動。
    v1.5.20 - App v2.6.161：修正「完整備份還原失敗：Unexpected non-whitespace character after JSON at position 192」。
             【原因】實際檢查使用者的 NOVA_FullBackup_20261127_182910.json（24.8MB）：每則訊息、筆記、任務、錄音紀錄都剛好出現兩次，
@@ -183,10 +184,13 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.162';
+        const NOVA_APP_VERSION = '2.6.163';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.163', date: '2026-11-28', notes: [
+                'Insight 預判修正（對標桌面 nova-insight.js v1.19.1）：模型有時把「關鍵驅動因素／觀察指標／翻轉條件／情境／引用」回成一段文字而不是清單，原本整個預判會失敗（「…slice(...).map is not a function」或「…filter is not a function」），現在會自動切成清單照常完成。'
+            ] },
             { v: '2.6.162', date: '2026-11-27', notes: [
                 '修正問「我的 GitHub 上有哪些 repository」時出現「超過 6 輪工具呼叫還沒有最終答案」：GitHub 工具白名單補上 search_repositories（原本沒有任何能列出 repository 的工具，AI 只能一直換工具試）。開 App 或在 GitHub 卡片按「重新連線」即生效。',
                 '工具呼叫跑滿 6 輪時不再直接報錯：會再請 AI 依已取得的結果直接回答，並說明還缺什麼資料。'

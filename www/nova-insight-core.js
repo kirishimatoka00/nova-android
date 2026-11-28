@@ -1,4 +1,4 @@
-/* nova-insight-core.js — v1.5.0 (2026-11-18)
+/* nova-insight-core.js — v1.5.1 (2026-11-28)
  * Project Insight（全球事件、市場、個股）手機版「資料引擎」：把桌面 python-engine/nova_insight.py v1.10.1 的免金鑰資料來源改成純 JS 在手機執行（CapacitorHttp 已啟用，fetch 不受跨網域限制）。
  * 對應桌面：事件（34 個 RSS＋USGS 地震＋GDACS 災害＋NASA EONET＋GDELT）→ 領域分類（13 類）／地點比對（109 城市＋77 國家）／嚴重度／標題相似度合併；
  *   全球市場（Yahoo 圖表端點，29 個指數／黃金／原油／比特幣／VIX）；天氣（Open-Meteo）；預測市場（Polymarket 搜尋）；個股搜尋與日線歷史（Yahoo）；
@@ -6,6 +6,12 @@
  * 刻意不做（使用者指定）：船位（AIS）完全不接；Windy 鏡頭不接（只有自訂鏡頭）；政府公開鏡頭（需 sidecar 代理 HLS）不做；衛星軌道、基本面（SEC／FinMind）這版沒做。
  * 資料內容（城市、來源、領域關鍵字、市場代號、台股名稱）由桌面 Python 模組直接匯出產生，不是手寫，所以和桌面一致。
  * 版本紀錄
+ *   v1.5.1 2026-11-28  App v2.6.163：修正預判失敗「(fc.flip || []).slice(...).map is not a function」（對標桌面 nova-insight.js v1.19.1；手機版有完全相同的寫法）。
+ *                      原因：預判模型有時把 flip／drivers／indicators／scenarios／cites_used 回成一段文字而不是陣列，字串的 slice() 還是字串、沒有 map()／filter()，
+ *                      整個預判就丟掉。新增 asList()（與桌面同一份）：陣列照用；文字依換行、分號（；;）切成多條並去掉開頭的「-、•、1.」等項目符號；
+ *                      物件取其值；其他當成空清單。drivers、indicators、flip、scenarios 改用它；cites_used 再依逗號／空白／頓號切開（"E1, E3" 也能對到證據）。
+ *                      桌面 v1.19.0 的「天氣暫時無法取得一直不恢復」手機版沒有這個問題（nova-insight.js v1.5.1 已有失敗 20 秒重試、30 分鐘過期、重試鈕），不用改。
+ *                      【誠實說明】只用假的模型回傳（字串／陣列／物件三種）驗證不會再報錯，沒有在手機上重跑實際的預判。
  *   v1.5.0 2026-11-18  App v2.6.149：天氣改成多重來源（對標桌面 nova_insight.py v1.15.0，桌面是 Python 加密連線逾時；手機上同樣只試 Open-Meteo 一次就放棄）：
  *                      ① 先問 Open-Meteo；4 秒還沒回來或失敗，同時改問挪威氣象局 MET Norway（api.met.no locationforecast 2.0 compact，免金鑰，
  *                         原生請求帶 NOVA 的 User-Agent——它的使用條款要求）；誰先成功用誰，兩個都成功時 Open-Meteo 優先。每個來源 12 秒逾時。
@@ -653,6 +659,14 @@
     res.forEach(function (r) { var p = r.prob.mid, y = r.outcome; sum += (p - y) * (p - y); if ((p >= .5) === (y === 1)) hit++; bins.forEach(function (b) { if (p >= b.lo && p < b.hi) { b.n++; b.p += p; b.y += y; } }); });
     out.brier = sum / res.length; out.hit = hit / res.length; out.bins = bins.filter(function (b) { return b.n > 0; }); return out;
   }
+  // v1.5.1：模型回傳的清單欄位可能是陣列、一段文字或物件，一律轉成陣列（對標桌面 nova-insight.js v1.19.1）
+  function asList(v) {
+    if (Array.isArray(v)) return v.filter(function (x) { return x != null && x !== ''; });
+    if (v == null || v === '') return [];
+    if (typeof v === 'string') return v.split(/\r?\n|[；;]/).map(function (x) { return x.replace(/^\s*(?:[-*•·]|\d+[.)、])\s*/, '').trim(); }).filter(Boolean);
+    if (typeof v === 'object') return Object.keys(v).map(function (k) { return v[k]; }).filter(function (x) { return x != null && x !== ''; });
+    return [v];
+  }
   function parseJson(t) {
     t = String(t || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''); var a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a < 0 || b < a) throw new Error('模型沒有回傳 JSON'); return JSON.parse(t.slice(a, b + 1));
   }
@@ -672,13 +686,13 @@
     var mid = clamp01(fc.mid, 0.5), low = Math.min(clamp01(fc.low, mid), mid), high = Math.max(clamp01(fc.high, mid), mid), issues = [];
     var dl = /^\d{4}-\d{2}-\d{2}$/.test(String(fc.deadline || '')) ? String(fc.deadline) : '';
     if (!dl || dl < todayStr()) { var d7 = new Date(Date.now() + 14 * 86400000); dl = d7.getFullYear() + '-' + ('0' + (d7.getMonth() + 1)).slice(-2) + '-' + ('0' + d7.getDate()).slice(-2); issues.push('模型給的判定日無效，已改成 14 天後。'); }
-    var scen = (fc.scenarios || []).filter(function (s) { return s && s.name; }).slice(0, 4).map(function (s) { return { name: String(s.name).slice(0, 40), prob: clamp01(s.prob, 0), desc: String(s.desc || '').slice(0, 200) }; });
+    var scen = asList(fc.scenarios).filter(function (s) { return s && s.name; }).slice(0, 4).map(function (s) { return { name: String(s.name).slice(0, 40), prob: clamp01(s.prob, 0), desc: String(s.desc || '').slice(0, 200) }; });
     var sum = scen.reduce(function (a, s) { return a + s.prob; }, 0); if (scen.length && (sum < .5 || sum > 1.5)) { issues.push('情境機率加總異常，已捨棄情境機率。'); scen = []; } else if (scen.length && Math.abs(sum - 1) > .03) scen.forEach(function (s) { s.prob = s.prob / sum; });
     var conf = ['low', 'medium', 'high'].indexOf(fc.confidence) >= 0 ? fc.confidence : 'low';
-    var cites = (fc.cites_used || []).map(String).filter(function (t) { return tags[t]; }).map(function (t) { return { tag: t, title: tags[t].title, url: tags[t].url, source: tags[t].source }; });
+    var cites = asList(fc.cites_used).map(String).join(',').split(/[\s,，、]+/).filter(Boolean).filter(function (t, i, a) { return a.indexOf(t) === i; }).filter(function (t) { return tags[t]; }).map(function (t) { return { tag: t, title: tags[t].title, url: tags[t].url, source: tags[t].source }; });
     var dom = DATA.domOrder.indexOf(fc.domain) >= 0 ? fc.domain : 'politics';
     var r = { q: q, event: { statement: String(fc.statement || q).slice(0, 300), resolution: String(fc.resolution || '').slice(0, 400), deadline: dl, domain: dom }, prob: { low: low, mid: mid, high: high }, confidence: conf, confidence_label: { low: '低', medium: '中', high: '高' }[conf],
-      headline: String(fc.headline || '').slice(0, 240), scenarios: scen, drivers: (fc.drivers || []).slice(0, 5).map(String), indicators: (fc.indicators || []).slice(0, 5).map(String), flip: (fc.flip || []).slice(0, 4).map(String), bull: String(fc.bull || ''), bear: String(fc.bear || ''),
+      headline: String(fc.headline || '').slice(0, 240), scenarios: scen, drivers: asList(fc.drivers).slice(0, 5).map(String), indicators: asList(fc.indicators).slice(0, 5).map(String), flip: asList(fc.flip).slice(0, 4).map(String), bull: String(fc.bull || ''), bear: String(fc.bear || ''),
       review: { issues: issues.concat(['手機版為單次模型呼叫的精簡預判（沒有分析員辯論與審查），可信度低於桌面完整流程。']), pm: pm.length ? pm : null, divergence: null, jev: [] }, citations: cites, models: ['手機版單次預判：' + (opts.modelLabel || '跟隨目前模型')], kind: '', stock: null, market: null };
     var rec = { id: 'f' + Date.now(), q: q, created: now(), status: 'open', outcome: null, prob: r.prob, event: r.event, result: r, src: 'android' };
     r._rid = rec.id; var arr = loadFore(); arr.unshift(rec); saveFore(arr); return rec;
@@ -749,7 +763,7 @@
     stk: { load: stkLoad, save: stkSave, add: stkAdd, remove: stkRemove, max: STK_N, mktOf: mktOf },
     pt: { load: ptLoad, save: ptSave, add: ptAdd, del: ptDelete, positions: ptPositions, qtyUnit: qtyUnit, curPrice: curPrice, feeFor: feeFor },
     journal: { load: jrLoad, save: saveJournalRules },
-    _t: { assignStories: assignStories, healthUpdate: healthUpdate, healthLight: healthLight, resetHealth: function () { HEALTH = {}; }, parseCwa: parseCwa, classifyDomain: classifyDomain, baseSeverity: baseSeverity, locateText: locateText, parseFeed: parseFeed, itemToEvent: itemToEvent, mergeEvents: mergeEvents, nearestCity: nearestCity, tokens: tokens, acRows: acRows, parseJson: parseJson, brier: brierStats }
+    _t: { asList: asList, assignStories: assignStories, healthUpdate: healthUpdate, healthLight: healthLight, resetHealth: function () { HEALTH = {}; }, parseCwa: parseCwa, classifyDomain: classifyDomain, baseSeverity: baseSeverity, locateText: locateText, parseFeed: parseFeed, itemToEvent: itemToEvent, mergeEvents: mergeEvents, nearestCity: nearestCity, tokens: tokens, acRows: acRows, parseJson: parseJson, brier: brierStats }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.NovaInsightCore;
 })(typeof window !== 'undefined' ? window : globalThis);
