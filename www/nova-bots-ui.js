@@ -1,5 +1,7 @@
 /* [NOVA Android] nova-bots-ui.js — 由 NOVA Desktop 同名檔案（v1.4.0）移植。
    Android 移植版本紀錄：
+     v1.2.0-android.1 (2026-11-28，App v2.6.172) - 【手機版獨有】交通 API 區塊下面新增「TravelAgent」區塊與「＋ 建立 TravelAgent 專家」按鈕（呼叫膠水層 createTravelExpert，
+       nova-experts-glue.js v1.9.0）；每位 Bot 的工具清單會自動多出「TravelAgent」群組（nova-bots.js v1.3.0-android.1），可逐項勾選。
      v1.1.0-android.1 (2026-11-08) - 改移植桌面版 v1.4.0（進階動作總開關／次數上限、transit／ext／power 工具群組）。與桌面版的差異：① 儲存狀態列改成手機用語；② 排程區說明改成「手機版暫不支援排程」；
        ③ 工具勾選項目對 NB.UNSUPPORTED 內的工具加上「（手機版不支援）」並維持可勾選；④「交通 API」區塊改成直接用 NovaTransit（TDX 金鑰存在手機本機、會隨「同步專家與 Bot」同步，不再走 sidecar），
        並新增「建立大眾運輸專家」按鈕（呼叫膠水層的 createTransitExpert）；⑤ 進階動作說明文字改成手機版有的項目。
@@ -154,6 +156,18 @@
       };
       trow.append(tmk, ttest, tsave); s2b.appendChild(trow); s2b.appendChild(tmsg);
       showKeys();
+    }
+
+    // ②c TravelAgent（Android v1.2.0-android.1）
+    if (window.NovaTravelCore) {
+      var s2c = section('TravelAgent（位置／周邊／路線）', '讓 Bot 用手機定位查周邊設施、指定地點周邊、路線、天氣、停車剩餘車位與 YouBike（跟 ＋選單的 TravelAgent 同一套資料；停車剩餘車位在台北市以外需要上面的 TDX 金鑰）。在每位 Bot 的「🔧 工具」裡勾「TravelAgent」群組，或直接建立一位專門的助理。');
+      var vrow = mk('div', 'display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:4px;');
+      var vmk = mk('button', c.btnStyle(false), '＋ 建立「旅遊與周邊助理」');
+      vmk.onclick = function () {
+        if (!c.createTravelExpert) { toast('這個版本沒有提供建立功能'); return; }
+        c.createTravelExpert().then(function (r) { toast(r && r.created ? '✅ 已建立「旅遊與周邊助理」，並勾好 TravelAgent 工具' : '✅ 「旅遊與周邊助理」已存在，已確認 TravelAgent 工具為勾選狀態'); c.rerender(); }).catch(fail);
+      };
+      vrow.appendChild(vmk); s2c.appendChild(vrow);
     }
 
     // ③ 每位 Bot

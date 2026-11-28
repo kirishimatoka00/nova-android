@@ -1,7 +1,12 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-experts-glue.js — NOVA Android 多專家協作／多專家會議／並行作業的「接線層」（跟 index.html 放同一個資料夾 www/）
-   版本：v1.8.0
+   版本：v1.9.0
    版本紀錄：
+   v1.9.0 - App v2.6.172（使用者要求：TravelAgent 所有功能都能被 Bot 呼叫）：
+            ① 多 Bot 的原生工具執行（botNative）多一支：travel_*（7 個，nova-bots.js v1.3.0-android.1 的 travel 群組）交給 NovaTravelCore.run，結果用 NovaTravelCore.format 轉成文字。
+               NovaTravelCore 沒載入時這 7 個列為不支援（botUnsupported）。
+            ② 管理視窗 →「🤖 多 Bot」多一個「＋ 建立 TravelAgent 專家」（createTravelExpert，nova-bots-ui.js v1.2.0-android.1）：新增專家 x_travel（🗺️ 旅遊與周邊助理），
+               並勾好 7 個 TravelAgent 工具＋上網搜尋／讀網頁／記憶；已存在就只補勾工具。
    v1.8.0 - App v2.6.151（對標桌面 nova-app-main.js v1.24.0 ④「專家模式」）：專家／各階段的模型下拉多 DeepSeek（V4 Pro／V4.1 Flash）；主模型選 DeepSeek 且有金鑰時，
             預設模型跟著用 DeepSeek；callModel 的 DeepSeek 分支走 NovaDeepSeek.chat，專家勾選「網路搜尋」時用 DeepSeek 的聯網工具並帶回來源。
    v1.7.2 - App v2.6.130（搭配 nova-jev.js Android v1.7.0）：智慧分派在快速判斷沒把握、改由 AI 判斷時，把 AI 的結果記成那筆快速判斷的標註（NovaJev.label）。
@@ -1317,7 +1322,8 @@ window.NovaExpertsGlue = (function () {
         let fc = false; try { fc = !!(localStorage.getItem('nova_key_firecrawl') || '').trim(); } catch (e) { /* ignore */ }
         return BOT_ALWAYS_UNSUPPORTED.concat(tm ? [] : BOT_NEEDS_TERMUX, has('gmailmod') ? [] : BOT_NEEDS_GMAILMOD, has('calendar') ? [] : BOT_NEEDS_CAL,
             has('docs') ? [] : ['docs_write'], fc ? [] : BOT_NEEDS_FIRECRAWL, (window.NovaSkills && window.NovaSkills.getManifest) ? [] : ['skill_list', 'skill_run'],
-            window.NovaMemory ? [] : ['memory_core_get_all'], window.NovaTransit ? [] : (window.NovaTransit === undefined ? ['transit_thsr', 'transit_tra', 'transit_metro', 'transit_bus'] : []));
+            window.NovaMemory ? [] : ['memory_core_get_all'], window.NovaTransit ? [] : (window.NovaTransit === undefined ? ['transit_thsr', 'transit_tra', 'transit_metro', 'transit_bus'] : []),
+            window.NovaTravelCore ? [] : ['travel_where_am_i', 'travel_nearby', 'travel_route', 'travel_weather', 'travel_place_search', 'travel_parking', 'travel_open_map']);   // v1.9.0
     }
     function BOTS() { return window.NovaBots; }
     try { if (BOTS()) BOTS().UNSUPPORTED = botUnsupported(); } catch (e) { /* ignore */ }
@@ -1596,6 +1602,22 @@ window.NovaExpertsGlue = (function () {
         await st.botPut(Object.assign({}, cur, { id: 'x_transit', tools: tools }));
         return { created: created };
     }
+    // v1.9.0：「＋ 建立 TravelAgent 專家」：新增專家 x_travel 並勾好 TravelAgent 工具（已存在就只補勾工具）
+    const TRAVEL_TOOLS = ['travel_where_am_i', 'travel_nearby', 'travel_route', 'travel_weather', 'travel_place_search', 'travel_parking', 'travel_open_map'];
+    async function createTravelExpert() {
+        const list = loadExperts(); let created = false;
+        if (!list.some(function (e) { return e.id === 'x_travel'; })) {
+            list.push({ id: 'x_travel', name: '旅遊與周邊助理', icon: '🗺️', enabled: true, builtin: false, web: false, model: '', kb: { docTypes: [], folderIds: [], docIds: [] },
+                role: '你是使用者的旅遊與周邊助理，負責回答「我在哪、附近有什麼、某地周邊有什麼、怎麼去、要多久、哪裡停車、還有沒有車位、YouBike、天氣」這類問題，也能幫忙規劃一趟行程的順序與交通。',
+                knowledge: '【鐵則】位置、距離、路線、時間、停車剩餘車位、YouBike、天氣一律先呼叫 TravelAgent 工具（travel_where_am_i／travel_nearby／travel_route／travel_weather／travel_place_search／travel_parking）取得再回答，不可憑印象或自己估算。'
+                    + '問「某地附近」就帶 place；不確定是哪個地點先用 travel_place_search；問路線附上 Google 地圖導航連結；距離是直線距離要講清楚。只有使用者要求看地圖時才用 travel_open_map。工具回報查不到或失敗就照實說。' });
+            saveExperts(list); created = true;
+        }
+        const st = await getBotStore(), cur = (await st.botList()).find(function (x) { return x && x.id === 'x_travel'; }) || BOTS().defaultProfile('x_travel');
+        const tools = (cur.tools || []).slice(); TRAVEL_TOOLS.concat(['web_search', 'web_fetch', 'recall', 'remember']).forEach(function (t) { if (tools.indexOf(t) < 0) tools.push(t); });
+        await st.botPut(Object.assign({}, cur, { id: 'x_travel', tools: tools }));
+        return { created: created };
+    }
     async function botNative(name, a) {
         a = a || {};
         try {
@@ -1630,6 +1652,10 @@ window.NovaExpertsGlue = (function () {
                 if (!isG && !/^text\/|json|xml|csv|markdown/.test(meta.mimeType || '')) return { success: false, text: '這個檔案不是文字類型（' + meta.mimeType + '），手機版無法讀取內容。' };
                 const r = await G._raw(url); if (!r.ok) throw new Error('讀取失敗 HTTP ' + r.status);
                 return { success: true, text: '檔案：' + meta.name + '\n\n' + (await r.text()).slice(0, 12000) };
+            }
+            if (name.indexOf('travel_') === 0) {   // v1.9.0：TravelAgent
+                const TV = window.NovaTravelCore; if (!TV) return { success: false, text: 'TravelAgent 模組沒有載入' };
+                const r = await TV.run(name, a); return { success: !(r && r.ok === false), text: TV.format(r, 7000) };
             }
             if (name === 'transit_thsr' || name === 'transit_tra' || name === 'transit_metro' || name === 'transit_bus') {
                 const NT = window.NovaTransit; if (!NT) return { success: false, text: '交通模組沒有載入' };
@@ -1944,7 +1970,7 @@ window.NovaExpertsGlue = (function () {
             mk: mk, T: T, btnStyle: btnStyle, fieldStyle: fieldStyle, labelEl: labelEl, showToast: showToast, experts: loadExperts,
             isOn: botsOn, setOn: setBotsOn, getSettings: loadBSettings, saveSettings: saveBSettings, getStore: getBotStore,
             runNow: function () { return Promise.resolve({ ok: false, note: '手機版不支援排程' }); }, schedulerStatus: function () { return null; },
-            rerender: rerender, onChanged: renderBar, createTransitExpert: createTransitExpert
+            rerender: rerender, onChanged: renderBar, createTransitExpert: createTransitExpert, createTravelExpert: createTravelExpert
         });
     }
 

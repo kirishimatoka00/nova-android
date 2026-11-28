@@ -1,5 +1,9 @@
 /* [NOVA Android] nova-bots.js — 由 NOVA Desktop 同名檔案（v1.6.0）移植（純邏輯、不碰 DOM／appState）。
    Android 移植版本紀錄：
+     v1.3.0-android.1 (2026-11-28，App v2.6.172) - 【手機版獨有】新增「TravelAgent（位置／周邊／路線）」工具群組 travel（7 個唯讀工具，via:'native'，由膠水層 nova-experts-glue.js
+       v1.9.0 交給 NovaTravelCore.run 執行）：travel_where_am_i（我的位置）、travel_nearby（周邊設施，可指定地點）、travel_route（路線規劃）、travel_weather（天氣）、
+       travel_place_search（地點搜尋）、travel_parking（停車剩餘車位／YouBike）、travel_open_map（打開地圖頁）。群組預設不勾（跟 transit 一樣要明確勾選，因為會用到手機定位）。
+       ★ 桌面版沒有這組工具：桌面儲存 Bot 設定時會把不認得的工具名稱濾掉，若在桌面改過同一位 Bot 的設定，同步回手機後這些勾選可能被清掉，要在手機重新勾。
      v1.2.1-android.1 (2026-11-11，App v2.6.129) - 對標桌面 v1.6.1：Bot 用 team_remember 記到團隊記憶的事，同時透過 deps.memPropose 變成「記憶提案」，
        使用者在設定頁的記憶分頁同意後才寫進主記憶的長期事實。沒有提供 deps.memPropose 時行為不變。
      v1.2.0-android.1 (2026-11-09，App v2.6.128) - 改移植桌面版 v1.6.0（原生 function calling、待批准、哨兵、稽核、用量上限、向量記憶、團隊共用記憶、inbox_summary、chat 任務類型）。
@@ -157,12 +161,21 @@
   TOOLS.desktop_act =       { group: 'power', via: 'power', label: '桌面操作', keys: ['op', 'args'], args: '{"op":"click","args":{"window":"記事本","target":{"uia":{"name":"儲存"}}}}', desc: '操作使用者電腦上的桌面軟體（點擊、輸入、快捷鍵、視窗操作…）。先用 desktop_read 看畫面。每個動作都需使用者確認。' };
   var EXT_READ_OPS = { windows: 1, observe: 1, uia_tree: 1, uia_find: 1, apps: 1 };
 
+  // ★ Android v1.3.0-android.1：TravelAgent（手機定位、周邊、路線、天氣、停車）——via:'native' 由膠水層交給 NovaTravelCore
+  TOOLS.travel_where_am_i =   { group: 'travel', via: 'native', label: '我的位置', keys: [], args: '{}', desc: '用手機定位取得使用者現在的位置（地址、縣市、行政區、經緯度）與當地天氣。' };
+  TOOLS.travel_nearby =       { group: 'travel', via: 'native', label: '周邊設施', keys: ['place', 'category', 'subcategory', 'keyword', 'indoor', 'radius_m', 'limit'], args: '{"place":"可省略＝目前位置","category":"food","limit":5}', desc: '查使用者附近或指定地點（place）附近的設施：category＝all／fuel 加油站／parking 停車／medical 醫療／food 餐飲／fun 休閒／shop 購物／transit 運輸／weather；subcategory 例：藥局、便利商店、捷運、YouBike；keyword 例：全家、拉麵。距離是直線距離，停車含剩餘車位。' };
+  TOOLS.travel_route =        { group: 'travel', via: 'native', label: '路線規劃', keys: ['origin', 'destination', 'mode'], args: '{"destination":"台北101","mode":"driving"}', desc: '規劃路線（距離、時間、逐步指示、Google 地圖導航連結）。origin 省略＝使用者目前位置；mode＝driving／moto／walking／cycling／transit。' };
+  TOOLS.travel_weather =      { group: 'travel', via: 'native', label: '天氣', keys: ['place'], args: '{"place":"可省略＝目前位置"}', desc: '查目前位置或指定地點今天的天氣與逐時預報（Open-Meteo）。' };
+  TOOLS.travel_place_search = { group: 'travel', via: 'native', label: '地點搜尋', keys: ['query', 'near', 'limit'], args: '{"query":"新竹巨城"}', desc: '用地名／店名／地址找地點，回傳候選的名稱、地址、座標、離使用者多遠。' };
+  TOOLS.travel_parking =      { group: 'travel', via: 'native', label: '停車與 YouBike', keys: ['place', 'vehicle', 'radius_m', 'limit'], args: '{"place":"可省略","vehicle":"car"}', desc: '查停車場剩餘車位（vehicle＝car 汽車／moto 機車）或 YouBike 站可借可還（vehicle＝bike），可指定地點。' };
+  TOOLS.travel_open_map =     { group: 'travel', via: 'native', label: '打開地圖頁', keys: ['destination', 'place', 'mode'], args: '{"place":"台北101"}', desc: '在手機上打開 TravelAgent 地圖頁：destination＝顯示路線、place＝看那裡周邊。只在使用者要求看地圖時使用。' };
+
   API.TOOLS = TOOLS;
   API.UNSUPPORTED = [];   // Android：手機版沒有的工具（由膠水層填入）；只影響「給模型的可用工具」，不改設定資料
-  API.TOOL_GROUPS = { base: '基本', data: '資料查詢', transit: '大眾運輸（高鐵／台鐵／捷運／公車；用 TDX 官方 API，需先填 TDX 金鑰，需明確勾選）', ext: '進階唯讀（Firecrawl／瀏覽器讀取／MCP 與技能清單／桌面觀察／核心記憶；需明確勾選）', personal: '個人資料（信件／行事曆／雲端，需明確勾選）', write: '寫入動作（需總開關＋逐 Bot 勾選；高風險動作每次都會問你）', power: '進階動作（瀏覽器操作／Python／PowerShell／MCP／技能／桌面；需「進階動作總開關」＋逐 Bot 勾選；每次都會問你，排程不執行）' };
+  API.TOOL_GROUPS = { base: '基本', data: '資料查詢', transit: '大眾運輸（高鐵／台鐵／捷運／公車；用 TDX 官方 API，需先填 TDX 金鑰，需明確勾選）', travel: 'TravelAgent（手機定位、周邊設施、路線、天氣、停車與 YouBike；會用到你的位置，需明確勾選）', ext: '進階唯讀（Firecrawl／瀏覽器讀取／MCP 與技能清單／桌面觀察／核心記憶；需明確勾選）', personal: '個人資料（信件／行事曆／雲端，需明確勾選）', write: '寫入動作（需總開關＋逐 Bot 勾選；高風險動作每次都會問你）', power: '進階動作（瀏覽器操作／Python／PowerShell／MCP／技能／桌面；需「進階動作總開關」＋逐 Bot 勾選；每次都會問你，排程不執行）' };
 
   function defaultToolNames() {
-    return Object.keys(TOOLS).filter(function (k) { return TOOLS[k].group !== 'personal' && TOOLS[k].group !== 'write' && TOOLS[k].group !== 'transit' && TOOLS[k].group !== 'ext' && TOOLS[k].group !== 'power'; });
+    return Object.keys(TOOLS).filter(function (k) { return TOOLS[k].group !== 'personal' && TOOLS[k].group !== 'write' && TOOLS[k].group !== 'transit' && TOOLS[k].group !== 'travel' && TOOLS[k].group !== 'ext' && TOOLS[k].group !== 'power'; });
   }
 
   // ───────────────────────── 設定與 Bot 設定 ─────────────────────────

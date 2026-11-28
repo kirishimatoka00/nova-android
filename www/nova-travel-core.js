@@ -1,9 +1,21 @@
 /* ═══════════════════════════════════════════════════════════════════
    nova-travel-core.js — NOVA Android「TravelAgent」資料引擎（定位、周邊 2 公里設施、停車剩餘車位、天氣、路線規劃）
-   版本：v1.2.1（2026-11-28，App v2.6.170）
+   版本：v1.3.0（2026-11-28，App v2.6.172）
    介面在 nova-travel.js；本檔不碰畫面，只負責抓資料與給 AI 用的工具（travel_where_am_i／travel_nearby／travel_route）。
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.3.0 - App v2.6.172（使用者要求：TravelAgent 的所有功能都變成 Bot 可呼叫、一般對話〈非多專家模式〉也能直接呼叫）：
+            ① 新增 4 個 AI 工具（都在 declarations()，一般對話的工具迴圈與多 Bot 共用同一份）：
+               travel_weather（目前位置或指定地點的天氣與逐時預報；只查天氣，不掃周邊）、
+               travel_place_search（地名／店名／地址搜尋，回傳候選、地址、座標、離使用者的距離）、
+               travel_parking（停車場剩餘車位：vehicle＝car 汽車／moto 機車／bike YouBike；可指定 place；有剩餘資料的排前面）、
+               travel_open_map（打開 TravelAgent 頁面：給 destination＝顯示路線、給 place＝看那裡的周邊、都不給＝目前位置；只在使用者要求看地圖時用）。
+               原本的 travel_where_am_i／travel_nearby／travel_route 不變。合起來涵蓋 TravelAgent 的定位、周邊 7 類設施與子分類、指定地點周邊、
+               停車剩餘車位、YouBike、天氣、地點搜尋、路線規劃（開車／機車／步行／自行車／大眾運輸）、開地圖。
+            ② 給不支援工具呼叫的模型（OpenAI、DeepSeek 等，或 Gemini／Grok 沒走工具迴圈時）：contextFor 原本只處理「附近／我在哪」，
+               現在也會辨識路線問題（API.routeOf：「台北車站怎麼去」「帶我去○○」「從 A 到 B 要多久」，並從「走路／騎車／機車／捷運…」判斷交通方式）
+               與停車問題（「○○附近停車場還有位子嗎」→ travel_parking），先查好資料放進提示。新增 API.wantsContext(text) 給 nova-app-main.js 判斷要不要先查。
+            ③ looksLikeTravel 也認 routeOf 抓得到的路線問題（例「從新竹火車站到巨城要多久」原本沒觸發）。API.TOOL_NAMES 列出全部 7 個工具，nova-experts-glue.js 的多 Bot 用它對應。
    v1.2.1 - App v2.6.170（使用者回報：TravelAgent 用 TDX 取不到停車場與車位）：
             ① 原因：TDX 的台北市路外停車場清單（/v1/Parking/OffStreet/CarPark/City/Taipei）沒有座標（新北市同樣，v1.0.2 已改市府資料），
                所以範圍內永遠 0 處，連帶也不會去查剩餘車位。台北市改用停管處「臺北市停車場資訊」
@@ -96,7 +108,7 @@
    ═══════════════════════════════════════════════════════════════════ */
 (function (root) {
   'use strict';
-  var API = { VERSION: '1.2.1' };
+  var API = { VERSION: '1.3.0' };
   var LS = (function () { try { return root.localStorage; } catch (e) { return null; } })();
 
   // ───────────────────────── 共用 ─────────────────────────
@@ -1114,10 +1126,50 @@
           other_plans: rt.plans && rt.plans.length > 1 ? rt.plans.slice(1).map(function (p) { return fmtDur(p.dur) + '：' + p.steps.filter(function (s) { return s.kind === 'ride'; }).map(function (s) { return s.text; }).join(' → '); }) : undefined,
           google_maps_navigation: rt.gmaps, other_candidates: cands.slice(1, 4).map(function (c) { return c.name + (c.addr ? '（' + c.addr + '）' : ''); }), source: rt.src };
       }
+      // ───── v1.3.0 新工具 ─────
+      if (tool === 'travel_weather') {
+        var pq = String(a.place || '').trim(), pt, label;
+        if (pq && !/^(這裡|目前位置|我的位置|here)$/i.test(pq)) { var pg = await API.geocode(pq, lastPos || undefined); pt = { lat: pg.lat, lon: pg.lon }; label = pg.name + (pg.addr ? '（' + pg.addr + '）' : ''); }
+        else { pt = await API.locate({}); }
+        var wxr = await Promise.all([API.weather(pt.lat, pt.lon), API.reverse(pt.lat, pt.lon).catch(function () { return null; })]);
+        return { ok: true, place: label || '使用者目前位置', address: wxr[1] && wxr[1].text || '', weather: wxForAi(wxr[0]), source: 'Open-Meteo' };
+      }
+      if (tool === 'travel_place_search') {
+        var q = String(a.query || '').trim(); if (!q) return { ok: false, error: '缺少 query' };
+        var me = lastPos; if (!me) { try { me = await API.locate({}); } catch (e) { me = null; } }
+        var nearPt = me; if (a.near) { try { var ng = await API.geocode(String(a.near), me || undefined); nearPt = { lat: ng.lat, lon: ng.lon }; } catch (e) { /* 用目前位置 */ } }
+        var list = await API.search(q, nearPt || undefined), lim2 = Math.max(1, Math.min(+a.limit || 5, 10));
+        if (!list.length) return { ok: false, error: '找不到「' + q + '」' };
+        return { ok: true, query: q, results: list.slice(0, lim2).map(function (c) {
+          return { name: c.name, address: c.addr || '', lat: +(+c.lat).toFixed(5), lon: +(+c.lon).toFixed(5), distance_from_user: me ? fmtDist(dist(me.lat, me.lon, c.lat, c.lon)) : undefined, google_maps: 'https://www.google.com/maps/search/?api=1&query=' + c.lat + ',' + c.lon };
+        }), tip: '要看某個結果的周邊用 travel_nearby（place＝名稱或「緯度,經度」），要去那裡用 travel_route。' };
+      }
+      if (tool === 'travel_parking') {
+        var veh = String(a.vehicle || 'car').toLowerCase(); veh = /bike|youbike|ubike|單車|腳踏/.test(veh) ? 'bike' : /moto|機車|scooter/.test(veh) ? 'moto' : 'car';
+        var pr = await API.run('travel_nearby', { place: a.place, radius_m: a.radius_m || 1500, category: veh === 'bike' ? 'transit' : 'parking', subcategory: veh === 'bike' ? 'YouBike' : undefined, limit: Math.max(1, Math.min(+a.limit || 8, 20)) });
+        if (!pr.ok) return pr;
+        var key = veh === 'bike' ? '運輸' : '停車', blk = (pr.results || {})[key] || { count_in_radius: 0, nearest: [] };
+        var outp = { ok: true, vehicle: { car: '汽車', moto: '機車', bike: 'YouBike' }[veh], location: pr.location, radius: pr.radius, count_in_radius: blk.count_in_radius, nearest: blk.nearest };
+        if (pr.matched) outp.matched = pr.matched;
+        if (pr.parking_note) outp.note = pr.parking_note;
+        if (veh === 'moto') outp.tip = '機車剩餘格數看每筆的 moto（若有）；很多停車場只提供汽車資料。';
+        if (!blk.count_in_radius) outp.tip = '範圍內沒有資料，可加大 radius_m（最大 5000）。';
+        return outp;
+      }
+      if (tool === 'travel_open_map') {
+        var TV = root.NovaTravel; if (!TV) return { ok: false, error: 'TravelAgent 頁面沒有載入' };
+        var md = String(a.mode || '').trim();
+        if (a.destination) {
+          var c2 = await API.search(String(a.destination), lastPos || undefined); if (!c2.length) return { ok: false, error: '找不到「' + a.destination + '」' };
+          await TV.showRoute(c2[0], md || undefined); return { ok: true, opened: '路線：' + c2[0].name };
+        }
+        if (a.place) { var g2 = await API.geocode(String(a.place), lastPos || undefined); await TV.showNearby(g2); return { ok: true, opened: '「' + g2.name + '」周邊' }; }
+        await TV.open(); return { ok: true, opened: '目前位置周邊' };
+      }
       return { ok: false, error: '未知的 TravelAgent 工具：' + tool };
     } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
   };
-  API.TOOL_NAMES = ['travel_where_am_i', 'travel_nearby', 'travel_route'];
+  API.TOOL_NAMES = ['travel_where_am_i', 'travel_nearby', 'travel_route', 'travel_weather', 'travel_place_search', 'travel_parking', 'travel_open_map'];   // v1.3.0
   API.format = function (r, max) { var s; try { s = JSON.stringify(r); } catch (e) { s = String(r); } max = max || 7000; return s.length > max ? s.slice(0, max) + '…（過長已截斷，請指定 category 或縮小 limit）' : s; };
   API.declarations = function () {
     var S = function (d) { return { type: 'string', description: d }; };
@@ -1139,18 +1191,67 @@
           origin: S('出發地（可省略＝使用者目前位置）'),
           destination: S('目的地（地名、店名、地址或 緯度,經度）'),
           mode: S('driving（預設）、moto（機車，需 Google 金鑰）、walking、cycling、transit（大眾運輸；有 Google 金鑰用 Google，否則需 TDX 金鑰）'),
-          show_map: { type: 'boolean', description: '使用者明確要「導航／帶我去／在地圖上看」時設 true，會打開 TravelAgent 地圖顯示這條路線' } }, required: ['destination'] } }
-    ].map(function (d) { d.readOnly = true; return d; });
+          show_map: { type: 'boolean', description: '使用者明確要「導航／帶我去／在地圖上看」時設 true，會打開 TravelAgent 地圖顯示這條路線' } }, required: ['destination'] } },
+      // v1.3.0
+      { name: 'travel_weather', label: 'TravelAgent 天氣', description: 'TravelAgent：查使用者目前位置或指定地點（place）的天氣：現在天氣、體感、今日高低溫、降雨機率、濕度、風、紫外線、日落、未來幾小時逐時預報（Open-Meteo）。只要天氣時用這個，比 travel_nearby 快。',
+        parameters: { type: 'object', properties: { place: S('地點（可省略＝使用者目前位置），例：台中、阿里山、新竹火車站') } } },
+      { name: 'travel_place_search', label: 'TravelAgent 地點搜尋', description: 'TravelAgent：用地名、店名或地址搜尋地點，回傳候選清單（名稱、地址、座標、離使用者多遠、Google 地圖連結）。不確定使用者說的是哪個地方、或要先找到地點再查周邊／路線時用。',
+        parameters: { type: 'object', properties: { query: S('要找的地點'), near: S('在哪一帶找（可省略＝使用者目前位置附近優先）'), limit: { type: 'number', description: '最多幾筆，預設 5' } }, required: ['query'] } },
+      { name: 'travel_parking', label: 'TravelAgent 停車與 YouBike', description: 'TravelAgent：查停車場剩餘車位（台北市、新北市用市府資料，其他縣市用交通部 TDX）或 YouBike 站的可借／可還數量。可查使用者附近或指定地點（place）附近。有即時剩餘資料的排在前面；回傳 note 說明哪些資料查不到。',
+        parameters: { type: 'object', properties: {
+          place: S('指定地點（可省略＝使用者目前位置）'),
+          vehicle: S('car（預設，汽車）、moto（機車）、bike（YouBike）'),
+          radius_m: { type: 'number', description: '半徑公尺，預設 1500，最大 5000' },
+          limit: { type: 'number', description: '最多幾筆，預設 8' } } } },
+      { name: 'travel_open_map', label: 'TravelAgent 打開地圖', description: 'TravelAgent：在手機上打開 TravelAgent 地圖頁。給 destination＝顯示到那裡的路線；給 place＝看那個地點的周邊；都不給＝使用者目前位置周邊。只有使用者明確要「打開地圖／在地圖上看／導航」時才用。',
+        parameters: { type: 'object', properties: { destination: S('要規劃路線的目的地（可省略）'), place: S('要看周邊的地點（可省略）'), mode: S('路線交通方式：driving、moto、walking、cycling、transit（可省略）') } } }
+    ].map(function (d) { d.readOnly = d.name !== 'travel_open_map'; if (d.name === 'travel_open_map') d.ui = true; return d; });
   };
   /** 這句話跟「使用者所在位置／周邊／路線」有關嗎（決定要不要帶 TravelAgent 工具） */
-  var RX = /附近|周邊|週邊|周遭|這一?帶|一帶|旁邊有|這裡有|這邊有|離我最?近|最近的(加油|停車|醫院|診所|藥局|餐廳|超商|便利|超市|捷運|車站|公車|公園|咖啡|廁所)|我(現在)?在哪|我的位置|我目前的?位置|我所在|所在(地|位置)|這裡是哪|導航|帶我去|怎麼去|怎麼走|開車到|走路到|騎車到|多遠|多久會到|路線規劃|停車位|哪裡(可以)?停車|找停車/;
-  API.looksLikeTravel = function (text) { return RX.test(String(text || '')); };
+  var RX = /附近|周邊|週邊|周遭|這一?帶|一帶|旁邊有|這裡有|這邊有|離我最?近|最近的(加油|停車|醫院|診所|藥局|餐廳|超商|便利|超市|捷運|車站|公車|公園|咖啡|廁所)|我(現在)?在哪|我的位置|我目前的?位置|我所在|所在(地|位置)|這裡是哪|導航|帶我去|怎麼去|怎麼走|開車到|走路到|騎車到|多遠|多久會到|路線規劃|停車位|哪裡(可以)?停車|找停車|天氣|氣溫|會不會下雨|會下雨嗎|帶傘|youbike|ubike|微笑單車/i;   // v1.3.0：天氣、YouBike
+  API.looksLikeTravel = function (text) { return RX.test(String(text || '')) || !!(API.routeOf && API.routeOf(text)); };   // v1.3.0：「從 A 到 B 要多久」這類路線問題也算
   /** 比較嚴格：用來在不支援工具呼叫的模型前先抓資料帶進提示 */
   var RX_NEAR = /附近|周邊|週邊|周遭|這一?帶|這裡有|這邊有|離我最?近|我(現在)?在哪|我的位置|我目前的?位置|我所在|所在(地|位置)|這裡是哪|哪裡(可以)?停車|找停車/;
   API.looksNearby = function (text) { return RX_NEAR.test(String(text || '')); };
   /** 給不支援工具呼叫的模型：先查好資料，回傳要放進提示的文字 */
   API._placeOf = function (t) { var pm = String(t || '').match(/([^\s，。！？、,.!?「」]{2,30}?)\s*的?\s*(附近|周邊|週邊|周遭|一帶|旁邊)/); if (!pm) return ''; var p = pm[1].replace(/^(請問|幫我|幫忙|查一?下|找一?下|搜尋|查|找|想知道|告訴我|我想去|我要去|去|在|到)+/, '').replace(/(的)$/, ''); return (/^(我|我們|我家|這|這裡|這邊|這個|目前|現在|離我|你)/.test(p) || p.length < 2) ? '' : p; };
+  /** v1.3.0：從句子抓路線問題 → {destination, origin, mode} 或 null */
+  API.routeOf = function (text) {
+    var t = String(text || '').replace(/[？?！!。]+$/, ''), m, dest = '', origin = '';
+    var clean = function (x) { return String(x || '').replace(/^(請問|請|幫我|幫忙|麻煩|我要|我想|我現在要|想要|要|從這裡|從這邊)+/, '').replace(/(的路線|路線|呢|嗎|啊)$/, '').trim(); };
+    if ((m = t.match(/從\s*([^到，,。]{2,24}?)\s*(?:到|去)\s*([^，,。]{2,30}?)\s*(?:要多久|多久|多遠|怎麼走|怎麼去|的路線|路線|$)/))) { origin = clean(m[1]); dest = clean(m[2]); }
+    else if ((m = t.match(/(?:帶我去|導航到|導航去|導航至|開車到|開車去|走路到|走路去|騎車到|騎車去|搭車到|搭車去|前往)\s*([^，,。]{2,30})/))) dest = clean(m[1]);
+    else if ((m = t.match(/(?:到|去)\s*([^，,。]{2,30}?)\s*(?:要多久|多久|多遠|怎麼走|怎麼去|要怎麼走|的路線)/))) dest = clean(m[1]);
+    else if ((m = t.match(/([^，,。\s]{2,30}?)\s*(?:怎麼去|怎麼走|要怎麼到|要怎麼去)/))) dest = clean(m[1]);
+    dest = dest.replace(/\s*(要多久|多久|多遠|怎麼走|怎麼去)$/, '');
+    if (!dest || /^(那裡|那邊|這裡|這邊|哪裡|那)$/.test(dest)) return null;
+    var tm = t.split(dest).join(' ').split(origin || '\u0000').join(' ');   // 交通方式只看地名以外的字（「新竹火車站」不算搭火車）
+    var mode = /走路|步行|散步/.test(tm) ? 'walking' : /腳踏車|單車|自行車|ubike|youbike/i.test(tm) ? 'cycling' : /機車|騎車|摩托/.test(tm) ? 'moto' : /捷運|公車|大眾運輸|搭車|搭火車|坐火車|高鐵|台鐵/.test(tm) ? 'transit' : 'driving';
+    return { destination: dest, origin: origin || undefined, mode: mode };
+  };
+  /** v1.3.0：今天／現在的天氣問題 → {place} 或 null（明天以後的預報不處理：travel_weather 只有今天與逐時資料） */
+  API.weatherOf = function (text) {
+    var t = String(text || ''); if (!/天氣|氣溫|會不會下雨|會下雨嗎|帶傘/.test(t) || /明天|後天|週末|周末|下週|下周|這週|這周|未來幾天|一週|一周/.test(t)) return null;
+    var m = t.match(/([^\s，,。？?！!]{2,14}?)\s*(?:今天|現在|目前|等一下|晚上|下午)?\s*的?\s*(?:天氣|氣溫|會不會下雨|會下雨)/), p = m ? m[1].replace(/^(請問|幫我|查一?下|看一?下|想知道|告訴我|今天|現在|目前)+/, '').replace(/(今天|現在|目前|外面|這邊|這裡)$/, '') : '';
+    if (!p || /^(今天|現在|目前|這裡|這邊|我這|我們這|外面|等一下|晚上|下午|附近)$/.test(p)) p = '';
+    return { place: p || undefined };
+  };
+  API.wantsContext = function (text) { return API.looksNearby(text) || !!API.routeOf(text) || !!API.weatherOf(text) || /youbike|ubike|微笑單車/i.test(String(text || '')); };
   API.contextFor = async function (text) {
+    var rq = !API.looksNearby(text) || /怎麼去|怎麼走|帶我去|導航|要多久|多遠/.test(String(text || '')) ? API.routeOf(text) : null;
+    if (rq) {   // v1.3.0：路線問題
+      var rr = await API.run('travel_route', rq);
+      return '【TravelAgent 即時資料（App 剛規劃的路線' + (rq.origin ? '，從「' + rq.origin + '」出發' : '，從使用者目前位置出發') + '，請據此回答，附上 Google 地圖導航連結）】\n' + API.format(rr, 6000);
+    }
+    var t0 = String(text || ''), wq = API.looksNearby(t0) ? null : API.weatherOf(t0);
+    if (wq) {   // v1.3.0：天氣問題（只有今天／現在）
+      var rw = await API.run('travel_weather', wq);
+      return '【TravelAgent 即時資料（' + (wq.place ? '「' + wq.place + '」' : '使用者目前位置') + '的天氣，Open-Meteo，請據此回答）】\n' + API.format(rw, 4000);
+    }
+    if (/停車|車位|youbike|ubike|微笑單車/i.test(t0)) {   // v1.3.0：停車／YouBike 問題
+      var pl = API._placeOf(t0), rp = await API.run('travel_parking', { place: pl || undefined, vehicle: /youbike|ubike|微笑單車/i.test(t0) ? 'bike' : /機車/.test(t0) ? 'moto' : 'car' });
+      return '【TravelAgent 即時資料（' + (pl ? '「' + pl + '」周邊，不是使用者目前位置' : 'App 剛用手機定位查到的') + '的停車資料，請據此回答；距離是直線距離）】\n' + API.format(rp, 6000);
+    }
     var t = String(text || ''), cat = 'all';
     [['fuel', /加油|充電/], ['parking', /停車/], ['medical', /醫院|診所|藥局|牙醫|看病|急診/], ['food', /吃|餐|美食|咖啡|小吃|飲料|早餐|午餐|晚餐|宵夜/], ['fun', /玩|休閒|娛樂|景點|公園|電影|遊樂/],
       ['shop', /買|購物|賣場|超市|超商|便利商店|百貨|商場|量販/], ['transit', /捷運|公車|車站|youbike|交通|搭車/i], ['weather', /天氣|下雨|溫度|氣溫/]].some(function (x) { if (x[1].test(t)) { cat = x[0]; return true; } return false; });

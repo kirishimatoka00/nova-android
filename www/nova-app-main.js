@@ -1,9 +1,14 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.30
+   目前版本：v1.5.31
    最後更新：2026-11-28
 
    版本紀錄：
+   v1.5.31 - App v2.6.172：TravelAgent 全功能給一般對話用（搭配 nova-travel-core.js v1.3.0）：
+            ① 不走工具迴圈的模型（OpenAI、DeepSeek 等）送出前先查資料的條件，從 looksNearby（只有「附近／我在哪」）改成 NovaTravelCore.wantsContext：
+               路線（「○○怎麼去」「從 A 到 B 要多久」）、停車剩餘車位、YouBike、今天天氣也會先查好放進提示。
+            ② 工具迴圈（Gemini／Grok）照舊由 NovaTravelCore.declarations() 動態帶入，現在是 7 個工具（多了天氣、地點搜尋、停車與 YouBike、打開地圖）。
+            ③ NOVA_APP_VERSION 2.6.172、NOVA_CHANGELOG 一筆。
    v1.5.30 - App v2.6.171：NOVA_APP_VERSION 2.6.171、NOVA_CHANGELOG 一筆（YouTube 解析修正、TravelAgent 可拖曳面板；程式在 nova-social.js v1.0.4、nova-travel.js v1.2.2，這個檔只改版本號）。
    v1.5.29 - App v2.6.170：NOVA_APP_VERSION 2.6.170、NOVA_CHANGELOG 一筆（TravelAgent 台北市停車場修正；程式在 nova-travel-core.js v1.2.1，這個檔只改版本號）。
    v1.5.28 - App v2.6.169：NOVA_APP_VERSION 2.6.169、NOVA_CHANGELOG 一筆（TravelAgent 指定地點周邊、AI 可用、介面重新設計；程式在 nova-travel-core.js v1.2.0、nova-travel.js v1.2.0；AI 工具宣告由 NovaTravelCore.declarations() 動態帶入，這個檔只改版本號）。
@@ -197,10 +202,14 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.171';
+        const NOVA_APP_VERSION = '2.6.172';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.172', date: '2026-11-28', notes: [
+                'TravelAgent 的功能都能讓 AI 直接用：一般對話（不用開多專家）問「我在哪、附近有什麼、台北101 周邊停車場還有位子嗎、附近 YouBike、台中天氣、○○怎麼去、從 A 到 B 要多久、幫我打開地圖」都會直接查 TravelAgent。Gemini／Grok 會自己選工具（共 7 個：位置、周邊、路線、天氣、地點搜尋、停車與 YouBike、打開地圖）；OpenAI、DeepSeek 等模型則由 App 先查好資料再交給模型回答（天氣只處理今天，明天以後的預報不在這裡）。',
+                '多 Bot：每位 Bot 的「🔧 工具」多一個「TravelAgent」群組可以勾選（預設不勾，因為會用到你的位置）；「🤖 多 Bot」分頁多一個「＋ 建立『旅遊與周邊助理』」，一鍵建立並勾好工具。注意：桌面版沒有這組工具，若在桌面改過同一位 Bot 的設定，同步回手機後可能要重新勾。'
+            ] },
             { v: '2.6.171', date: '2026-11-28', notes: [
                 '社群近況研究：修正 YouTube「搜尋結果解析失敗」。手機請求原本拿到的是行動版 YouTube 頁面（搜尋結果藏在跳脫過的字串裡），現在改要桌面版頁面，解析器也能處理行動版的寫法。',
                 'TravelAgent：地圖下方的資訊面板可以拖曳。按住面板上方的把手往上拖，清單變大（地圖縮成窄條）；往下拖，地圖變大（面板只留搜尋與分類）；放開會自動停在三段位置之一，輕點把手也可以切換。'
@@ -18015,7 +18024,7 @@ if (appState.pendingAnalyzeContextId) {
 
                 // v1.4.7（App v2.6.138）：TravelAgent——沒走工具迴圈的模型（OpenAI、DeepSeek，或 Gemini／Grok 沒開工具）問「附近有什麼／我在哪」時，
                 //   先用手機定位查好周邊資料放進提示，回答才會根據真實位置。路線類問題（怎麼去）不在這裡處理，交給 + 選單 TravelAgent。
-                if (!options.isAnalysis && !options.customHistory && !options.isCollab && appState.translateMode === 'off' && window.NovaTravelCore && window.NovaTravelCore.looksNearby(userText) && !window.novaFcCfg.isOff('builtin:travel_nearby')) {
+                if (!options.isAnalysis && !options.customHistory && !options.isCollab && appState.translateMode === 'off' && window.NovaTravelCore && (window.NovaTravelCore.wantsContext ? window.NovaTravelCore.wantsContext(userText) : window.NovaTravelCore.looksNearby(userText)) && !window.novaFcCfg.isOff('builtin:travel_nearby')) {   // v1.5.31：路線、停車、YouBike、天氣也先查
                     try {
                         const _tvCtx = await Promise.race([window.NovaTravelCore.contextFor(userText), new Promise(function (_, rej) { setTimeout(function () { rej(new Error('逾時')); }, 45000); })]);
                         if (_tvCtx) userText = _tvCtx + '\n\n【使用者的問題】' + userText;
