@@ -1,5 +1,7 @@
 /* [NOVA Android] nova-bots.js — 由 NOVA Desktop 同名檔案（v1.6.0）移植（純邏輯、不碰 DOM／appState）。
    Android 移植版本紀錄：
+     v1.3.3-android.1 (2026-11-29，App v2.6.175) - 移除 Bot 工具 insight_predmarkets（對標桌面 v1.6.2；Polymarket 在使用者的網路被封鎖，呼叫只會失敗）。
+       既有 Bot 設定裡勾過它的，載入時自動略過（profile 的 tools 只保留 TOOLS 裡有的名稱），不用手動改。膠水層 nova-experts-glue.js 的執行分支留著但不會再被呼叫。
      v1.3.2-android.1 (2026-11-28，App v2.6.174) - 有 TravelAgent 工具的 Bot，系統提示多一段【位置】規則：需要使用者位置、附近、距離、路線時一定先呼叫
        travel_where_am_i／travel_nearby／travel_route，不可自行假設地點、不可說無法取得定位（除非工具回報失敗，要照實轉述錯誤）；交辦內容若寫了假設地點，以工具查到的實際位置為準。
        起因：使用者交辦「導航到離我最近的停車場」，勾了 TravelAgent 的 Bot 4 秒就交出「無法取得 GPS，以台北車站為預設」的成品，推測沒有呼叫工具。
@@ -104,7 +106,6 @@
     insight_events:       { group: 'data', via: 'native', label: 'Insight 事件', keys: ['domain', 'query', 'hours', 'min_severity', 'limit'], args: '{"domain":"finance","query":"","hours":24,"limit":10}', desc: '查 Project Insight 的全球事件（地震、新聞、市場異動等）。' },
     insight_markets:      { group: 'data', via: 'native', label: 'Insight 行情', keys: ['query'], args: '{"query":"NVDA"}', desc: '查股票、匯率、商品等行情快照。' },
     insight_weather:      { group: 'data', via: 'native', label: 'Insight 天氣', keys: ['city', 'lat', 'lon'], args: '{"city":"Taipei"}', desc: '查城市天氣。' },
-    insight_predmarkets:  { group: 'data', via: 'native', label: 'Insight 預測市場', keys: ['query'], args: '{"query":"election"}', desc: '查預測市場的機率。' },
     research_substance:   { group: 'data', via: 'native', label: 'Research 物質', keys: ['query'], args: '{"query":"Irganox 1010"}', desc: '用名稱／CAS／SMILES 查 PubChem 與 GHS 危害分類。' },
     research_literature:  { group: 'data', via: 'native', label: 'Research 文獻專利', keys: ['query', 'kind', 'n', 'year_from'], args: '{"query":"…","kind":"all","n":8}', desc: '搜尋論文與專利（kind：paper／patent／all）。' },
     transit_thsr:         { group: 'transit', via: 'native', label: '高鐵時刻票價', keys: ['from', 'to', 'date', 'time', 'limit', 'seats'], args: '{"from":"台北","to":"左營","date":"2026-11-20","time":"08:00","limit":8}', desc: '查台灣高鐵（TDX 官方資料）：指定日期、起訖站、出發時間之後的班次（車次／出發／抵達／行車分鐘）、票價、座位狀態。站名可直接用中文；date 預設今天，格式 YYYY-MM-DD；time 為 HH:MM（只列此時間之後）。時刻票價一律以此工具回傳為準，查不到就說查不到。' },

@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.33
+   目前版本：v1.5.34
    最後更新：2026-11-28
 
    版本紀錄：
+   v1.5.34 - App v2.6.175：NOVA_APP_VERSION 2.6.175、NOVA_CHANGELOG 一筆（Insight 移除 Reddit 來源、預判與 Bot 不再查 Polymarket；程式在 nova-insight-core.js v1.5.2、nova-insight.js v1.5.3、nova-bots.js v1.3.3-android.1，這個檔只改版本號）。
    v1.5.33 - App v2.6.174：NOVA_APP_VERSION 2.6.174、NOVA_CHANGELOG 一筆（Bot 與派工的位置規則；程式在 nova-bots.js v1.3.2-android.1、nova-tasks.js v1.0.1-android.1，這個檔只改版本號）。
    v1.5.32 - App v2.6.173：NOVA_APP_VERSION 2.6.173、NOVA_CHANGELOG 一筆（Bot 的 TravelAgent 工具改跟桌面相同；程式在 nova-bots.js v1.3.1-android.1、nova-experts-glue.js v1.9.1，這個檔只改版本號）。
    v1.5.31 - App v2.6.172：TravelAgent 全功能給一般對話用（搭配 nova-travel-core.js v1.3.0）：
@@ -204,10 +205,14 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.174';
+        const NOVA_APP_VERSION = '2.6.175';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.175', date: '2026-11-29', notes: [
+                'Project Insight：新聞來源拿掉 Reddit r/worldnews、r/MachineLearning（Reddit 已於 11 月 13 日停用 RSS，這兩個來源只會失敗；原本失敗不顯示，所以看不出來）。',
+                '預判不再查 Polymarket 預測市場（你的網路封鎖 polymarket.com，每次預判都多一次必定失敗的請求；同桌面版），證據只用站內事件；舊預判裡的「預測市場對照」照常顯示。多 Bot 移除「Insight 預測市場」工具（同桌面版），之前勾過的會自動略過。社群近況研究的 Polymarket 維持預設不查、可手動勾選。'
+            ] },
             { v: '2.6.174', date: '2026-11-28', notes: [
                 '多 Bot：修正勾了 TravelAgent 的 Bot 回答「無法取得 GPS，以台北車站為預設」。有 TravelAgent 工具的 Bot 現在被明確要求：牽涉你的位置、附近、距離、路線時，第一步一定先用工具定位，不可自己假設地點，也不可說無法定位（除非工具真的回報失敗，會照實說明原因）。派工時也不會再自行替你補一個預設地點。'
             ] },

@@ -1,4 +1,4 @@
-/* nova-insight.js — v1.5.2 (2026-11-18)
+/* nova-insight.js — v1.5.3 (2026-11-29)
  * Project Insight（全球事件×市場×個股×預判）手機版介面「輕量版」。資料引擎在 nova-insight-core.js，雲端同步走 nova-datasync.js（NOVA_Insight_Sync.json，與桌面互通）。
  * 入口：+選單「Insight」鈕 → 全螢幕 #nin-win（含安全區；Android 返回鍵先關抽屜／圖層、再關視窗）。
  * 與桌面版的差異（依使用者指定）：
@@ -10,6 +10,7 @@
  * 預判：手機版是「單次模型呼叫」的精簡預判（桌面是分析員辯論＋審查共約 10 次），結果存成桌面能開的格式（欄位補齊、標註 src:'android'）。個股 3 日預判、股市預判、AI 對帳、
  *   新聞影響、失效條件、研究劇本、校準、基本面（SEC／FinMind）、衛星這版沒做；這些資料若在桌面產生，會經同步原樣帶到手機保存、不會被手機弄壞（手機只顯示預判、交易、日誌）。
  * 版本紀錄
+ *   v1.5.3 2026-11-29  App v2.6.175：預判頁說明改成「證據來自站內事件」（預判不再查 Polymarket，見 nova-insight-core.js v1.5.2）。舊預判結果裡的「預測市場對照」照常顯示。
  *   v1.5.2 2026-11-18  App v2.6.149：城市天氣卡註明來源——改用挪威氣象局時標「（MET Norway）」、用到舊資料時標「N 分鐘前的資料」（資料層多重來源見 nova-insight-core.js v1.5.0）。
  *   v1.5.1 2026-11-15  App v2.6.137。修「天氣資料無法取得」一直不恢復（對標桌面 nova-insight.js v1.19.0）：原本天氣失敗也記 10 分鐘，期間不會重抓。
  *                      改成失敗只擋 20 秒、20 秒後自動重試一次，再點城市或按「重試」立即重抓；成功資料 30 分鐘過期，重抓時先顯示舊資料；
@@ -511,7 +512,7 @@
   }
   function tFc() {
     var arr = C.fore.load(), st = C.fore.brier(arr);
-    var h = '<div class="card"><label class="f">想預判的問題（會改寫成可驗證的命題）<textarea class="in" id="nin-fq" placeholder="例如：2026 年底前聯準會會再降息嗎？">' + esc(S.fc.q) + '</textarea></label><button class="btn pri" data-act="fcgo"' + (S.fc.busy ? ' disabled' : '') + ' style="width:100%">' + (S.fc.busy ? '預判中（約 20~60 秒）…' : '🔮 開始預判') + '</button><div class="sm mut" style="margin-top:6px">手機版是單次模型呼叫的精簡預判，證據來自站內事件與 Polymarket 對照；完整流程（分析員辯論、審查）請用桌面版。</div></div>';
+    var h = '<div class="card"><label class="f">想預判的問題（會改寫成可驗證的命題）<textarea class="in" id="nin-fq" placeholder="例如：2026 年底前聯準會會再降息嗎？">' + esc(S.fc.q) + '</textarea></label><button class="btn pri" data-act="fcgo"' + (S.fc.busy ? ' disabled' : '') + ' style="width:100%">' + (S.fc.busy ? '預判中（約 20~60 秒）…' : '🔮 開始預判') + '</button><div class="sm mut" style="margin-top:6px">手機版是單次模型呼叫的精簡預判，證據來自站內事件（不再查 Polymarket 預測市場）；完整流程（分析員辯論、審查）請用桌面版。</div></div>';
     if (st.n) h += '<div class="card"><b>準確度（已對帳 ' + st.n + ' 筆）</b><div class="sm">Brier ' + st.brier.toFixed(3) + '（0＝完美，0.25＝亂猜 50%）· 方向命中率 ' + pct(st.hit) + (st.n < 10 ? '（樣本少，僅供參考）' : '') + '</div><div class="sm mut">校準：' + st.bins.map(function (b) { return '預測 ' + pct(b.p / b.n) + '→實際 ' + pct(b.y / b.n) + '（' + b.n + '）'; }).join('；') + '</div></div>';
     h += '<div class="sm mut" style="margin:4px 0">預判紀錄（' + arr.length + '）</div>';
     if (!arr.length) return h + '<div class="card mut">還沒有預判紀錄。</div>';
