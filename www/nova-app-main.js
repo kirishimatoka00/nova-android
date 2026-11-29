@@ -1,9 +1,14 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.36
+   目前版本：v1.5.37
    最後更新：2026-11-29
 
    版本紀錄：
+   v1.5.37 - App v2.6.178：NovaResearch 進到主對話與完整備份（同桌面 nova-app-main.js v1.39.0～v1.40.0；搭配 nova-research-core.js v1.3.0、nova-research-lab.js v1.0.0、nova-research-ui.js v1.2.0、nova-backup-ext.js v1.0.5）：
+            ① 主對話的內建工具多 4 個唯讀工具 research_projects／research_find_recipes／research_results／research_inventory：句子提到配方、批號、庫存、實驗結果、機台、添加劑、色料、CAS 等
+               （或工具迴圈被強制啟動）才帶；NovaResearch ⚙ 設定取消勾選的工具一律不帶（localStorage nova_research_main_tools，由 note nrs_settings 鏡像，與桌面同步）。
+            ② 提到上述關鍵字、而且手機上有研發專案時，即使「自動使用工具」沒開也走工具迴圈（Gemini／Grok）。
+            ③ 完整備份多 novaResearchData（兩個備份入口都有），還原時只新增／覆蓋、不刪除。NOVA_APP_VERSION 2.6.178、NOVA_CHANGELOG 一筆。
    v1.5.36 - App v2.6.177：NOVA_APP_VERSION 2.6.177、NOVA_CHANGELOG 一筆（Insight 新聞分類與預判準確度；程式在 nova-insight-core.js v1.6.0、nova-insight.js v1.6.0，這個檔只改版本號）。
    v1.5.35 - App v2.6.176：移除「雙 AI 協作」——刪掉 openDualAIModal／closeDualAIModal／startDualAIWorkflow／stopDualAIWorkflow 與 appState.isDualAIRunning
             （功能與多專家「協作報告」重複：協作報告已有分工、交叉審閱、獨立審查與總結；v2.6.68 起「＋」選單也沒有它的入口）。fetchAIResponse 的 customHistory 選項保留（語音輸入仍在用）。
@@ -209,10 +214,16 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.177';
+        const NOVA_APP_VERSION = '2.6.178';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.178', date: '2026-11-29', notes: [
+                'NovaResearch 跟上桌面版：新分頁「設備」（機台能力範圍、狀態與校正）；實驗多「配方（自動編號）」「機台」「批量」，自動算每公斤成本、總 phr 與加權性質，超出機台能力標紅、超出容許範圍標黃，並提醒庫存不足、批號過期、GHS 與受限物質。',
+                '材料可以管理批號（數量、有效期限、位置），實驗完成時依批量自動扣庫存（先到期的先用），也能退回；另有 🎯 Goal Seek（反推成分用量）、📥 匯入分光儀／拉力機資料、📈 結果圖表、配方 SDS 草稿、🕘 版本紀錄（可還原）。',
+                '任何分頁右下角「💬 AI 助理」：會讀目前專案的配方、實驗、庫存與設備，需要時自己查其他專案；建議的動作要按按鈕才執行。主對話也能查研發資料（例如「以前有沒有做過含 Irganox 1010 的配方」），可在 NovaResearch ⚙ 設定逐一關閉。',
+                '這些資料都跟桌面版用同一個格式，經 Google 雲端硬碟同步後兩邊互通；完整備份也會包含 NovaResearch 的全部資料。修正：在手機編輯因子時，桌面設定的「對應材料」會被清掉。'
+            ] },
             { v: '2.6.177', date: '2026-11-29', notes: [
                 'Project Insight 新聞分類更準（同桌面版）：修正「who」被當成世界衛生組織、「fed」當成聯準會、「trade war」當成戰爭、罷工當成軍事攻擊等誤判；跨領域的新聞多一個「＋次類別」。',
                 '可以自己更正類別：點開新聞 →「🏷 更正類別」。更正會同步到桌面與其他裝置，也會當成範例教 AI；累積 20 筆後，手機會自動學著修正同類新聞（本機學習）。',
@@ -2050,6 +2061,7 @@ async function encodeMp3(audioBuffer) {
                     skillsData: (window.NovaSkills && NovaSkills.exportAll ? await NovaSkills.exportAll().catch(() => undefined) : undefined),   // v2.6.86：技能（私有儲存，重裝會消失，所以要進備份）
                     aiThoughts: localStorage.getItem('nova_thoughts_v1') || undefined,   // v2.6.64：AI 思考
                     projectsMeta: localStorage.getItem('nova_projects_v1') || undefined,   // v2.6.64：專案視窗資料
+                    novaResearchData: (window.NovaBackupExt && NovaBackupExt.researchDump ? await NovaBackupExt.researchDump().catch(() => undefined) : undefined),   // v1.5.37：NovaResearch 全部資料（同桌面 v1.39.0）
                     expertsConfig: { experts: _fcLs('nova_experts_v1', ''), settings: _fcLs('nova_experts_settings_v1', ''), meeting: _fcLs('nova_meeting_settings_v1', ''), tasks: _fcLs('nova_tasks_settings_v1', ''), mode: _fcLs('nova_experts_mode', ''), sub: _fcLs('nova_experts_submode', ''), bots: _fcLs('nova_bots_settings_v1', ''), botsMode: _fcLs('nova_bots_mode', ''), botProfiles: _fcLs('nova_bots_profiles_v1', ''), botMem: _fcLs('nova_bots_mem_v1', ''), tdx: _fcLs('nova_tdx_keys_v1', '') },   // v2.6.23；v2.6.120 加入多 Bot；v2.6.124 加入 TDX 金鑰
                     toolConfig: { mcpServers: (window.novaFcCfg ? window.novaFcCfg.servers() : []), disabledTools: (window.novaFcCfg ? window.novaFcCfg.disabled() : []), auto: _fcLs('nova_fc_auto', '0'), cache: _fcLs('nova_fc_cache', '1'), cacheRound: _fcLs('nova_fc_cache_round', '3') },   // v2.6.22
                     calReminderEnabled: localStorage.getItem('cal_reminder_enabled') !== 'false',
@@ -2187,6 +2199,7 @@ async function encodeMp3(audioBuffer) {
                 if (data.lsSettings && window.NovaBackupExt) { try { NovaBackupExt.applyLs(data.lsSettings); } catch (e) {} }   // v2.6.39
                 if (window.NovaTermux && NovaTermux.importCfg) { try { NovaTermux.importCfg(data.termuxConfig || {}); } catch (e) {} }   // v2.6.77
                 if (data.skillsData && window.NovaSkills && NovaSkills.importAll) { try { var _sn = await NovaSkills.importAll(data.skillsData); if (_sn) console.log('[NOVA] 還原技能 ' + _sn + ' 個'); } catch (e) { console.warn('技能還原失敗', e); } }   // v2.6.86
+                if (data.novaResearchData && window.NovaBackupExt && NovaBackupExt.researchRestore) { try { await NovaBackupExt.researchRestore(data.novaResearchData); } catch (e) { console.warn('NovaResearch 還原失敗', e); } }   // v1.5.37
                 if (data.doc)    { appState.docMonitorUrl = data.doc;    localStorage.setItem('nova_doc_url',    data.doc); }
                 if (data.drive)  { appState.driveUrl      = data.drive;  localStorage.setItem('nova_drive_url',  data.drive); }
                 if (data.corsProxy) { appState.corsProxyUrl = data.corsProxy; localStorage.setItem('nova_cors_proxy_url', data.corsProxy); }
@@ -5506,6 +5519,7 @@ s('key-aws-sk', 'aws_sk'); s('key-aws-region', 'aws_region'); s('key-gmaps', 'gm
                     if (data.lsSettings && window.NovaBackupExt) { try { NovaBackupExt.applyLs(data.lsSettings); } catch (e) { console.warn(e); } }   // v2.6.39：全部設定頁參數
                     if (window.NovaTermux && NovaTermux.importCfg) { try { NovaTermux.importCfg(data.termuxConfig || {}); } catch (e) { console.warn(e); } }   // v2.6.77：Termux 橋接
                 if (data.skillsData && window.NovaSkills && NovaSkills.importAll) { try { var _sn = await NovaSkills.importAll(data.skillsData); if (_sn) console.log('[NOVA] 還原技能 ' + _sn + ' 個'); } catch (e) { console.warn('技能還原失敗', e); } }   // v2.6.86
+                if (data.novaResearchData && window.NovaBackupExt && NovaBackupExt.researchRestore) { try { await NovaBackupExt.researchRestore(data.novaResearchData); } catch (e) { console.warn('NovaResearch 還原失敗', e); } }   // v1.5.37
                     if (data.memoryData && window.NovaMemory) { try { await NovaMemory.importAll(data.memoryData); } catch (e) {} }
                     if (data.privateMemoryData && window.NovaMemoryPrivate) { try { await NovaMemoryPrivate.importAll(data.privateMemoryData); } catch (e) {} }
                     if (Array.isArray(data.privateSessions) && window.NovaPrivate) { try { NovaPrivate.setList(Array.from(new Set(NovaPrivate.list().concat(data.privateSessions.map(String))))); } catch (e) {} }
@@ -9044,6 +9058,18 @@ msg.files : (msg.file ? [msg.file] : []);
                     });
                 }
             } catch (e) { console.warn('[NOVA][TravelAgent] 工具載入略過', e); }
+            // v1.5.37（App v2.6.178）：NovaResearch 內部研發資料（唯讀；nova-research-core.js v1.3.0 的 4 個工具，同桌面 nova-app-main.js v1.39.0／v1.40.0）——
+            // 提到配方、批號、庫存、實驗結果、機台等（或工具迴圈被強制啟動）才帶；NovaResearch ⚙ 設定取消勾選的工具一律不帶
+            try {
+                const RC = window.NovaResearchCore;
+                if (RC && RC.tools && (window._novaFcForce || RC.tools.looksLike(window._novaFcCurText))) {
+                    RC.tools.declarations().forEach(function (d) {
+                        if (!RC.tools.enabled(d.name)) return;
+                        out.push({ name: d.name, label: d.label, description: d.description, parameters: d.parameters, readOnly: true,
+                            run: async function (a) { const r = await RC.tools.run(d.name, a || {}); return { success: !(r && r.ok === false), text: RC.tools.format(r) }; } });
+                    });
+                }
+            } catch (e) { console.warn('[NOVA][NovaResearch] 工具載入略過', e); }
             // v1.5.15（App v2.6.156）：社群近況研究（nova-social.js）——提到「最近／討論／網友／口碑／Reddit…」或工具迴圈被強制啟動時才帶，不需要金鑰
             try {
                 const SO = window.NovaSocial;
@@ -9219,7 +9245,9 @@ msg.files : (msg.file ? [msg.file] : []);
                 const _tvHit = !!(window.NovaTravelCore && window.NovaTravelCore.looksLikeTravel(text) && !window.novaFcCfg.isOff('builtin:travel_nearby'));   // v1.4.7：TravelAgent
                 const _trHit = !!(window.NovaTransit && window.NovaTransit.hasKeys() && window.NovaTransit.looksLikeTransit(text));
                 const _soHit = !!(window.NovaSocial && window.NovaSocial.wantsAuto(text) && !window.novaFcCfg.isOff('builtin:social_recent'));   // v1.5.15：社群近況研究
-                if (hasFile || (!_tvHit && !_trHit && !_soHit)) return false;
+                let _rsHit = false;   // v1.5.37：NovaResearch——提到配方／批號／庫存等，而且手機上有研發專案時才走工具迴圈
+                try { const RC = window.NovaResearchCore; if (RC && RC.tools && RC.tools.looksLike(text) && RC.tools.names.some(function (n) { return RC.tools.enabled(n) && !window.novaFcCfg.isOff('builtin:' + n); })) _rsHit = (await RC.store.list('project')).length > 0; } catch (e) { _rsHit = false; }
+                if (hasFile || (!_tvHit && !_trHit && !_soHit && !_rsHit)) return false;
                 if (appState.currentModel !== 'gemini' && appState.currentModel !== 'grok') return false;
                 if (appState.translateMode !== 'off' || appState.isLiveMode) return false;
                 return true;

@@ -1,4 +1,4 @@
-/* nova-research-core.js — v1.2.0 (2026-11-01)
+/* nova-research-core.js — v1.3.0 (2026-11-29)
  * NovaResearch（研發情報 × 實驗系統）手機版「引擎層」：把桌面 python-engine/nova_research.py v1.1.0 的功能改成純 JS，
  * 在手機 WebView 內執行，不需要 sidecar。介面在 nova-research-ui.js。
  * 對應關係（桌面 → 手機）：
@@ -11,6 +11,10 @@
  * 金鑰：localStorage nova_research_keys（Lens／EPO／PatentsView／S2／NCBI／聯絡信箱）；v1.2.0 起隨 NOVA_Research_Sync.json 的「__keys__/all」同步（明文，與桌面相同）。
  * 事件：資料新增／修改／刪除時發 nova-research-changed（nova-datasync.js 用來觸發同步）；同步套用後由 nova-datasync.js 發 nova-research-synced。
  * 版本紀錄
+ *   v1.3.0 2026-11-29  App v2.6.178：給 AI 查「內部研發資料」的 4 個唯讀工具（移植桌面 nova_research.py v1.3.0 的 run_tool）：research_projects、research_find_recipes（跨專案用材料名稱／CAS／因子找類似配方）、
+ *                      research_results（專案／配方的實驗結果與各目標最佳）、research_inventory（批號、數量、效期、單價、GHS、內建受限清單）。只讀 store、不連網。
+ *                      對外 tools：run／declarations（主對話宣告，同桌面 nova-app-main.js v1.39.0）／looksLike（關鍵字閘）／enabled（主對話工具開關，localStorage nova_research_main_tools）／mirror／syncMirror（從 note nrs_settings 重新鏡像）／format。
+ *                      NovaResearch 的 AI 助理（nova-research-lab.js）與 NOVA 主對話（nova-app-main.js v1.5.37）共用。儲存與同步沒有改動。
  *   v1.2.0 2026-11-01  API 金鑰可跨裝置同步（對標桌面 index.html desktop-patch v3.104.0）：saveKeys 存檔後發 nova-research-changed 觸發同步；同步套用金鑰時用 saveKeys(patch, true) 靜默寫入。金鑰仍存 localStorage nova_research_keys。
  *   v1.1.1 2026-11-01  v1.1.0 仍失敗的真正原因：能在「文件」建新檔（探測成功），但資料夾裡已有、不是本 App 建立的同名檔（桌面專案 id）沒有權限覆寫（EACCES）。
  *                      改成逐筆退路：寫入失敗的那一筆改存 App 私有資料夾；刪除時文件裡刪不掉的用墓碑（localStorage nova_research_tomb）擋掉，之後同 id 再寫入就解除。
@@ -21,7 +25,7 @@
  */
 (function (root) {
   'use strict';
-  var VERSION = '1.0.0';
+  var VERSION = '1.3.0';
   var KINDS = ['project', 'material', 'experiment', 'landscape', 'watch', 'report', 'note'];
   var WATCH_LOCAL = ['seen', 'inbox', 'last_run'];
   var ROOT = 'NOVA_Research';
@@ -743,6 +747,129 @@
     return out;
   }
 
+  /* ───────── v1.3.0：給 AI 查「內部研發資料」的 4 個唯讀工具（移植桌面 nova_research.py v1.3.0 run_tool） ─────────
+     research_projects／research_find_recipes／research_results／research_inventory。只讀 store，不連網；批號與設備存在 note 種類（type：lot／equipment）。
+     NovaResearch 的 AI 助理（nova-research-lab.js）與 NOVA 主對話（nova-app-main.js v1.5.37）都用這裡。 */
+  var TOOL_NAMES = ['research_projects', 'research_find_recipes', 'research_results', 'research_inventory'];
+  function tNorm(s) { return String(s == null ? '' : s).replace(/[（(][^）)]*[）)]/g, '').toLowerCase().replace(/[ _\-]/g, ''); }
+  function tNum(v) { if (v == null || v === '') return null; var x = parseFloat(v); return isFinite(x) ? x : null; }
+  function tLimit(v, d, hi) { var n = parseInt(v, 10); return isFinite(n) ? Math.max(1, Math.min(n, hi)) : d; }
+  function tRound(x, n) { var m = Math.pow(10, n); return Math.round(x * m) / m; }
+  function todayStr() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  async function tCtx() {
+    var mats = {}; (await storeList('material')).forEach(function (m) { mats[m.id] = m; });
+    var notes = await storeList('note'), eqs = {}; notes.forEach(function (n) { if (n && n.type === 'equipment') eqs[n.id] = n; });
+    return { mats: mats, eqs: eqs, lots: notes.filter(function (n) { return n && n.type === 'lot'; }) };
+  }
+  function tFindProject(q, projects) {
+    q = String(q || '').trim(); if (!q) return null;
+    for (var i = 0; i < projects.length; i++) if (projects[i].id === q || (projects[i].name || '') === q) return projects[i];
+    var nq = tNorm(q); for (var j = 0; j < projects.length; j++) if (nq && tNorm(projects[j].name).indexOf(nq) >= 0) return projects[j];
+    return null;
+  }
+  function tComp(p, e, mats) {
+    var out = [];
+    (p.factors || []).forEach(function (f) { var v = (e.inputs || {})[f.name]; if (v == null || v === '') return; var m = mats[f.matId || ''] || {}; out.push({ factor: f.name, value: v, unit: f.unit || '', material: m.name || '', cas: m.cas || '' }); });
+    return out;
+  }
+  function tAvg(rows) {
+    var acc = {}; rows.forEach(function (e) { if (e.status !== 'done') return; Object.keys(e.outputs || {}).forEach(function (k) { var x = tNum(e.outputs[k]); if (x != null) (acc[k] = acc[k] || []).push(x); }); });
+    var o = {}; Object.keys(acc).forEach(function (k) { o[k] = tRound(acc[k].reduce(function (a, b) { return a + b; }, 0) / acc[k].length, 4); }); return o;
+  }
+  async function toolProjects(args) {
+    var q = tNorm((args || {}).query), exps = await storeList('experiment'), out = [];
+    (await storeList('project')).forEach(function (p) {
+      if (q && tNorm([p.name, p.goal, p.polymer, p.notes].join(' ')).indexOf(q) < 0) return;
+      var es = exps.filter(function (e) { return e.pid === p.id; }), rc = {}; es.forEach(function (e) { if (e.recipe) rc[e.recipe] = 1; });
+      out.push({ id: p.id, name: p.name, domain: p.domain, polymer: p.polymer, stage: p.stage, goal: String(p.goal || '').slice(0, 200), factors: (p.factors || []).map(function (f) { return f.name; }),
+        targets: (p.targets || []).map(function (t) { return t.name; }), experiments: es.length, done: es.filter(function (e) { return e.status === 'done'; }).length, recipes: Object.keys(rc).length });
+    });
+    return { ok: true, count: out.length, projects: out.slice(0, 50) };
+  }
+  async function toolFindRecipes(args) {
+    args = args || {};
+    var terms = String(args.ingredients || '').split(/[,，、;；\n]+/).map(function (t) { return t.trim(); }).filter(Boolean), q = tNorm(args.query), lim = tLimit(args.limit, 10, 30);
+    var projects = await storeList('project'), only = args.project ? tFindProject(args.project, projects) : null, cx = await tCtx(), exps = await storeList('experiment'), groups = {}, order = [];
+    projects.forEach(function (p) {
+      if (only && p.id !== only.id) return;
+      exps.forEach(function (e) { if (e.pid !== p.id) return; var key = p.id + '\u0001' + (e.recipe || ('#' + e.id)); if (!groups[key]) { groups[key] = { p: p, rk: e.recipe || ('#' + e.id), rows: [] }; order.push(key); } groups[key].rows.push(e); });
+    });
+    var hits = [];
+    order.forEach(function (key) {
+      var g = groups[key], p = g.p, rows = g.rows, comp = tComp(p, rows[0], cx.mats);
+      var used = comp.filter(function (c) { var v = tNum(c.value); return v != null && v !== 0; });
+      var hay = used.map(function (c) { return [tNorm(c.factor), tNorm(c.material), c.cas]; }), matched = [];
+      terms.forEach(function (t) { var nt = tNorm(t); if (hay.some(function (h) { return nt && (nt === h[0] || h[0].indexOf(nt) >= 0 || h[1].indexOf(nt) >= 0 || (h[2] && t.trim() === h[2])); })) matched.push(t); });
+      var text = tNorm([p.name, p.polymer, g.rk, rows.map(function (r) { return r.notes || ''; }).join(' ')].join(' ')), qhit = !!(q && text.indexOf(q) >= 0);
+      if (terms.length && !matched.length && !qhit) return;
+      if (!terms.length && q && !qhit) return;
+      var done = rows.filter(function (r) { return r.status === 'done'; }), eqn = {};
+      rows.forEach(function (r) { if (r.eq && cx.eqs[r.eq]) eqn[cx.eqs[r.eq].name] = 1; });
+      hits.push({ project: p.name, project_id: p.id, recipe: g.rk.charAt(0) === '#' ? rows[0].name : g.rk, matched: matched, composition: comp, basis: p.basis === 'wt' ? 'wt%' : 'phr',
+        batches: rows.length, done: done.length, avg_results: tAvg(rows), equipment: Object.keys(eqn).sort(), last_date: rows.map(function (r) { return String(r.date || ''); }).sort().pop() || '',
+        _score: matched.length * 10 + (qhit ? 3 : 0) + Math.min(done.length, 5) });
+    });
+    hits.sort(function (a, b) { return (b._score - a._score) || (b.last_date < a.last_date ? -1 : b.last_date > a.last_date ? 1 : 0); });
+    hits.forEach(function (h) { delete h._score; });
+    return { ok: true, query: { ingredients: terms, query: args.query || '', project: only ? only.name : null }, count: hits.length, recipes: hits.slice(0, lim),
+      note: hits.length ? '比對依材料名稱／CAS／因子名稱；avg_results 是同配方已完成批次的平均。' : '找不到符合的配方；可改用材料的其他名稱、CAS，或用 research_projects 先看有哪些專案。' };
+  }
+  async function toolResults(args) {
+    args = args || {};
+    var projects = await storeList('project'), p = tFindProject(args.project, projects);
+    if (!p) return { ok: false, error: '找不到專案「' + (args.project || '') + '」；可用的專案：' + projects.slice(0, 20).map(function (x) { return x.name || ''; }).join('、') };
+    var cx = await tCtx(), rows = await storeList('experiment', p.id), rc = String(args.recipe || '').trim();
+    if (rc) rows = rows.filter(function (e) { return tNorm(e.recipe) === tNorm(rc) || tNorm(e.name) === tNorm(rc); });
+    rows.sort(function (a, b) { return (a.created || 0) - (b.created || 0); });
+    var tgt = String(args.target || '').trim(), best = {};
+    (p.targets || []).forEach(function (t) {
+      if (tgt && tNorm(t.name).indexOf(tNorm(tgt)) < 0) return;
+      var vals = rows.filter(function (e) { return e.status === 'done'; }).map(function (e) { return [tNum((e.outputs || {})[t.name]), e]; }).filter(function (x) { return x[0] != null; });
+      if (!vals.length) return;
+      var pick = (t.goal === 'target' && t.target != null) ? vals.reduce(function (a, b) { return Math.abs(b[0] - t.target) < Math.abs(a[0] - t.target) ? b : a; })
+        : vals.reduce(function (a, b) { return t.goal === 'min' ? (b[0] < a[0] ? b : a) : (b[0] > a[0] ? b : a); });
+      best[t.name] = { goal: t.goal, best: pick[0], experiment: pick[1].name, recipe: pick[1].recipe, mean: tRound(vals.reduce(function (a, b) { return a + b[0]; }, 0) / vals.length, 4), n: vals.length };
+    });
+    var lim = tLimit(args.limit, 20, 60);
+    return { ok: true, project: p.name, basis: p.basis === 'wt' ? 'wt%' : 'phr', targets: p.targets || [], count: rows.length, best_by_target: best,
+      experiments: rows.slice(-lim).map(function (e) { return { name: e.name, date: e.date, status: e.status, recipe: e.recipe, equipment: (cx.eqs[e.eq] || {}).name || '', inputs: e.inputs, outputs: e.outputs, lab: e.lab || null, batch_kg: e.batch, notes: String(e.notes || '').slice(0, 200) }; }) };
+  }
+  async function toolInventory(args) {
+    var q = tNorm((args || {}).query), cx = await tCtx(), today = todayStr(), casHits = {};
+    try { var mlist = Object.keys(cx.mats).map(function (k) { return cx.mats[k]; }).filter(function (m) { return m.cas; }); (screenItems(mlist.map(function (m) { return { name: m.name, cas: m.cas }; })).hits || []).forEach(function (h) { casHits[h.cas] = h.basis; }); } catch (e) { /* */ }
+    var out = [];
+    Object.keys(cx.mats).forEach(function (k) {
+      var m = cx.mats[k];
+      if (q && tNorm([m.name, m.alias, m.cas, m.cls, m.supplier].join(' ')).indexOf(q) < 0) return;
+      var ls = cx.lots.filter(function (l) { return l.matId === m.id; }).sort(function (a, b) { return String(a.expiry || '9999') < String(b.expiry || '9999') ? -1 : 1; });
+      var hz = m.hazard || {}, hcodes = (hz.h || []).map(function (h) { return h && typeof h === 'object' ? h.code : String(h); }).slice(0, 10);
+      out.push({ name: m.name, cas: m.cas, 'class': m.cls, supplier: m.supplier, unit_price: m.cost, unit: m.unit || 'kg', stock_total: ls.length ? ls.reduce(function (s, l) { return s + (tNum(l.qty) || 0); }, 0) : tNum(m.stock),
+        lots: ls.map(function (l) { return { lot: l.lotNo, qty: l.qty, unit: l.unit || 'kg', expiry: l.expiry || '', expired: !!(l.expiry && String(l.expiry) < today), location: l.location || '' }; }),
+        ghs_signal: hz.signal || '', h_codes: hcodes, restricted: casHits[m.cas] || '', props: m.props || null });
+    });
+    out.sort(function (a, b) { return String(a.name) < String(b.name) ? -1 : 1; });
+    return { ok: true, today: today, count: out.length, materials: out.slice(0, 40), note: '受限清單是內建的小型起始清單，不代表完整合規；GHS 來自 PubChem 補資料。' };
+  }
+  async function runTool(tool, args) {
+    var fn = { research_projects: toolProjects, research_find_recipes: toolFindRecipes, research_results: toolResults, research_inventory: toolInventory }[String(tool || '')];
+    if (!fn) return { ok: false, error: '未知的 NovaResearch 工具：' + tool + '（可用：' + TOOL_NAMES.join('、') + '）' };
+    try { return await fn(args && typeof args === 'object' ? args : {}); } catch (e) { return { ok: false, error: '查詢失敗：' + String((e && e.message) || e).slice(0, 300) }; }
+  }
+  // 給 NOVA 主對話的宣告（與桌面 nova-app-main.js v1.39.0 相同）與關鍵字閘
+  var TOOL_DECLS = [
+    { name: 'research_projects', label: 'NovaResearch 專案清單', description: '列出使用者在 NovaResearch 的研發專案（名稱、領域、基材、階段、目標、因子與目標性能名稱、實驗數、已完成數、配方數）。query 可用關鍵字篩選。要查某專案的結果或找配方前，可先用它確認專案名稱。', parameters: { type: 'object', properties: { query: { type: 'string', description: '選填：專案名稱、基材、目標的關鍵字' } } } },
+    { name: 'research_find_recipes', label: 'NovaResearch 找類似配方', description: '跨所有 NovaResearch 專案找「用過某些材料」的配方：用材料名稱、CAS 或因子名稱比對（逗號分隔多個），回傳每個配方的成分與用量（phr 或 wt%）、同配方已完成批次的平均結果、批次數、用過的機台、最近日期。適合「以前有沒有做過含 X 的配方」「類似配方的結果如何」。', parameters: { type: 'object', properties: { ingredients: { type: 'string', description: '材料名稱或 CAS，逗號分隔，例如「Irganox 1010, Tinuvin 770」' }, query: { type: 'string', description: '選填：專案名稱、配方號或備註關鍵字' }, project: { type: 'string', description: '選填：只找這個專案' }, limit: { type: 'integer', description: '預設 10，最多 30' } } } },
+    { name: 'research_results', label: 'NovaResearch 查歷史結果', description: '查 NovaResearch 某個專案（可再限定配方號）的實驗結果：每筆實驗的日期、狀態、配方、機台、輸入、結果、Lab、批量，以及每個目標性能的最佳值（依越大／越小／達標方向）與平均。', parameters: { type: 'object', properties: { project: { type: 'string', description: '專案名稱（可部分）或 id' }, recipe: { type: 'string', description: '選填：配方號或實驗名稱，例如 F3' }, target: { type: 'string', description: '選填：只看這個目標性能' }, limit: { type: 'integer', description: '最多列幾筆實驗，預設 20' } }, required: ['project'] } },
+    { name: 'research_inventory', label: 'NovaResearch 查庫存與批號', description: '查 NovaResearch 材料庫的庫存：每個材料的批號、數量、有效期限（是否過期）、存放位置、單價、GHS 警示語與 H 碼、內建受限物質清單是否命中、材料性質。query 可用名稱、CAS、類別或供應商。', parameters: { type: 'object', properties: { query: { type: 'string', description: '選填：材料名稱、CAS、類別或供應商；空白＝全部（最多 40 筆）' } } } }
+  ];
+  var TOOL_RX = /NovaResearch|配方|實驗結果|實驗紀錄|試做|批號|批次|庫存|有效期限|過期|原料|材料庫|添加劑|抗氧化|抗氧劑|阻燃|色母|色料|顏料|色差|拉伸強度|伸長率|phr|機台|研發專案|GHS|SDS|MSDS|危害|CAS|化學品|化合物|\b\d{2,7}-\d{2}-\d\b/i;
+  // 主對話工具開關（NovaResearch ⚙ 設定；存在 note「nrs_settings」並鏡像到 localStorage nova_research_main_tools；沒設定過＝全部開啟）
+  var LS_MAIN_TOOLS = 'nova_research_main_tools';
+  function mainToolEnabled(name) { try { var o = JSON.parse(LS.getItem(LS_MAIN_TOOLS) || '{}'); return o[name] !== false; } catch (e) { return true; } }
+  function mirrorMainTools(o) { try { LS.setItem(LS_MAIN_TOOLS, JSON.stringify(o || {})); } catch (e) { /* */ } }
+  async function syncMainToolsMirror() { try { var n = await storeGet('note', 'nrs_settings'); if (n) { var o = {}; TOOL_NAMES.forEach(function (t) { o[t] = !(n.mainTools && n.mainTools[t] === false); }); mirrorMainTools(o); } } catch (e) { /* */ } }
+  function formatTool(r) { try { return JSON.stringify(r).slice(0, 12000); } catch (e) { return String(r); } }
+
   /* ───────── 對外 ───────── */
   var API = {
     version: VERSION, KINDS: KINDS, SOURCES: SOURCES, KEY_FIELDS: KEY_FIELDS,
@@ -752,6 +879,7 @@
     watch: { run: watchRun, tick: watchTick, start: startScheduler, inbox: watchInbox, markRead: watchMarkRead },
     color: colorCompare, labToHex: labToHex, de2000: de2000, de76: de76, seed: function () { return clone(SEED_MATERIALS); }, restricted: function () { return clone(RESTRICTED); }, screen: screenItems,
     doe: makeDoe, desirability: desirability, overallD: overallD, optimize: optimize, newId: newId,
+    tools: { names: TOOL_NAMES.slice(), run: runTool, declarations: function () { return clone(TOOL_DECLS); }, looksLike: function (t) { return TOOL_RX.test(String(t || '')); }, enabled: mainToolEnabled, mirror: mirrorMainTools, syncMirror: syncMainToolsMirror, format: formatTool },
     _t: { gpPure: gpPure, parseOpenalex: parseOpenalex, parseS2: parseS2, parseCrossref: parseCrossref, parseArxiv: parseArxiv, parsePubmed: parsePubmed, parseLens: parseLens, parseEpoBiblio: parseEpoBiblio, parsePatentsview: parsePatentsview, parseGhs: parseGhs, openalexAbstract: openalexAbstract, clean: clean, dedupeKeys: dedupeKeys, erf: erf, encode: encode, decode: decode, mulberry32: mulberry32 }
   };
   root.NovaResearchCore = API;
