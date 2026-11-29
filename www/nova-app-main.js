@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.35
+   目前版本：v1.5.36
    最後更新：2026-11-29
 
    版本紀錄：
+   v1.5.36 - App v2.6.177：NOVA_APP_VERSION 2.6.177、NOVA_CHANGELOG 一筆（Insight 新聞分類與預判準確度；程式在 nova-insight-core.js v1.6.0、nova-insight.js v1.6.0，這個檔只改版本號）。
    v1.5.35 - App v2.6.176：移除「雙 AI 協作」——刪掉 openDualAIModal／closeDualAIModal／startDualAIWorkflow／stopDualAIWorkflow 與 appState.isDualAIRunning
             （功能與多專家「協作報告」重複：協作報告已有分工、交叉審閱、獨立審查與總結；v2.6.68 起「＋」選單也沒有它的入口）。fetchAIResponse 的 customHistory 選項保留（語音輸入仍在用）。
             NOVA_APP_VERSION 2.6.176、NOVA_CHANGELOG 一筆（含多專家面板可收起，程式在 nova-experts-glue.js v1.10.0）。
@@ -208,10 +209,16 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.176';
+        const NOVA_APP_VERSION = '2.6.177';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.177', date: '2026-11-29', notes: [
+                'Project Insight 新聞分類更準（同桌面版）：修正「who」被當成世界衛生組織、「fed」當成聯準會、「trade war」當成戰爭、罷工當成軍事攻擊等誤判；跨領域的新聞多一個「＋次類別」。',
+                '可以自己更正類別：點開新聞 →「🏷 更正類別」。更正會同步到桌面與其他裝置，也會當成範例教 AI；累積 20 筆後，手機會自動學著修正同類新聞（本機學習）。',
+                'AI 補分類：關鍵字沒把握的新聞，會在背景交給目前的模型重新分類（每 10 分鐘最多一輪，會多用一些 token）；可在「篩選／圖層 → 🏷 分類」關閉。卡片上 ✎＝你的更正、🤖＝AI 補分類、🧠＝本機學習。',
+                '預判更準：先估「類似情況多常發生」的基本比率，再依站內事件調整；預判分頁可把預判官改成 3 或 5 位取中位數（預設 1 位）。累積 12 筆已對帳的預判後，會依你的成績另外顯示「校準後的機率」。'
+            ] },
             { v: '2.6.176', date: '2026-11-29', notes: [
                 '多專家面板可以收起：點輸入區的「多專家」開啟模式 → 面板出現 → 選好協作報告／多專家會議／並行作業／多 Bot → 按面板上的「▾ 收起面板」，就不再佔用對話空間。收起後「多專家」鈕仍會發光，表示模式開著。',
                 '「多專家」鈕改成只開不關：模式開著時點它是展開／收起面板；要關閉多專家模式，請展開面板按「關閉模式」。',

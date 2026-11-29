@@ -1,4 +1,4 @@
-/* nova-insight.js — v1.5.3 (2026-11-29)
+/* nova-insight.js — v1.6.0 (2026-11-29)
  * Project Insight（全球事件×市場×個股×預判）手機版介面「輕量版」。資料引擎在 nova-insight-core.js，雲端同步走 nova-datasync.js（NOVA_Insight_Sync.json，與桌面互通）。
  * 入口：+選單「Insight」鈕 → 全螢幕 #nin-win（含安全區；Android 返回鍵先關抽屜／圖層、再關視窗）。
  * 與桌面版的差異（依使用者指定）：
@@ -10,6 +10,11 @@
  * 預判：手機版是「單次模型呼叫」的精簡預判（桌面是分析員辯論＋審查共約 10 次），結果存成桌面能開的格式（欄位補齊、標註 src:'android'）。個股 3 日預判、股市預判、AI 對帳、
  *   新聞影響、失效條件、研究劇本、校準、基本面（SEC／FinMind）、衛星這版沒做；這些資料若在桌面產生，會經同步原樣帶到手機保存、不會被手機弄壞（手機只顯示預判、交易、日誌）。
  * 版本紀錄
+ *   v1.6.0 2026-11-29  App v2.6.177（搭配 nova-insight-core.js v1.6.0）：① 事件卡片顯示分類來源（✎ 你的更正、🤖 AI 補分類、🧠 本機學習）與「＋次類別」；
+ *                      ② 事件詳情顯示分類依據（來源、規則原判、規則信心、命中的詞），多「🏷 更正類別」按鈕（主類別＋次類別，或還原成自動分類）；
+ *                      ③ 只勾少數領域（不到一半）時，次類別符合的新聞也會顯示；④ 篩選抽屜多「🏷 分類」：AI 補分類開關、各分類來源數量、立即補分類；
+ *                      ⑤ 載入事件後在背景跑 AI 補分類（每 10 分鐘最多一輪）；⑥ 預判分頁多「預判官人數」（預設 1）與一般預判的偏差／各領域 Brier／校準狀態，
+ *                      預判結果多顯示基本比率、校準後的機率、各預判官的機率。
  *   v1.5.3 2026-11-29  App v2.6.175：預判頁說明改成「證據來自站內事件」（預判不再查 Polymarket，見 nova-insight-core.js v1.5.2）。舊預判結果裡的「預測市場對照」照常顯示。
  *   v1.5.2 2026-11-18  App v2.6.149：城市天氣卡註明來源——改用挪威氣象局時標「（MET Norway）」、用到舊資料時標「N 分鐘前的資料」（資料層多重來源見 nova-insight-core.js v1.5.0）。
  *   v1.5.1 2026-11-15  App v2.6.137。修「天氣資料無法取得」一直不恢復（對標桌面 nova-insight.js v1.19.0）：原本天氣失敗也記 10 分鐘，期間不會重抓。
@@ -237,8 +242,17 @@
   }
   function focusGlobe(lat, lng, alt) { if (S.mode === 'flat') return flat.focus(lat, lng, alt); if (!globe) return; try { globe.controls().autoRotate = false; globe.pointOfView({ lat: lat, lng: lng, altitude: alt || 1.5 }, 900); } catch (e) { /* */ } }
   function visibleEvents() {
-    var dm = doms(), cut = Date.now() / 1000 - S.hours * 3600;
-    return S.evs.filter(function (e) { return dm[e.domain] !== false && e.ts >= cut; });
+    clsApply();
+    var dm = doms(), cut = Date.now() / 1000 - S.hours * 3600, keys = Object.keys(DOMZH);
+    // v1.6.0：主類別有勾就顯示；只勾少數類別（不到一半）時，次類別符合的跨領域新聞也顯示（同桌面 v1.20.0）
+    var on = keys.filter(function (k) { return dm[k] !== false; }).length, narrow = on > 0 && on < keys.length / 2;
+    return S.evs.filter(function (e) { return e.ts >= cut && (dm[e.domain] !== false || (narrow && e.domain2 && dm[e.domain2] !== false)); });
+  }
+  /* v1.6.0：分類分層（更正 ＞ AI 補分類 ＞ 本機學習 ＞ 關鍵字），邏輯在 nova-insight-core.js 的 C.cls */
+  function clsApply() { try { if (C && C.cls) C.cls.apply(S.evs); } catch (e) { /* */ } }
+  function clsAi(force) {
+    if (!C || !C.cls || !H.llm) return Promise.resolve(false);
+    return C.cls.ai(S.evs, H.llm, force).then(function (ch) { if (ch && S.open) { drawMap(); render(); if (S.draw) renderDraw(); } return ch; }).catch(function () { return false; });
   }
   function selectCity(id) { S.city = id; S.tab = 'ev'; if (S.sheet === 'min') S.sheet = 'mid'; applySheet(); var c = city(id); if (c) focusGlobe(c.lat, c.lon, 1.5); render(); drawMap(); loadWeather(id); }
   function onPoint(d) {
@@ -387,7 +401,8 @@
     S.loading = true; setRf(); var cached = C.events.cached(); if (!S.evs.length && cached.events.length) { S.evs = cached.events; drawMap(); render(); }
     try { var r = await C.events.get(force); S.evs = r.events; S.evAt = r.at; S.status = r.status; if (!r.events.length) toast('目前抓不到任何事件來源，請檢查網路'); }
     catch (e) { toast('事件載入失敗：' + e.message, 4500); }
-    S.loading = false; setRf(); drawMap(); render();
+    S.loading = false; setRf(); clsApply(); drawMap(); render();
+    clsAi(false);   // v1.6.0：低信心的新聞在背景交給模型補分類（每 10 分鐘最多一輪）
   }
   function setRf() { var b = $('nin-rf'); if (b) b.textContent = S.loading ? '…' : '⟳'; }
   /* v1.5.1：城市天氣（對標桌面 nova-insight.js v1.19.0）——原本失敗也記 10 分鐘，期間一直顯示「天氣取得失敗」不會重抓（App 剛開網路還沒好、
@@ -443,7 +458,7 @@
     h += '<div class="row sm mut" style="margin-bottom:6px">近 ' + S.hours + ' 小時 · ' + list.length + ' 則' + (S.loading ? ' · 更新中…' : '') + ' <span style="flex:1"></span><button class="btn sm" data-act="draw">篩選／圖層</button></div>';
     if (!list.length) return h + '<div class="card mut">' + (S.loading ? '載入中…' : '沒有符合的事件。可到「篩選／圖層」放寬領域或時間。') + '</div>' + srcStatus();
     return h + list.slice(0, 80).map(function (e) {
-      return '<div class="card" data-act="evopen" data-id="' + esc(e.id) + '"><div style="font-weight:600"><span class="dot" style="background:' + (DOMCOL[e.domain] || '#94a3b8') + '"></span>' + esc(e.title) + '</div><div class="sm mut">' + esc(DOMZH[e.domain] || e.domain) + ' · 嚴重度 ' + e.severity + ' · ' + esc(e.source) + (e.n_sources > 1 ? '等 ' + e.n_sources + ' 家' : '') + ' · ' + ago(e.ts) + (e.city && city(e.city) ? ' · ' + esc(city(e.city).zh) : '') + (e.story_n >= 2 ? ' · <span class="chip">🧵' + e.story_n + '</span>' : '') + '</div></div>';
+      return '<div class="card" data-act="evopen" data-id="' + esc(e.id) + '"><div style="font-weight:600"><span class="dot" style="background:' + (DOMCOL[e.domain] || '#94a3b8') + '"></span>' + esc(e.title) + '</div><div class="sm mut">' + esc(DOMZH[e.domain] || e.domain) + (e.dom_src === 'user' ? '✎' : e.dom_src === 'ai' ? '🤖' : e.dom_src === 'nb' ? '🧠' : '') + (e.domain2 && DOMZH[e.domain2] ? '<span style="opacity:.75">＋' + esc(DOMZH[e.domain2]) + '</span>' : '') + ' · 嚴重度 ' + e.severity + ' · ' + esc(e.source) + (e.n_sources > 1 ? '等 ' + e.n_sources + ' 家' : '') + ' · ' + ago(e.ts) + (e.city && city(e.city) ? ' · ' + esc(city(e.city).zh) : '') + (e.story_n >= 2 ? ' · <span class="chip">🧵' + e.story_n + '</span>' : '') + '</div></div>';
     }).join('') + srcStatus();
   }
   function srcStatus() {   // v1.4.0：來源健康度燈號（點開看明細）
@@ -512,8 +527,9 @@
   }
   function tFc() {
     var arr = C.fore.load(), st = C.fore.brier(arr);
-    var h = '<div class="card"><label class="f">想預判的問題（會改寫成可驗證的命題）<textarea class="in" id="nin-fq" placeholder="例如：2026 年底前聯準會會再降息嗎？">' + esc(S.fc.q) + '</textarea></label><button class="btn pri" data-act="fcgo"' + (S.fc.busy ? ' disabled' : '') + ' style="width:100%">' + (S.fc.busy ? '預判中（約 20~60 秒）…' : '🔮 開始預判') + '</button><div class="sm mut" style="margin-top:6px">手機版是單次模型呼叫的精簡預判，證據來自站內事件（不再查 Polymarket 預測市場）；完整流程（分析員辯論、審查）請用桌面版。</div></div>';
+    var h = '<div class="card"><label class="f">想預判的問題（會改寫成可驗證的命題）<textarea class="in" id="nin-fq" placeholder="例如：2026 年底前聯準會會再降息嗎？">' + esc(S.fc.q) + '</textarea></label><button class="btn pri" data-act="fcgo"' + (S.fc.busy ? ' disabled' : '') + ' style="width:100%">' + (S.fc.busy ? '預判中（約 20~90 秒）…' : '🔮 開始預判') + '</button>' + fcCfgHtml() + '<div class="sm mut" style="margin-top:6px">手機版是精簡預判：先估基本比率（類似情況多常發生），再由預判官依站內事件調整；沒有分析員辯論、審查與網路蒐證，完整流程請用桌面版。</div></div>';
     if (st.n) h += '<div class="card"><b>準確度（已對帳 ' + st.n + ' 筆）</b><div class="sm">Brier ' + st.brier.toFixed(3) + '（0＝完美，0.25＝亂猜 50%）· 方向命中率 ' + pct(st.hit) + (st.n < 10 ? '（樣本少，僅供參考）' : '') + '</div><div class="sm mut">校準：' + st.bins.map(function (b) { return '預測 ' + pct(b.p / b.n) + '→實際 ' + pct(b.y / b.n) + '（' + b.n + '）'; }).join('；') + '</div></div>';
+    h += genCalHtml();   // v1.6.0
     h += '<div class="sm mut" style="margin:4px 0">預判紀錄（' + arr.length + '）</div>';
     if (!arr.length) return h + '<div class="card mut">還沒有預判紀錄。</div>';
     return h + arr.slice(0, 60).map(function (r) {
@@ -538,10 +554,11 @@
     return h + '<div class="card sm">' + esc(new Date((jr.at || 0) * 1000).toLocaleString()) + ' · 分析 ' + esc(jr.nRec) + ' 筆預判' + ((jr.result && jr.result.repeated_mistakes || []).length ? '<div style="margin-top:6px"><b>反覆犯的錯</b>' + jr.result.repeated_mistakes.map(function (m) { return '<div>• ' + esc(typeof m === 'string' ? m : (m.text || m.mistake || JSON.stringify(m))) + '</div>'; }).join('') + '</div>' : '') + ((jr.rules || []).length ? '<div style="margin-top:6px"><b>預判規則</b>' + jr.rules.map(function (r) { return '<label style="display:flex;gap:8px;align-items:flex-start;min-height:36px;padding:4px 0"><input type="checkbox" data-chg="jrrule" data-id="' + esc(r.id) + '"' + (r.on ? ' checked' : '') + ' style="width:22px;height:22px"> <span>' + esc(r.text || r.rule || '') + '</span></label>'; }).join('') + '</div>' : '') + '</div>';
   }
   function renderDraw() {
-    var dm = doms(), cnt = {}; S.evs.forEach(function (e) { if (e.ts >= Date.now() / 1000 - S.hours * 3600) cnt[e.domain] = (cnt[e.domain] || 0) + 1; });
+    clsApply(); var dm = doms(), cnt = {}; S.evs.forEach(function (e) { if (e.ts >= Date.now() / 1000 - S.hours * 3600) cnt[e.domain] = (cnt[e.domain] || 0) + 1; });
     var h = '<div class="row" style="justify-content:space-between"><b>篩選與圖層</b><button class="ib" data-act="drawclose">✕</button></div><div class="sm mut" style="margin:10px 0 4px">時間範圍</div><div class="row">' + [6, 24, 72].map(function (x) { return '<button class="btn sm' + (S.hours === x ? ' pri' : '') + '" data-act="hours" data-h="' + x + '">' + x + ' 小時</button>'; }).join('') + '</div>' +
       '<div class="sm mut" style="margin:12px 0 4px">領域（' + visibleEvents().length + ' 則）</div><div class="row" style="margin-bottom:6px"><button class="btn sm" data-act="domall">全選</button><button class="btn sm" data-act="domnone">全不選</button></div>' +
       Object.keys(DOMZH).map(function (k) { return '<label style="display:flex;align-items:center;gap:10px;min-height:40px"><input type="checkbox" data-chg="dom" data-k="' + k + '"' + (dm[k] !== false ? ' checked' : '') + ' style="width:22px;height:22px"><span class="dot" style="background:' + DOMCOL[k] + '"></span><span style="flex:1">' + DOMZH[k] + '</span><span class="mut sm">' + (cnt[k] || 0) + '</span></label>'; }).join('') +
+      clsDrawHtml() +
       '<div class="sm mut" style="margin:12px 0 4px">航班（預設關閉；只顯示你勾選的區域）</div><label style="display:flex;align-items:center;gap:10px;min-height:44px"><input type="checkbox" data-chg="flon"' + (S.fl.on ? ' checked' : '') + ' style="width:22px;height:22px"><b>✈ 顯示航班</b></label>' +
       C.FL_PRESETS.map(function (p) { return '<label style="display:flex;align-items:center;gap:10px;min-height:40px;padding-left:20px"><input type="checkbox" data-chg="flpre" data-k="' + p.id + '"' + (S.fl.presets.indexOf(p.id) >= 0 ? ' checked' : '') + ' style="width:22px;height:22px">' + esc(p.name) + '</label>'; }).join('') +
       S.fl.custom.map(function (c, i) { return '<div class="row" style="padding-left:20px;min-height:40px;justify-content:space-between"><span class="sm">自訂 ' + (+c.lat).toFixed(2) + ', ' + (+c.lon).toFixed(2) + ' · ' + c.nm + ' 海浬</span><button class="btn sm dng" data-act="flcdel" data-i="' + i + '">刪</button></div>'; }).join('') +
@@ -552,10 +569,31 @@
       '<div class="sm mut" style="margin:12px 0 4px">地球</div><label style="display:flex;align-items:center;gap:10px;min-height:44px"><input type="checkbox" data-chg="rot"' + (S.rot ? ' checked' : '') + ' style="width:22px;height:22px">自動旋轉（碰一下就暫停）</label>';
     $('nin-draw').innerHTML = h;
   }
+  function clsDrawHtml() {   // v1.6.0：分類來源統計與 AI 補分類開關
+    if (!C.cls) return ''; var st = C.cls.stats(S.evs), SRC = C.cls.SRC;
+    return '<div class="sm mut" style="margin:12px 0 4px">🏷 分類</div>' +
+      '<label style="display:flex;align-items:center;gap:10px;min-height:44px"><input type="checkbox" data-chg="aicls"' + (st.ai ? ' checked' : '') + ' style="width:22px;height:22px"><span style="flex:1">🤖 AI 補分類（關鍵字沒把握的新聞交給目前的模型重新分類）</span></label>' +
+      '<div class="sm mut">' + ['user', 'ai', 'nb', 'kw'].map(function (k) { return esc(SRC[k]) + ' ' + (st.by[k] || 0); }).join(' · ') + '<br>關鍵字信心低 ' + st.low + ' 則 · 你的更正 ' + st.fixes + ' 筆 · 本機學習' + (st.nb ? '已啟用' : '未啟用（需 20 筆更正、至少 3 個類別；目前 ' + st.nbN + ' 筆）') + '</div>' +
+      '<div class="row" style="margin-top:6px"><button class="btn sm" data-act="aiclsnow"' + (st.ai ? '' : ' disabled') + '>' + (st.busy ? '補分類中…' : '立即補分類') + '</button></div>' +
+      '<div class="sm mut">要更正某則新聞的類別：點開新聞 →「🏷 更正類別」。AI 補分類會多用一些 token；結果只存在這台手機 3 天。</div>';
+  }
   function setDraw(on) { S.draw = on; $('nin-draw').classList.toggle('on', on); $('nin-dim').classList.toggle('on', on); if (on) renderDraw(); }
   function drawOpen(on) { if (on === S.draw) return; if (on) { setDraw(true); pushLayer(function () { setDraw(false); }); } else closeTop(); }
 
   /* ───────── 事件詳情／預判／個股 ───────── */
+  function fcCfgHtml() {   // v1.6.0：預判官人數（預設 1）
+    var n = C.fore.cfg().ensN;
+    return '<label class="f" style="margin-top:8px">預判官人數<select class="in" data-chg="fcens">' + [[1, '1 位（每次 2 次模型呼叫，預設）'], [3, '3 位取中位數（每次 4 次呼叫）'], [5, '5 位截尾平均（每次 6 次呼叫）']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === n ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+      '<div class="sm mut">多位預判官是用同一個模型各自獨立預判再取中位數，可以減少單次回答的偶然誤差，但 token 用量會跟著變成數倍。</div>';
+  }
+  function genCalHtml() {   // v1.6.0：一般預判的整體偏差、各領域 Brier、校準狀態
+    var g = C.fore.genStats && C.fore.genStats(); if (!g) return '';
+    var c = g.cal, d = Object.keys(g.byD);
+    return '<div class="card sm"><b>一般預判（不含個股／股市）' + g.n + ' 筆</b><div>平均預測 ' + pct(g.meanP) + '、實際發生 ' + pct(g.rate) +
+      (g.meanP - g.rate > .1 ? ' <span style="color:#fbbf24">（偏高：傾向高估「會發生」）</span>' : g.rate - g.meanP > .1 ? ' <span style="color:#fbbf24">（偏低：傾向低估）</span>' : '') + '</div>' +
+      '<div class="mut">各領域 Brier：' + d.map(function (k) { return esc(DOMZH[k] || k) + ' ' + (g.byD[k].b / g.byD[k].n).toFixed(3) + '（' + g.byD[k].n + '）'; }).join('・') + '</div>' +
+      '<div class="mut">自動校準：' + (c.active ? '已啟用（a=' + c.a.toFixed(2) + '、b=' + c.b.toFixed(2) + '；Brier ' + c.brierRaw.toFixed(3) + ' → ' + c.brierCal.toFixed(3) + '），新預判會多顯示校準後的機率' : c.n >= c.need ? '樣本已足夠，但校準後沒有明顯變好，暫不套用' : '累積 ' + c.n + '/12 筆已對帳的一般預判後啟用（同領域滿 8 筆時改用同領域）') + '</div></div>';
+  }
   function storyHtml(e) {   // v1.4.0：同一事件串的其他報導
     if (!e.story || !(e.story_n >= 2)) return '';
     var mem = S.evs.filter(function (x) { return x.story === e.story && x.id !== e.id; }).sort(function (a, b) { return b.ts - a.ts; });
@@ -565,11 +603,27 @@
   }
   async function showEvent(id) {
     var e = S.evs.filter(function (x) { return x.id === id; })[0]; if (!e) return; var c = city(e.city);
-    var v = await info((DOMZH[e.domain] || e.domain) + '・嚴重度 ' + e.severity, '<div style="font-weight:700;margin-bottom:6px">' + esc(e.title) + '</div><div class="sm mut" style="margin-bottom:8px">' + fdate(e.ts) + ' ' + new Date(e.ts * 1000).toTimeString().slice(0, 5) + (c ? ' · ' + esc(c.zh) : '') + ' · 可信度 ' + esc({ high: '高', medium: '中', low: '低', unverified: '未查證' }[e.confidence] || '') + '</div>' + (e.summary ? '<pre>' + esc(e.summary) + '</pre>' : '') +
+    var v = await info((DOMZH[e.domain] || e.domain) + '・嚴重度 ' + e.severity, '<div style="font-weight:700;margin-bottom:6px">' + esc(e.title) + '</div><div class="sm mut" style="margin-bottom:8px">' + fdate(e.ts) + ' ' + new Date(e.ts * 1000).toTimeString().slice(0, 5) + (c ? ' · ' + esc(c.zh) : '') + ' · 可信度 ' + esc({ high: '高', medium: '中', low: '低', unverified: '未查證' }[e.confidence] || '') + '</div>' + clsInfoHtml(e) + (e.summary ? '<pre>' + esc(e.summary) + '</pre>' : '') +
       '<div style="margin-top:8px"><b class="sm">來源（' + e.sources.length + '）</b>' + e.sources.map(function (s) { return '<div class="sm" style="min-height:32px">• ' + esc(s.name) + ' <span class="mut">' + esc({ official: '官方', media: '媒體', social: '社群' }[s.tier] || '') + '</span>' + (s.url ? ' <a href="#" data-url="' + esc(s.url) + '" style="color:var(--ac)">開啟</a>' : '') + '</div>'; }).join('') + '</div>' + storyHtml(e) + '<div id="nin-tr"></div>',
-      '<button class="btn" data-sa="trans">翻成中文</button><button class="btn" data-sa="fc">針對此事預判</button>');
+      '<button class="btn" data-sa="recls">🏷 更正類別</button><button class="btn" data-sa="trans">翻成中文</button><button class="btn" data-sa="fc">針對此事預判</button>');
+    if (v === 'recls') return showRecls(e);
     if (v && String(v).indexOf('ev:') === 0) return showEvent(String(v).slice(3));   // v1.4.0：點事件串裡的另一則
     if (v === 'trans') translateEvent(e); else if (v === 'fc') { S.fc.q = '與「' + e.title.slice(0, 80) + '」相關：此事在未來 30 天內是否會進一步升級或擴大？'; S.tab = 'fc'; if (S.sheet === 'min') S.sheet = 'mid'; applySheet(); render(); }
+  }
+  function clsInfoHtml(e) {   // v1.6.0：分類依據
+    var SRC = (C.cls && C.cls.SRC) || {}, why = (e.dom_why && e.dom_why.length) ? '命中的詞：' + e.dom_why.map(esc).join('、') : (typeof e.dom_conf === 'number' ? '沒有命中任何關鍵字' : '');
+    return '<div class="sm mut" style="margin-bottom:8px">🏷 ' + esc(DOMZH[e.domain] || e.domain) + (e.domain2 && DOMZH[e.domain2] ? '＋' + esc(DOMZH[e.domain2]) : '') + '（' + esc(SRC[e.dom_src || 'kw'] || '') + '）' +
+      (e.domain_kw && e.domain_kw !== e.domain ? '・關鍵字規則原判 ' + esc(DOMZH[e.domain_kw] || e.domain_kw) : '') + (typeof e.dom_conf === 'number' ? '・規則信心 ' + Math.round(e.dom_conf * 100) + '%' : '') + (why ? '<br>' + why : '') + '</div>';
+  }
+  async function showRecls(e) {   // v1.6.0：手動更正類別（與桌面同步）
+    var f = C.cls.fixFor(e), opts = Object.keys(DOMZH).map(function (k) { return [k, DOMZH[k]]; });
+    var v = await form('更正類別', [
+      { k: 'd', label: '主類別', type: 'select', value: f ? f.d : e.domain, options: (f ? [['', '↺ 還原成自動分類']] : []).concat(opts) },
+      { k: 'd2', label: '次類別（跨領域的新聞可以多選一個，篩選時兩邊都找得到）', type: 'select', value: f ? (f.d2 || '') : (e.domain2 || ''), options: [['', '（沒有）']].concat(opts) }
+    ], '儲存');
+    if (!v) return;
+    C.cls.setFix(e, v.d, v.d2); clsApply(); drawMap(); render();
+    toast(v.d ? '已更正為「' + DOMZH[v.d] + '」。會同步到其他裝置，也當成範例教 AI 補分類；累積 20 筆後啟用本機學習' : '已還原成自動分類', 4000);
   }
   async function translateEvent(e) {
     if (!H.llm) return toast('模型尚未就緒'); toast('翻譯中…');
@@ -579,6 +633,9 @@
   async function showForecast(id) {
     var rec = C.fore.load().filter(function (x) { return x.id === id; })[0]; if (!rec) return; var r = rec.result || {};
     await info('預判', '<div style="font-weight:700">' + esc(rec.q) + '</div>' + (r.headline ? '<div style="margin:6px 0">' + esc(r.headline) + '</div>' : '') + '<div class="sm">機率 <b>' + pct(rec.prob.mid) + '</b>（區間 ' + pct(rec.prob.low) + '–' + pct(rec.prob.high) + '）' + (r.confidence_label ? ' · 信心 ' + esc(r.confidence_label) : '') + '</div>' +
+      (r.cal ? '<div class="sm" style="margin-top:4px"><b>依你過去 ' + r.cal.n + ' 筆' + (r.cal.scope === 'domain' ? '同領域' : '') + '預判校準後：' + pct(r.cal.mid) + '</b>（區間 ' + pct(r.cal.low) + '–' + pct(r.cal.high) + '）<span class="mut"> 過去的 Brier ' + r.cal.brierRaw.toFixed(3) + ' → ' + r.cal.brierCal.toFixed(3) + '</span></div>' : '') +
+      (r.base ? '<div class="sm" style="margin-top:6px"><b>基本比率</b>：' + esc(r.base.ref) + '——大約 <b>' + pct(r.base.rate) + '</b>（' + pct(r.base.low) + '–' + pct(r.base.high) + '）<div class="mut">' + esc(r.base.basis) + (r.base.cites && r.base.cites.length ? ' ' + r.base.cites.map(function (t) { return '[' + esc(t) + ']'; }).join('') : r.base.knowledge ? '（背景知識，非本次資料）' : '') + '</div></div>' : '') +
+      (r.ensemble && r.ensemble.n > 1 ? '<div class="sm" style="margin-top:6px"><b>' + r.ensemble.n + ' 位預判官</b>（取中位數；分歧 ' + Math.round(r.ensemble.spread * 100) + ' 個百分點）' + r.ensemble.members.map(function (m) { return '<div>• <b>' + pct(m.mid) + '</b> ' + esc(m.headline) + '</div>'; }).join('') + '</div>' : '') +
       (r.event ? '<div class="sm mut" style="margin-top:6px">命題：' + esc(r.event.statement || '') + '<br>判準：' + esc(r.event.resolution || '') + '<br>判定日：' + esc(r.event.deadline || '') + '</div>' : '') +
       (r.scenarios && r.scenarios.length ? '<div style="margin-top:8px"><b class="sm">情境</b>' + r.scenarios.map(function (s) { return '<div class="sm">• ' + esc(s.name) + ' ' + pct(s.prob) + '：' + esc(s.desc) + '</div>'; }).join('') + '</div>' : '') +
       [['drivers', '主要驅動'], ['indicators', '觀察指標'], ['flip', '改判條件']].map(function (k) { return r[k[0]] && r[k[0]].length ? '<div style="margin-top:8px"><b class="sm">' + k[1] + '</b>' + r[k[0]].map(function (x) { return '<div class="sm">• ' + esc(x) + '</div>'; }).join('') + '</div>' : ''; }).join('') +
@@ -621,6 +678,7 @@
         case 'clearcity': S.city = ''; drawMap(); return render();
         case 'wxretry': if (S.city) loadWeather(S.city, true); return;   // v1.5.1
         case 'evopen': return showEvent(id);
+        case 'aiclsnow': toast('AI 補分類中…'); renderDraw(); return clsAi(true).then(function (ch) { toast(ch ? '已完成 AI 補分類' : '沒有需要補分類的新聞（或模型沒有回應）'); if (S.draw) renderDraw(); });
         case 'health': return showHealth();   // v1.4.0
         case 'hours': S.hours = parseInt(el.getAttribute('data-h'), 10); savePrefs(); drawMap(); return render();
         case 'domall': case 'domnone': Object.keys(DOMZH).forEach(function (k) { doms()[k] = a === 'domall'; }); savePrefs(); drawMap(); return render();
@@ -657,6 +715,8 @@
     if (k === 'dom') { doms()[el.getAttribute('data-k')] = el.checked; savePrefs(); drawMap(); render(); }
     else if (k === 'flon') { S.fl.on = el.checked; flStart(); renderDraw(); }
     else if (k === 'flpre') { var id = el.getAttribute('data-k'), ix = S.fl.presets.indexOf(id); if (el.checked && ix < 0) S.fl.presets.push(id); if (!el.checked && ix >= 0) S.fl.presets.splice(ix, 1); savePrefs(); if (S.fl.on) flStart(); }
+    else if (k === 'fcens') { C.fore.setCfg({ ensN: parseInt(el.value, 10) || 1 }); toast('預判官人數：' + (parseInt(el.value, 10) || 1) + ' 位'); }   // v1.6.0
+    else if (k === 'aicls') { C.cls.setCfg({ ai: el.checked }); renderDraw(); }   // v1.6.0
     else if (k === 'rot') { S.rot = el.checked; savePrefs(); if (globe) globe.controls().autoRotate = S.rot && !S.city && S.mode === 'globe'; }
     else if (k === 'jrrule') { var jr = C.journal.load(); if (jr) { jr.rules.forEach(function (r) { if (r.id === el.getAttribute('data-id')) r.on = el.checked; }); C.journal.save(jr); } }
   }
@@ -678,5 +738,5 @@
   W.addEventListener('nova-insight-synced', function () { if (S.open) { S.stkRows = {}; ptPx = {}; drawMap(); render(); } });
   function boot() { addEntry(); setInterval(addEntry, 3000); }
   if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', boot); else boot();
-  W.NovaInsight = { version: '1.5.2', init: function (h) { H = h || {}; }, open: open, close: close, retryWeather: function (id) { loadWeather(id || S.city, true); }, _dbg: { selectCity: function (id) { selectCity(id); }, screenOf: function (a, b) { return screenOf(a, b); }, pickAt: function (x, y) { return pickAt(x, y); }, flat: flat, setMode: function (m) { setMode(m); }, redraw: function () { drawMap(); }, globe: function () { return globe; } }, get syncKeys() { return (W.NovaInsightCore && W.NovaInsightCore.syncKeys) || []; }, _S: S };
+  W.NovaInsight = { version: '1.6.0', init: function (h) { H = h || {}; }, open: open, close: close, retryWeather: function (id) { loadWeather(id || S.city, true); }, _dbg: { selectCity: function (id) { selectCity(id); }, screenOf: function (a, b) { return screenOf(a, b); }, pickAt: function (x, y) { return pickAt(x, y); }, flat: flat, setMode: function (m) { setMode(m); }, redraw: function () { drawMap(); }, globe: function () { return globe; } }, get syncKeys() { return (W.NovaInsightCore && W.NovaInsightCore.syncKeys) || []; }, _S: S };
 })();
