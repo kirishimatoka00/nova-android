@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.37
+   目前版本：v1.5.38
    最後更新：2026-11-29
 
    版本紀錄：
+   v1.5.38 - App v2.6.179：只改版本號與 NOVA_CHANGELOG（NovaResearch 跟上桌面 nova-research.js v1.5.2～v1.6.2：nova-research-ui.js v1.3.0、nova-research-lab.js v1.0.1；
+            NovaResearch 的模型接線在 index.html v2.6.179，對應桌面 nova-app-main.js v1.41.0）。
    v1.5.37 - App v2.6.178：NovaResearch 進到主對話與完整備份（同桌面 nova-app-main.js v1.39.0～v1.40.0；搭配 nova-research-core.js v1.3.0、nova-research-lab.js v1.0.0、nova-research-ui.js v1.2.0、nova-backup-ext.js v1.0.5）：
             ① 主對話的內建工具多 4 個唯讀工具 research_projects／research_find_recipes／research_results／research_inventory：句子提到配方、批號、庫存、實驗結果、機台、添加劑、色料、CAS 等
                （或工具迴圈被強制啟動）才帶；NovaResearch ⚙ 設定取消勾選的工具一律不帶（localStorage nova_research_main_tools，由 note nrs_settings 鏡像，與桌面同步）。
@@ -214,10 +216,16 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.178';
+        const NOVA_APP_VERSION = '2.6.179';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.179', date: '2026-11-29', notes: [
+                'NovaResearch 可以自己選 AI 模型（⚙ 設定 →「AI 模型」），套用到 AI 助理、情報綜合、SDS 草稿、假說與報告；預設跟隨主對話，設定會與桌面同步。',
+                '材料改成可搜尋的挑選欄（因子的對應材料、基材樹脂、批號的材料）：打字就篩選，名稱、CAS、牌號、供應商都搜得到，右邊 ▾ 可直接列出全部。',
+                '「專案」分頁的專案清單改成可收合的專案總覽，可以搜尋；選了專案自動收起。AI 助理按鈕改成 NOVA 的 ∞ 標誌，可以按住拖到任何位置。',
+                '類別因子的水準可以先只填 0～1 個（之後再補），不到 2 個水準的暫時不參與 DoE 與最佳化。'
+            ] },
             { v: '2.6.178', date: '2026-11-29', notes: [
                 'NovaResearch 跟上桌面版：新分頁「設備」（機台能力範圍、狀態與校正）；實驗多「配方（自動編號）」「機台」「批量」，自動算每公斤成本、總 phr 與加權性質，超出機台能力標紅、超出容許範圍標黃，並提醒庫存不足、批號過期、GHS 與受限物質。',
                 '材料可以管理批號（數量、有效期限、位置），實驗完成時依批量自動扣庫存（先到期的先用），也能退回；另有 🎯 Goal Seek（反推成分用量）、📥 匯入分光儀／拉力機資料、📈 結果圖表、配方 SDS 草稿、🕘 版本紀錄（可還原）。',

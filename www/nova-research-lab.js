@@ -1,4 +1,4 @@
-/* nova-research-lab.js — v1.0.0 (2026-11-29)
+/* nova-research-lab.js — v1.0.1 (2026-11-29)
  * NovaResearch 手機版「研發計算層」：移植桌面 nova-research.js v1.4.0～v1.5.1 的純邏輯部分（不碰 DOM），介面在 nova-research-ui.js v1.2.0。
  * 內容：設備庫（能力範圍、狀態與校正、機台限制的因子範圍）、版本紀錄（存檔時記下前後值）、工作表計算（每公斤成本、總 phr、加權性質、容許範圍、Goal Seek）、
  *       庫存（批號、有效期限、依批量扣量／退回、即時 GHS 與受限物質）、配方編號與配方一覽、儀器資料（CSV／TXT 表頭與欄位判斷、樣品對應、重複試片合併）、
@@ -8,6 +8,8 @@
  *   所以兩邊經 NOVA_Research_Sync.json 同步後可以互相接著用。
  * 用法：NovaResearchLab.bind({ S: 介面狀態, P: 取得目前專案的函式, C: NovaResearchCore })；S 需要 materials／experiments／equipment／lots／notesAll／rsl／projects。
  * 版本紀錄
+ *   v1.0.1 2026-11-29  App v2.6.179（對標桌面 nova-research.js v1.5.2）：factorsWithEq 不再送出水準不到 2 個的類別因子（DoE／最佳化引擎需要至少 2 個水準）；
+ *                      AI 助理的 add_experiments 動作，只有 1 個水準的類別因子沒給值時自動填那個值。
  *   v1.0.0 2026-11-29  App v2.6.178：首版，對標桌面 nova-research.js v1.5.1、nova_research.py v1.3.0。
  *                      桌面有、手機版沒做的：批號／實驗／材料的 CSV 匯入匯出（手機版本來就沒有 CSV）、本機 Python（scikit-learn）路徑。
  */
@@ -72,7 +74,7 @@
   // 選了「限定機台」時，數值因子的範圍＝專案範圍 ∩ 機台能力；回傳 { factors, rows:[{name, proj, cap, use}], bad:[] }
   function factorsWithEq(p, eqId) {
     var eq = eqById(eqId), bad = [], rows = [];
-    var fs = (p.factors || []).map(function (f) {
+    var fs = (p.factors || []).filter(function (f) { return f.kind !== 'cat' || (f.levels || []).length >= 2; }).map(function (f) {   // v1.0.1：水準不到 2 個的類別因子不參與
       if (f.kind === 'cat' || !eq) return clone(f);
       var l = limitFor(eq, f.name), lo = f.low, hi = f.high;
       if (l) { if (l.min != null && (lo == null || l.min > lo)) lo = l.min; if (l.max != null && (hi == null || l.max < hi)) hi = l.max; }
@@ -482,12 +484,13 @@
   function aiRows(p, a) {
     var names = {}; (p.factors || []).forEach(function (f) { names[f.name] = f; });
     var rows = (a.rows || []).map(function (r) { var o = {}; Object.keys(r.inputs || {}).forEach(function (k) { if (names[k]) o[k] = names[k].kind === 'cat' ? String(r.inputs[k]) : num(r.inputs[k]); }); return { inputs: o, notes: r.notes || '' }; }).filter(function (r) { return Object.keys(r.inputs).length; });
+    rows.forEach(function (r) { (p.factors || []).forEach(function (f) { if (f.kind === 'cat' && (f.levels || []).length === 1 && r.inputs[f.name] == null) r.inputs[f.name] = f.levels[0]; }); });   // v1.0.1
     var warn = rows.map(function (r, k) { var tv = Object.keys(tolViolations(p, r.inputs)); return tv.length ? '第 ' + (k + 1) + ' 筆超出容許範圍：' + tv.join('、') : ''; }).filter(Boolean);
     return { rows: rows, warn: warn };
   }
 
   root.NovaResearchLab = {
-    version: '1.0.0', bind: bind, makeStore: makeStore,
+    version: '1.0.1', bind: bind, makeStore: makeStore,
     util: { num: num, r3: r3, dateStr: dateStr, dtStr: dtStr, normName: normName, upsert: upsert, sortedExps: sortedExps, isColor: isColor, deTarget: deTarget, expDE: expDE },
     eq: { TYPES: EQ_TYPES, STATUS: EQ_STATUS, label: eqLabel, byId: eqById, parseLimits: parseLimits, limitsText: limitsText, limitFor: limitFor, fmtRange: fmtRange, violations: eqViolations, issues: eqIssues, capable: eqCapable, factorsWithEq: factorsWithEq, aiContext: eqAiContext },
     hist: { snapSet: snapSet, snapAll: snapAll, withHist: withHist, diff: histDiff, label: histFieldLabel, val: histVal, revert: histRevert },

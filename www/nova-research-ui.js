@@ -1,10 +1,20 @@
-/* nova-research-ui.js — v1.2.0 (2026-11-29)
+/* nova-research-ui.js — v1.3.0 (2026-11-29)
  * NovaResearch（研發情報 × 實驗系統）手機版介面。引擎與儲存在 nova-research-core.js，雲端同步在 nova-datasync.js（檔名 NOVA_Research_Sync.json，與桌面互通）。
  * 入口：+選單「研發」鈕 → 全螢幕 #nrs-win（含安全區；Android 返回鍵先關抽屜、再關視窗）。
  * 手機版版面：頂列（返回／專案切換／同步／設定）＋橫向膠囊分頁（專案／情報／監看／材料／實驗／最佳化／報告）；內容一律單欄卡片；
  *   新增與編輯都用底部抽屜；實驗工作表改成「每筆實驗一張可編輯卡片」（輸入離開焦點即存檔）；觸控目標 ≥44px；桌面 hover 提示改成點一下展開。
  * 注入：NovaResearchUI.init({ llm({system,user,timeoutMs}), toast(msg,ms), saveNote({title,html}) })。沒有 llm 時情報摘要與報告生成按鈕會提示「模型尚未就緒」。
  * 版本紀錄
+ *   v1.3.0 2026-11-29  App v2.6.179：移植桌面 nova-research.js v1.5.2～v1.6.2（搭配 nova-research-lab.js v1.0.1）：
+ *                      ① v1.5.2 類別因子的水準可以 0～1 個（不再擋存檔，只提醒）；實驗卡片沒有水準的類別因子改成可自由填寫；不到 2 個水準的類別因子不送進 DoE／最佳化，
+ *                         只有 1 個水準的，從 DoE／建議／AI 助理加入實驗時自動填那個值。
+ *                      ② v1.5.3 ⚙ 設定多「AI 模型」：NovaResearch 所有 AI 功能（AI 助理、情報綜合、SDS、假說與報告…）用哪個模型；存在 nrs_settings 的 aiModel，與桌面同步；
+ *                         空白＝跟隨主對話；這台手機沒有那家的金鑰時自動跟隨主對話。init 多吃 models()／defaultModel()，llm() 會帶 o.model（index.html v2.6.179 接線）。
+ *                      ③ v1.6.1／v1.6.2 材料與專案改成可搜尋的挑選欄（因子的對應材料、基材樹脂、批號的材料）：打字即篩選，名稱、CAS、牌號、供應商、類別都搜得到，多個關鍵字用空白分開；
+ *                         右側 ▾ 不打字直接列出完整清單（最多 300 筆）。手機版清單直接在底部視窗裡展開。
+ *                      ④ v1.6.2「專案」分頁的專案清單改成可收合的「專案總覽」（平時一行，顯示目前專案）＋搜尋；選了專案自動收起，還沒選專案時預設展開。
+ *                      ⑤ v1.6.0／v1.6.2 AI 助理按鈕改成 NOVA 的 ∞ logo（AI 思考中轉紅並加速），可以按住拖曳到畫面任何位置，位置記在這台手機（nova_research_fab_pos，不同步）；面板打開時按鈕隱藏，標題帶小 logo、顯示目前使用的模型。
+ *                      桌面 v1.6.0 的左側導覽列、v1.6.2 的側欄收合與表格下拉寬度是桌面版面，手機不適用。
  *   v1.2.0 2026-11-29  App v2.6.178：移植桌面 nova-research.js v1.4.0～v1.5.1（邏輯在新檔 nova-research-lab.js v1.0.0；同步的資料格式與桌面相同）：
  *                      ① 新分頁「設備」：機台、類型、狀態、校正日期、能力範圍（參數名稱對應專案的數值因子）；② 專案：因子多「對應材料／角色（成分／加工條件）／容許上下限」，
  *                         新卡片「配方計算與庫存」（phr／wt%、基材樹脂、完成時自動扣庫存、加權性質計算欄）；③ 材料：性質欄、📦 批號（數量、有效期限、位置）、過期與 30 天內到期清單；
@@ -113,14 +123,19 @@
   ].join('\n');
   function ensureDom() {
     if ($('nrs-win')) return;
-    var st = D.createElement('style'); st.textContent = CSS + AI_CSS; D.head.appendChild(st);
+    var st = D.createElement('style'); st.textContent = CSS + AI_CSS + LOGO_CSS; D.head.appendChild(st);
     var w = D.createElement('div'); w.id = 'nrs-win';
-    w.innerHTML = '<div class="hd"><button class="ib" data-act="close" aria-label="返回">‹</button><div class="ttl" id="nrs-ttl" data-act="projsheet">NovaResearch</div><button class="ib" data-act="sync" aria-label="同步" id="nrs-syncb">⟳</button><button class="ib" data-act="settings" aria-label="設定">⚙</button></div><div class="tabs" id="nrs-tabs"></div><div class="body" id="nrs-body"></div>' + AI_HTML;
+    w.innerHTML = '<div class="hd"><button class="ib" data-act="close" aria-label="返回">‹</button><div class="ttl" id="nrs-ttl" data-act="projsheet">NovaResearch</div><button class="ib" data-act="sync" aria-label="同步" id="nrs-syncb">⟳</button><button class="ib" data-act="settings" aria-label="設定">⚙</button></div><div class="tabs" id="nrs-tabs"></div><div class="body" id="nrs-body"></div>' + AI_HTML_FN();
     D.body.appendChild(w);
     var sh = D.createElement('div'); sh.id = 'nrs-sheet'; sh.innerHTML = '<div class="box" id="nrs-box"></div>'; D.body.appendChild(sh);
     sh.addEventListener('click', function (e) { if (e.target === sh) closeTop(); });
     w.addEventListener('click', onClick);
     w.addEventListener('change', onChange);
+    w.addEventListener('input', function (e) {   // v1.3.0：專案搜尋即時篩選
+      var el = e.target; if (!el || el.getAttribute('data-chg') !== 'projq') return;
+      S.view.projQ = el.value; var tk = el.value.toLowerCase().split(/\s+/).filter(Boolean);
+      w.querySelectorAll('[data-act="selproj"][data-hay]').forEach(function (it) { var hy = it.getAttribute('data-hay'); it.style.display = !tk.length || tk.every(function (t) { return hy.indexOf(t) >= 0; }) ? '' : 'none'; });
+    });
   }
 
   /* ───────── 底部抽屜／表單 ───────── */
@@ -139,11 +154,13 @@
       var inp;
       if (f.type === 'select') inp = '<select class="in" data-k="' + f.k + '">' + f.options.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(f.value) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>';
       else if (f.type === 'area') inp = '<textarea class="in" data-k="' + f.k + '" placeholder="' + esc(f.ph || '') + '">' + esc(f.value == null ? '' : f.value) + '</textarea>';
+      else if (f.type === 'pick') return pickHtml(f);   // v1.3.0
       else if (f.type === 'check') return '<label class="ck"><input type="checkbox" data-k="' + f.k + '"' + (f.value ? ' checked' : '') + '> ' + esc(f.label) + '</label>';   // v1.2.0
       else inp = '<input class="in" data-k="' + f.k + '" type="' + (f.type || 'text') + '"' + (f.type === 'number' ? ' inputmode="decimal" step="any"' : '') + ' value="' + esc(f.value == null ? '' : f.value) + '" placeholder="' + esc(f.ph || '') + '">';
       return '<label class="f">' + esc(f.label) + inp + '</label>';
     }).join('') + '<div class="acts"><button class="btn" data-sa="cancel">取消</button><button class="btn pri" data-sa="ok">' + esc(ok || '確定') + '</button></div>';
     return sheet(h, function (box) {
+      pickWire(box);
       box.onclick = function (e) {
         var a = e.target.closest('[data-sa]'); if (!a) return;
         if (a.getAttribute('data-sa') === 'cancel') return closeTop();
@@ -180,9 +197,7 @@
 
   /* ───────── ① 專案 ───────── */
   function rProj() {
-    var h = '<div class="card"><h3>專案</h3>' + (S.projects.length ? S.projects.map(function (x) {
-      return '<div class="li" data-act="selproj" data-id="' + esc(x.id) + '" style="min-height:44px"><b>' + (x.id === S.pid ? '✔ ' : '') + esc(x.name) + '</b><div class="sm mut">' + esc((DOMAINS.filter(function (d) { return d[0] === x.domain; })[0] || [0, ''])[1]) + ' · ' + esc(x.stage || '') + ' · 更新 ' + ago(x.updated) + '</div></div>';
-    }).join('') : '<div class="mut">還沒有專案。</div>') + '<div class="row" style="margin-top:10px"><button class="btn pri" data-act="newproj">＋ 新專案</button></div></div>';
+    var h = projOverviewHtml();   // v1.3.0：可收合的專案總覽＋搜尋
     var p = P(); if (!p) return h;
     var hyps = p.hypotheses || [], decided = hyps.filter(function (x) { return x.outcome === 'confirmed' || x.outcome === 'refuted'; });
     h += '<div class="card"><h3>專案設定</h3><button class="btn" data-act="editproj" style="width:100%">✎ 編輯名稱／階段／領域／目標／備註</button><div class="sm mut" style="margin-top:8px">階段：' + esc(p.stage || '') + (p.polymer ? ' · 基材：' + esc(p.polymer) : '') + (p.goal ? '<br>目標：' + esc(p.goal) : '') + '</div></div>';
@@ -217,13 +232,13 @@
     var s = await ST.put('project', { name: v.name.trim(), goal: '', domain: t ? t.domain : 'additive', polymer: t ? t.polymer : '', stage: STAGES[0], notes: '', factors: t ? clone(t.factors) : [], targets: t ? clone(t.targets) : [], hypotheses: [], refLab: null });
     S.projects.unshift(s); selectProj(s.id); S.tab = 'proj'; render();
   }
-  function selectProj(id) { S.pid = id; try { W.localStorage.setItem('nrs_last_pid', id); } catch (e) { /* */ } S.doe = null; S.opt = null; S.report = null; S.view.recFilter = ''; S.view.ch = {}; AI.chat = null; }
+  function selectProj(id) { S.view.projOpen = false; S.pid = id; try { W.localStorage.setItem('nrs_last_pid', id); } catch (e) { /* */ } S.doe = null; S.opt = null; S.report = null; S.view.recFilter = ''; S.view.ch = {}; AI.chat = null; }
   async function editFactor(i) {
     var p = P(), f = i == null ? { kind: 'num' } : p.factors[i], mats = S.materials.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'zh-Hant'); });
     var auto = Lb().calc.isIng(Object.assign({}, f, { role: '' })) ? '成分' : '加工條件';
     var v = await form(i == null ? '新增因子' : '編輯因子', [{ k: 'name', label: '名稱', value: f.name }, { k: 'kind', label: '類型', type: 'select', value: f.kind || 'num', options: [['num', '數值'], ['cat', '類別']] },
       { k: 'unit', label: '單位（數值）', value: f.unit }, { k: 'low', label: '下限（數值）', type: 'number', value: f.low }, { k: 'high', label: '上限（數值）', type: 'number', value: f.high }, { k: 'levels', label: '水準（類別，用逗號分隔）', value: (f.levels || []).join(',') },
-      { k: 'matId', label: '對應材料（成分要連到材料庫才算得到成本、扣量與法規快篩）', type: 'select', value: f.matId || '', options: [['', '—']].concat(mats.map(function (m) { return [m.id, m.name]; })) },
+      { k: 'matId', label: '對應材料（成分要連到材料庫才算得到成本、扣量與法規快篩）', type: 'pick', src: 'mat', value: f.matId || '' },
       { k: 'role', label: '角色（成分會算進成本、總 phr、加權性質與扣量）', type: 'select', value: f.role || '', options: [['', '自動（' + auto + '）'], ['ing', '成分'], ['proc', '加工條件']] },
       { k: 'tolMin', label: '容許下限（超出會標黃；空白＝用下限）', type: 'number', value: f.tolMin }, { k: 'tolMax', label: '容許上限（空白＝用上限）', type: 'number', value: f.tolMax }], '儲存');
     if (!v) return; if (!v.name.trim()) return toast('名稱不可空白');
@@ -233,8 +248,10 @@
     if (v.kind === 'cat') { d.levels = v.levels.split(/[,，]/).map(function (x) { return x.trim(); }).filter(Boolean); }
     else { d.unit = v.unit; d.low = num(v.low); d.high = num(v.high); if (num(v.tolMin) != null) d.tolMin = num(v.tolMin); else delete d.tolMin; if (num(v.tolMax) != null) d.tolMax = num(v.tolMax); else delete d.tolMax; }
     var np = clone(p); np.factors = np.factors || []; if (i == null) np.factors.push(d); else np.factors[i] = d;
-    try { C.doe(np.factors, 'lhs', 2, 1); } catch (e) { return toast(e.message, 4500); }
+    var thick = np.factors.filter(function (x) { return x.kind !== 'cat' || (x.levels || []).length >= 2; });   // v1.3.0：類別水準可以 0～1 個（之後再補），只檢查其餘因子
+    if (thick.length) { try { C.doe(thick, 'lhs', 2, 1); } catch (e) { return toast(e.message, 4500); } }
     await saveProj(np);
+    var th = thinCats(np); if (th.length) toast('類別因子「' + th.map(function (x) { return x.name; }).join('、') + '」不到 2 個水準，DoE 與最佳化暫時不會把它當變數', 5500);
   }
   async function editTarget(i) {
     var p = P(), t = i == null ? { goal: 'max', weight: 1 } : p.targets[i];
@@ -444,7 +461,7 @@
         (viol.length ? '<div class="sm" style="color:var(--bad)">超出「' + esc(eq.name) + '」能力：' + esc(viol.map(function (x) { return x.factor + ' ' + x.value + '（' + L.eq.fmtRange(x.limit) + '）'; }).join('；')) + '</div>' : '') + (iss.length ? chipsHtml(iss, 'warn') : '') + (e.eq && !eq ? '<span class="chip warn">機台已刪除</span>' : '') +
         (fs.length ? '<div class="sm mut" style="margin:6px 0 4px">輸入（配方／條件）</div><div class="g2">' + fs.map(function (f) {
           var v = e.inputs && e.inputs[f.name], vv = vmap[f.name], tv = tolv[f.name], st = vv ? ' style="border-color:var(--bad);background:rgba(248,113,113,.12)"' : tv ? ' style="border-color:var(--wn);background:rgba(251,191,36,.12)"' : '';
-          return '<label class="f">' + esc(f.name) + (f.unit ? ' (' + esc(f.unit) + ')' : '') + (f.kind === 'cat' ? '<select class="in" data-chg="exp" data-s="in" data-n="' + esc(f.name) + '"><option value=""></option>' + (f.levels || []).map(function (l) { return '<option' + (v === l ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join('') + '</select>' : '<input class="in"' + st + ' inputmode="decimal" data-chg="exp" data-s="in" data-n="' + esc(f.name) + '" value="' + esc(v == null ? '' : v) + '">') +
+          return '<label class="f">' + esc(f.name) + (f.unit ? ' (' + esc(f.unit) + ')' : '') + (f.kind === 'cat' && !(f.levels || []).length ? '<input class="in" data-chg="exp" data-s="in" data-n="' + esc(f.name) + '" value="' + esc(v == null ? '' : v) + '" placeholder="（還沒設水準，可自由填寫）">' : f.kind === 'cat' ? '<select class="in" data-chg="exp" data-s="in" data-n="' + esc(f.name) + '"><option value=""></option>' + (f.levels || []).map(function (l) { return '<option' + (v === l ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join('') + '</select>' : '<input class="in"' + st + ' inputmode="decimal" data-chg="exp" data-s="in" data-n="' + esc(f.name) + '" value="' + esc(v == null ? '' : v) + '">') +
             (vv ? '<span style="color:var(--bad)">超出機台 ' + esc(L.eq.fmtRange(vv.limit)) + '</span>' : tv ? '<span style="color:var(--wn)">超出容許 ' + tv.lo + '～' + tv.hi + '</span>' : '') + '</label>';
         }).join('') + '</div>' : '') +
         (ts.length ? '<div class="sm mut" style="margin-bottom:4px">輸出（量測結果）</div><div class="g2">' + ts.map(function (t) { var v = e.outputs && e.outputs[t.name]; return '<label class="f" style="color:var(--ac)">' + esc(t.name) + (t.unit ? ' (' + esc(t.unit) + ')' : '') + '<input class="in" inputmode="decimal" data-chg="exp" data-s="out" data-n="' + esc(t.name) + '" value="' + esc(v == null ? '' : v) + '"></label>'; }).join('') + '</div>' : '') +
@@ -468,7 +485,7 @@
     var L = Lb(), p = P(); if (!p) return [];
     var made = [];
     for (var i = 0; i < rows.length; i++) {
-      var inputs = {}; (p.factors || []).forEach(function (f) { if (rows[i][f.name] != null) inputs[f.name] = rows[i][f.name]; });
+      var inputs = {}; (p.factors || []).forEach(function (f) { if (rows[i][f.name] != null) inputs[f.name] = rows[i][f.name]; else if (f.kind === 'cat' && (f.levels || []).length === 1 && Object.keys(rows[i]).length) inputs[f.name] = f.levels[0]; });   // v1.3.0：只有 1 個水準的自動填
       var rc = L.recipe.forInputs(p, inputs, '');   // 成分一樣就沿用同一個配方號
       made.push(await saveExp({ pid: p.id, name: nextExpName(), date: dateStr(), status: status || 'planned', inputs: inputs, outputs: {}, lab: null, source: source || 'manual', notes: '', recipe: rc, recipeAuto: !!rc, eq: eqId || '' }));
     }
@@ -519,6 +536,7 @@
       if (!fe.factors) h += '<div class="sm" style="color:var(--bad);margin-top:6px">這台機台做不到專案設定的範圍：' + esc(fe.bad.join('；')) + '</div>';
       h += fe.rows.map(function (r) { return '<div class="li sm"><b>' + esc(r.name) + '</b>　專案 ' + esc(r.proj) + '　機台 ' + esc(r.cap) + '　→ <b' + (r.narrowed ? ' style="color:var(--wn)"' : '') + '>' + esc(r.use) + '</b></div>'; }).join('');
     } else if (S.equipment.length) h += '<div class="sm mut" style="margin-top:6px">不限定時，每組建議會列出「做得到的機台」（能力範圍涵蓋、狀態可用）。</div>';
+    var thin = thinCats(p); if (thin.length) h += '<div class="sm" style="color:var(--wn);margin-top:6px">類別因子「' + thin.map(function (f) { return esc(f.name); }).join('、') + '」不到 2 個水準，這次的 DoE 與最佳化不會把它當變數' + (thin.some(function (f) { return (f.levels || []).length === 1; }) ? '；只有 1 個水準的，加入實驗時會自動填那個值' : '') + '。</div>';   // v1.3.0
     var usedEq = {}; projExps().forEach(function (e) { if (e.eq && e.outputs && Object.keys(e.outputs).length) usedEq[e.eq] = 1; });
     if (Object.keys(usedEq).length > 1) h += '<div class="sm mut" style="margin-top:6px">已完成的實驗用了 ' + Object.keys(usedEq).length + ' 台不同機台。如果機台本身會影響結果，建議在專案加一個類別因子「機台」，模型才分得出差異。</div>';
     h += '</div><div class="card"><h3>① 實驗設計（DoE）</h3><div class="g2"><label class="f">方法<select class="in" id="do-m"><option value="lhs">拉丁超立方（探索）</option><option value="factorial">全因子</option><option value="ccd">面心中心複合</option></select></label><label class="f">組數（拉丁超立方）<input class="in" id="do-n" inputmode="numeric" value="12"></label></div>' +
@@ -638,7 +656,7 @@
     var mats = S.materials.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'zh-Hant'); });
     var v = await form('配方計算與庫存', [
       { k: 'basis', label: '配方基準', type: 'select', value: p.basis === 'wt' ? 'wt' : 'phr', options: [['phr', 'phr（樹脂＝100 份）'], ['wt', 'wt%（成分是重量百分比，樹脂補足 100%）']] },
-      { k: 'resin', label: '基材樹脂（材料庫）', type: 'select', value: p.resinMatId || '', options: [['', '（不指定：樹脂不計成本與扣量）']].concat(mats.map(function (m) { return [m.id, m.name]; })) },
+      { k: 'resin', label: '基材樹脂（材料庫；不指定＝樹脂不計成本與扣量）', type: 'pick', src: 'mat', value: p.resinMatId || '' },
       { k: 'autod', label: '實驗變成「完成」時，依「批量（kg）」自動扣庫存（先用指定批號，沒指定就先到期的先用）', type: 'check', value: p.autoDeduct !== false }], '儲存');
     if (!v) return;
     await saveProj(Object.assign(clone(p), { basis: v.basis, resinMatId: v.resin, autoDeduct: !!v.autod }));
@@ -674,7 +692,7 @@
   async function editLot(id, matId) {
     var L = Lb(), l = id ? clone(S.lots.filter(function (x) { return x.id === id; })[0] || {}) : { matId: matId, unit: (L.calc.matById(matId) || {}).unit || 'kg', received: dateStr() };
     var v = await form(id ? '編輯批號' : '新增批號', [
-      { k: 'matId', label: '材料', type: 'select', value: l.matId || '', options: S.materials.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'zh-Hant'); }).map(function (m) { return [m.id, m.name + (m.cas ? '（' + m.cas + '）' : '')]; }) },
+      { k: 'matId', label: '材料', type: 'pick', src: 'mat', value: l.matId || '' },
       { k: 'lotNo', label: '批號', value: l.lotNo }, { k: 'qty', label: '數量', type: 'number', value: l.qty }, { k: 'unit', label: '單位（kg／g／t／lb）', value: l.unit || 'kg' },
       { k: 'received', label: '進貨日期（YYYY-MM-DD）', value: l.received }, { k: 'expiry', label: '有效期限（YYYY-MM-DD；過期會在實驗與材料標紅）', value: l.expiry },
       { k: 'supplierLot', label: '供應商批號', value: l.supplierLot }, { k: 'location', label: '存放位置', value: l.location }, { k: 'notes', label: '備註', type: 'area', value: l.notes }], '儲存');
@@ -814,13 +832,14 @@
   function aiPanel() { return $('nrs-ai'); }
   function aiOpen(on) {
     var pn = aiPanel(); if (!pn) return;
-    AI.open = on; pn.classList.toggle('on', on);
-    if (on) { AI.chat = Lb().ai.chatFor(); aiRender(); pushLayer(function () { AI.open = false; pn.classList.remove('on'); }); setTimeout(function () { var t = $('nrs-ai-in'); if (t) t.focus(); }, 60); }
+    AI.open = on; pn.classList.toggle('on', on); var fb = $('nrs-ai-fab'); if (fb) fb.classList.toggle('on', on);   // v1.3.0：面板打開時按鈕隱藏
+    if (on) { AI.chat = Lb().ai.chatFor(); aiRender(); pushLayer(function () { AI.open = false; pn.classList.remove('on'); var fb2 = $('nrs-ai-fab'); if (fb2) fb2.classList.remove('on'); }); setTimeout(function () { var t = $('nrs-ai-in'); if (t) t.focus(); }, 60); }
   }
   function aiMd(s) { return esc(s).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>'); }
   function aiRender() {
     var box = $('nrs-ai-msgs'); if (!box || !AI.chat) return; var L = Lb(), p = P();
-    $('nrs-ai-ttl').textContent = '💬 AI 研發助理' + (p ? '｜' + p.name : '');
+    $('nrs-ai-ttl').textContent = 'AI 研發助理' + (p ? '｜' + p.name : ''); var mt = $('nrs-ai-model'); if (mt) mt.textContent = '模型：' + researchModelText() + '；建議的動作要按按鈕才執行';
+    var wn = $('nrs-win'); if (wn) wn.classList.toggle('nrs-ai-busy', !!AI.busy);
     box.innerHTML = (AI.chat.msgs.length ? '' : '<div class="sm mut" style="padding:8px">可以問：「F3 跟 F5 哪個比較划算？」「有沒有其他專案用過 Irganox 1010 加 HALS？」「下一批建議做什麼？」「哪些批號快過期，會影響哪些配方？」</div>') +
       AI.chat.msgs.map(function (m, i) {
         if (m.role === 'user') return '<div class="nrs-ai-u">' + esc(m.text) + '</div>';
@@ -855,12 +874,11 @@
       toast('✅ 已新增 ' + made.length + ' 筆，到「實驗」分頁查看'); render();
     }
   }
-  var AI_HTML = '<button id="nrs-ai-fab" data-act="aiopen" aria-label="AI 研發助理">💬 AI 助理</button>' +
-    '<div id="nrs-ai"><div class="hd"><b id="nrs-ai-ttl" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">💬 AI 研發助理</b><button class="btn sm" data-act="aiclear">清除</button><button class="ib" data-act="aiclose" aria-label="關閉">✕</button></div>' +
+  var AI_HTML_FN = function () { return '<button id="nrs-ai-fab" data-act="aiopen" aria-label="AI 研發助理">' + aiLogoSvg() + '</button>' +
+    '<div id="nrs-ai"><div class="hd">' + aiLogoSvg() + '<b id="nrs-ai-ttl" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">💬 AI 研發助理</b><button class="btn sm" data-act="aiclear">清除</button><button class="ib" data-act="aiclose" aria-label="關閉">✕</button></div>' +
     '<div id="nrs-ai-msgs"></div><div style="padding:8px 10px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--bd)"><textarea id="nrs-ai-in" class="in" rows="3" placeholder="問目前專案、配方、庫存、其他專案…"></textarea>' +
-    '<div class="row" style="margin-top:6px"><span class="sm mut" style="flex:1">會讀目前專案資料；建議的動作要按按鈕才執行</span><button class="btn pri" data-act="aisend">送出</button></div></div></div>';
-  var AI_CSS = '#nrs-ai-fab{position:absolute;right:14px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:5;border:0;border-radius:22px;min-height:44px;padding:0 16px;background:var(--ac);color:#fff;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.35)}' +
-    '#nrs-ai{position:absolute;inset:0;z-index:6;background:var(--b);display:none;flex-direction:column}#nrs-ai.on{display:flex}#nrs-ai .hd{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--bd)}' +
+    '<div class="row" style="margin-top:6px"><span class="sm mut" id="nrs-ai-model" style="flex:1">會讀目前專案資料；建議的動作要按按鈕才執行</span><button class="btn pri" data-act="aisend">送出</button></div></div></div>'; };
+  var AI_CSS = '#nrs-ai{position:absolute;inset:0;z-index:6;background:var(--b);display:none;flex-direction:column}#nrs-ai.on{display:flex}#nrs-ai .hd{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--bd)}' +
     '#nrs-ai-msgs{flex:1;overflow-y:auto;padding:10px;-webkit-overflow-scrolling:touch}.nrs-ai-u{background:var(--c2);border-radius:12px;padding:8px 10px;margin:6px 0 6px 40px;white-space:pre-wrap}.nrs-ai-a{border-left:3px solid var(--ac);padding:4px 10px;margin:8px 0;line-height:1.55}' +
     '#nrs-sheet .chip{display:inline-block;padding:2px 9px;border-radius:10px;border:1px solid var(--bd);font-size:12px;margin:0 4px 4px 0}#nrs-sheet .chip.bad{color:#f87171;border-color:#f87171}#nrs-sheet .chip.warn{color:#fbbf24;border-color:#fbbf24}' +
     '#nrs-sheet .li{padding:10px 0;border-top:1px solid var(--bd)}#nrs-sheet .sm{font-size:12px}#nrs-sheet .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}#nrs-sheet .btn.sm{min-height:36px;padding:0 10px;font-size:13px}' +
@@ -871,6 +889,122 @@
   function settingsNote() { return S.notesAll.filter(function (n) { return n && n.id === 'nrs_settings'; })[0] || null; }
   function mainToolsFrom(n) { var o = {}, src = (n && n.mainTools) || {}; MAIN_TOOLS.forEach(function (t) { o[t[0]] = src[t[0]] !== false; }); return o; }
 
+
+  /* ═════════ v1.3.0：移植桌面 nova-research.js v1.5.2～v1.6.2 ═════════ */
+  /* v1.5.3：NovaResearch 的 AI 模型（⚙ 設定；存在 nrs_settings 的 aiModel，跟著同步與完整備份；空白＝跟隨主對話；這台沒有那家金鑰時自動跟隨主對話） */
+  function modelList() { try { return (H.models && H.models()) || []; } catch (e) { return []; } }
+  function modelLabel(v) { var m = modelList().filter(function (x) { return x.value === v; })[0]; return m ? m.label : (v || ''); }
+  function researchModelSetting() { var n = settingsNote() || S.settingsLast; return (n && n.aiModel) || ''; }
+  function researchModel() { var v = researchModelSetting(); if (!v) return ''; var list = modelList(); return !list.length || list.some(function (x) { return x.value === v; }) ? v : ''; }
+  function researchModelText() {
+    var v = researchModelSetting(), eff = researchModel(), dm = ''; try { dm = H.defaultModel ? H.defaultModel() : ''; } catch (e) { /* */ }
+    if (!v) return '跟隨主對話（目前：' + (modelLabel(dm) || '未知') + '）';
+    return eff ? modelLabel(eff) : modelLabel(v) + ' 在這台手機不可用（沒有金鑰），暫時跟隨主對話（' + (modelLabel(dm) || '未知') + '）';
+  }
+  /* v1.5.2：水準不到 2 個的類別因子不送進 DoE／最佳化 */
+  function thinCats(p) { return ((p && p.factors) || []).filter(function (f) { return f.kind === 'cat' && (f.levels || []).length < 2; }); }
+
+  /* v1.6.1／v1.6.2：可搜尋的挑選欄（材料、專案）。手機版直接在底部視窗裡展開清單（不浮動）；右側 ▾ 不打字也能列出完整清單 */
+  var PSRC = {
+    mat: { list: function () { return S.materials.slice().sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hant'); }); },
+      byId: function (id) { return S.materials.filter(function (x) { return x.id === id; })[0]; },
+      sub: function (x) { return [x.cas && 'CAS ' + x.cas, x.grade, x.supplier, x.cls].filter(Boolean).join(' · '); },
+      hay: function (x) { return [x.name, x.cas, x.grade, x.supplier, x.cls, x['function'], x.domain].filter(Boolean).join(' ').toLowerCase(); },
+      ph: '搜尋名稱／CAS／牌號／供應商，或按 ▾', gone: '（材料已刪除）', empty: '材料庫還沒有材料' },
+    proj: { list: function () { return S.projects.slice().sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); }); },
+      byId: function (id) { return S.projects.filter(function (x) { return x.id === id; })[0]; },
+      sub: function (x) { return [(DOMAINS.filter(function (d) { return d[0] === x.domain; })[0] || [0, ''])[1], x.stage, x.polymer].filter(Boolean).join(' · '); },
+      hay: function (x) { return [x.name, x.domain, (DOMAINS.filter(function (d) { return d[0] === x.domain; })[0] || [0, ''])[1], x.stage, x.polymer, x.goal, x.notes].filter(Boolean).join(' ').toLowerCase(); },
+      ph: '搜尋專案名稱、樹脂、目標…', gone: '（已刪除）', empty: '還沒有專案' } };
+  function pickMatch(src, q, all) {
+    var S0 = PSRC[src], toks = String(q || '').toLowerCase().split(/\s+/).filter(Boolean), list = S0.list();
+    var hits = toks.length ? list.filter(function (x) { var h = S0.hay(x); return toks.every(function (t) { return h.indexOf(t) >= 0; }); }) : list;
+    if (toks.length) { var t0 = toks[0]; hits.sort(function (a, b) { var sa = (String(a.name || '').toLowerCase().indexOf(t0) === 0 || a.cas === q.trim()) ? 0 : 1, sb = (String(b.name || '').toLowerCase().indexOf(t0) === 0 || b.cas === q.trim()) ? 0 : 1; return sa - sb; }); }
+    var cap = all || !toks.length ? 300 : 60;
+    return { items: hits.slice(0, cap), more: Math.max(0, hits.length - cap), total: hits.length };
+  }
+  function pickHtml(f) {   // form 欄位 type:'pick'（src: 'mat'|'proj'）
+    var S0 = PSRC[f.src], cur = f.value ? S0.byId(f.value) : null;
+    return '<label class="f">' + esc(f.label) + '<div class="row" style="flex-wrap:nowrap;margin-top:4px"><input class="in" data-pick="' + f.k + '" data-src="' + f.src + '" placeholder="' + esc(S0.ph) + '" value="' + esc(cur ? cur.name : (f.value ? S0.gone : '')) + '" autocomplete="off" style="flex:1">' +
+      '<button type="button" class="btn" data-pickall="' + f.k + '" aria-label="展開完整清單" style="flex:none;min-width:44px">▾</button></div><input type="hidden" data-k="' + f.k + '" value="' + esc(f.value || '') + '"><div class="nrs-pl" data-pl="' + f.k + '"></div></label>';
+  }
+  function pickWire(box) {
+    function list(inp, all) {
+      var k = inp.getAttribute('data-pick'), src = inp.getAttribute('data-src'), pl = box.querySelector('[data-pl="' + k + '"]'), S0 = PSRC[src];
+      var r = pickMatch(src, all ? '' : inp.value, all);
+      pl.innerHTML = (r.items.length ? '<div class="nrs-pi" data-pv="" data-pk="' + k + '"><span class="mut">—（不指定）</span></div>' + r.items.map(function (x) { var sb = S0.sub(x); return '<div class="nrs-pi" data-pv="' + esc(x.id) + '" data-pk="' + k + '"><b>' + esc(x.name) + '</b>' + (sb ? '<div class="sm mut">' + esc(sb) + '</div>' : '') + '</div>'; }).join('') : '<div class="sm mut" style="padding:8px">' + (S0.list().length ? '找不到符合的' : esc(S0.empty)) + '</div>') +
+        (r.more ? '<div class="sm mut" style="padding:6px">還有 ' + r.more + ' 筆，請再縮小範圍</div>' : '');
+      pl.classList.add('on'); pl._all = !!all;
+    }
+    box.querySelectorAll('[data-pick]').forEach(function (inp) {
+      inp.addEventListener('input', function () { list(inp, false); });
+      inp.addEventListener('focus', function () { list(inp, false); });
+    });
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-pickall]');
+      if (b) { var k = b.getAttribute('data-pickall'), pl = box.querySelector('[data-pl="' + k + '"]'), inp = box.querySelector('[data-pick="' + k + '"]'); if (pl.classList.contains('on') && pl._all) { pl.classList.remove('on'); pl.innerHTML = ''; } else list(inp, true); e.stopPropagation(); return; }
+      var it = e.target.closest('[data-pv]');
+      if (it) {
+        var k2 = it.getAttribute('data-pk'), v = it.getAttribute('data-pv'), hid = box.querySelector('[data-k="' + k2 + '"]'), inp2 = box.querySelector('[data-pick="' + k2 + '"]'), src = inp2.getAttribute('data-src'), x = v ? PSRC[src].byId(v) : null;
+        hid.value = v; inp2.value = x ? x.name : ''; var pl2 = box.querySelector('[data-pl="' + k2 + '"]'); pl2.classList.remove('on'); pl2.innerHTML = ''; e.stopPropagation();
+      }
+    }, true);
+  }
+
+  /* v1.6.2：可收合的「專案總覽」＋搜尋（平時只占一行；選了專案自動收起；還沒選專案時預設展開） */
+  function projOverviewHtml() {
+    var p = P(), open = S.view.projOpen != null ? S.view.projOpen : !p, q = S.view.projQ || '';
+    var h = '<div class="card"><div class="row" style="justify-content:space-between"><div style="min-width:0;flex:1"><div class="sm mut">專案總覽 · ' + S.projects.length + ' 個</div><b>' + (p ? esc(p.name) : '（還沒選專案）') + '</b></div>' +
+      '<button class="btn sm" data-act="projtoggle">' + (open ? '收起 ▴' : '切換／瀏覽 ▾') + '</button></div>';
+    if (open) {
+      var r = pickMatch('proj', '', true);   // 全部列出，打字時就地篩選（不重繪，手機鍵盤才不會收起）
+      h += (S.projects.length > 3 ? '<input class="in" data-chg="projq" placeholder="搜尋專案（名稱、領域、階段、樹脂、目標、備註；多個關鍵字用空白分開）" value="' + esc(q) + '" style="margin-top:8px">' : '') +
+        (r.items.length ? r.items.map(function (x) { var hy = PSRC.proj.hay(x), tk = q.toLowerCase().split(/\s+/).filter(Boolean), hide = tk.length && !tk.every(function (t) { return hy.indexOf(t) >= 0; }); return '<div class="li" data-act="selproj" data-id="' + esc(x.id) + '" data-hay="' + esc(hy) + '" style="min-height:44px' + (hide ? ';display:none' : '') + '"><b>' + (x.id === S.pid ? '✔ ' : '') + esc(x.name) + '</b><div class="sm mut">' + esc(PSRC.proj.sub(x)) + ' · 更新 ' + ago(x.updated) + '</div></div>'; }).join('') : '<div class="mut" style="margin-top:8px">' + (S.projects.length ? '找不到符合的專案。' : '還沒有專案。') + '</div>') +
+        '<div class="row" style="margin-top:10px"><button class="btn pri" data-act="newproj">＋ 新專案</button></div>';
+    }
+    return h + '</div>';
+  }
+
+  /* v1.6.0／v1.6.2：AI 助理按鈕＝NOVA 的 ∞ logo（AI 思考中轉紅並加速），可拖曳到畫面任何位置，位置記在這台手機（nova_research_fab_pos，不同步） */
+  function aiLogoSvg() {
+    return '<svg class="nrs-ail" viewBox="0 0 64 28" aria-hidden="true"><defs><linearGradient id="nrs-ail-g" x1="2" y1="0" x2="62" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#38bdf8"/><stop offset=".5" stop-color="#8b5cf6"/><stop offset="1" stop-color="#f59e0b"/></linearGradient></defs>' +
+      '<path class="u" d="M61.50 14.00 L61.45 14.73 L61.29 15.45 L61.02 16.15 L60.66 16.83 L60.20 17.48 L59.66 18.08 L59.04 18.64 L58.35 19.16 L57.61 19.62 L56.82 20.03 L55.99 20.38 L55.12 20.68 L54.24 20.92 L53.34 21.11 L52.44 21.26 L51.53 21.35 L50.63 21.40 L49.74 21.40 L48.86 21.37 L47.99 21.30 L47.14 21.19 L46.31 21.06 L45.50 20.90 L44.72 20.71 L43.95 20.50 L43.20 20.27 L42.48 20.02 L41.78 19.75 L41.09 19.48 L40.43 19.18 L39.78 18.88 L39.15 18.56 L38.54 18.24 L37.94 17.91 L37.36 17.57 L36.79 17.23 L36.23 16.88 L35.68 16.53 L35.13 16.18 L34.60 15.82 L34.07 15.46 L33.55 15.09 L33.03 14.73 L32.52 14.37 L32.00 14.00 L31.48 13.63 L30.97 13.27 L30.45 12.91 L29.93 12.54 L29.40 12.18 L28.87 11.82 L28.32 11.47 L27.77 11.12 L27.21 10.77 L26.64 10.43 L26.06 10.09 L25.46 9.76 L24.85 9.44 L24.22 9.12 L23.57 8.82 L22.91 8.52 L22.22 8.25 L21.52 7.98 L20.80 7.73 L20.05 7.50 L19.28 7.29 L18.50 7.10 L17.69 6.94 L16.86 6.81 L16.01 6.70 L15.14 6.63 L14.26 6.60 L13.37 6.60 L12.47 6.65 L11.56 6.74 L10.66 6.89 L9.76 7.08 L8.88 7.32 L8.01 7.62 L7.18 7.97 L6.39 8.38 L5.65 8.84 L4.96 9.36 L4.34 9.92 L3.80 10.52 L3.34 11.17 L2.98 11.85 L2.71 12.55 L2.55 13.27 L2.50 14.00 L2.55 14.73 L2.71 15.45 L2.98 16.15 L3.34 16.83 L3.80 17.48 L4.34 18.08 L4.96 18.64 L5.65 19.16 L6.39 19.62 L7.18 20.03 L8.01 20.38 L8.88 20.68 L9.76 20.92 L10.66 21.11 L11.56 21.26 L12.47 21.35 L13.37 21.40 L14.26 21.40 L15.14 21.37 L16.01 21.30 L16.86 21.19 L17.69 21.06 L18.50 20.90 L19.28 20.71 L20.05 20.50 L20.80 20.27 L21.52 20.02 L22.22 19.75 L22.91 19.48 L23.57 19.18 L24.22 18.88 L24.85 18.56 L25.46 18.24 L26.06 17.91 L26.64 17.57 L27.21 17.23 L27.77 16.88 L28.32 16.53 L28.87 16.18 L29.40 15.82 L29.93 15.46 L30.45 15.09 L30.97 14.73 L31.48 14.37 L32.00 14.00 L32.52 13.63 L33.03 13.27 L33.55 12.91 L34.07 12.54 L34.60 12.18 L35.13 11.82 L35.68 11.47 L36.23 11.12 L36.79 10.77 L37.36 10.43 L37.94 10.09 L38.54 9.76 L39.15 9.44 L39.78 9.12 L40.43 8.82 L41.09 8.52 L41.78 8.25 L42.48 7.98 L43.20 7.73 L43.95 7.50 L44.72 7.29 L45.50 7.10 L46.31 6.94 L47.14 6.81 L47.99 6.70 L48.86 6.63 L49.74 6.60 L50.63 6.60 L51.53 6.65 L52.44 6.74 L53.34 6.89 L54.24 7.08 L55.12 7.32 L55.99 7.62 L56.82 7.97 L57.61 8.38 L58.35 8.84 L59.04 9.36 L59.66 9.92 L60.20 10.52 L60.66 11.17 L61.02 11.85 L61.29 12.55 L61.45 13.27 L61.50 14.00Z" fill="none" stroke="url(#nrs-ail-g)" stroke-width="2.6" stroke-linecap="round"/>' +
+      '<path class="t" d="M61.50 14.00 L61.45 14.73 L61.29 15.45 L61.02 16.15 L60.66 16.83 L60.20 17.48 L59.66 18.08 L59.04 18.64 L58.35 19.16 L57.61 19.62 L56.82 20.03 L55.99 20.38 L55.12 20.68 L54.24 20.92 L53.34 21.11 L52.44 21.26 L51.53 21.35 L50.63 21.40 L49.74 21.40 L48.86 21.37 L47.99 21.30 L47.14 21.19 L46.31 21.06 L45.50 20.90 L44.72 20.71 L43.95 20.50 L43.20 20.27 L42.48 20.02 L41.78 19.75 L41.09 19.48 L40.43 19.18 L39.78 18.88 L39.15 18.56 L38.54 18.24 L37.94 17.91 L37.36 17.57 L36.79 17.23 L36.23 16.88 L35.68 16.53 L35.13 16.18 L34.60 15.82 L34.07 15.46 L33.55 15.09 L33.03 14.73 L32.52 14.37 L32.00 14.00 L31.48 13.63 L30.97 13.27 L30.45 12.91 L29.93 12.54 L29.40 12.18 L28.87 11.82 L28.32 11.47 L27.77 11.12 L27.21 10.77 L26.64 10.43 L26.06 10.09 L25.46 9.76 L24.85 9.44 L24.22 9.12 L23.57 8.82 L22.91 8.52 L22.22 8.25 L21.52 7.98 L20.80 7.73 L20.05 7.50 L19.28 7.29 L18.50 7.10 L17.69 6.94 L16.86 6.81 L16.01 6.70 L15.14 6.63 L14.26 6.60 L13.37 6.60 L12.47 6.65 L11.56 6.74 L10.66 6.89 L9.76 7.08 L8.88 7.32 L8.01 7.62 L7.18 7.97 L6.39 8.38 L5.65 8.84 L4.96 9.36 L4.34 9.92 L3.80 10.52 L3.34 11.17 L2.98 11.85 L2.71 12.55 L2.55 13.27 L2.50 14.00 L2.55 14.73 L2.71 15.45 L2.98 16.15 L3.34 16.83 L3.80 17.48 L4.34 18.08 L4.96 18.64 L5.65 19.16 L6.39 19.62 L7.18 20.03 L8.01 20.38 L8.88 20.68 L9.76 20.92 L10.66 21.11 L11.56 21.26 L12.47 21.35 L13.37 21.40 L14.26 21.40 L15.14 21.37 L16.01 21.30 L16.86 21.19 L17.69 21.06 L18.50 20.90 L19.28 20.71 L20.05 20.50 L20.80 20.27 L21.52 20.02 L22.22 19.75 L22.91 19.48 L23.57 19.18 L24.22 18.88 L24.85 18.56 L25.46 18.24 L26.06 17.91 L26.64 17.57 L27.21 17.23 L27.77 16.88 L28.32 16.53 L28.87 16.18 L29.40 15.82 L29.93 15.46 L30.45 15.09 L30.97 14.73 L31.48 14.37 L32.00 14.00 L32.52 13.63 L33.03 13.27 L33.55 12.91 L34.07 12.54 L34.60 12.18 L35.13 11.82 L35.68 11.47 L36.23 11.12 L36.79 10.77 L37.36 10.43 L37.94 10.09 L38.54 9.76 L39.15 9.44 L39.78 9.12 L40.43 8.82 L41.09 8.52 L41.78 8.25 L42.48 7.98 L43.20 7.73 L43.95 7.50 L44.72 7.29 L45.50 7.10 L46.31 6.94 L47.14 6.81 L47.99 6.70 L48.86 6.63 L49.74 6.60 L50.63 6.60 L51.53 6.65 L52.44 6.74 L53.34 6.89 L54.24 7.08 L55.12 7.32 L55.99 7.62 L56.82 7.97 L57.61 8.38 L58.35 8.84 L59.04 9.36 L59.66 9.92 L60.20 10.52 L60.66 11.17 L61.02 11.85 L61.29 12.55 L61.45 13.27 L61.50 14.00Z" pathLength="1000" fill="none" stroke-width="2.8" stroke-linecap="round" opacity=".7"/>' +
+      '<path class="h" d="M61.50 14.00 L61.45 14.73 L61.29 15.45 L61.02 16.15 L60.66 16.83 L60.20 17.48 L59.66 18.08 L59.04 18.64 L58.35 19.16 L57.61 19.62 L56.82 20.03 L55.99 20.38 L55.12 20.68 L54.24 20.92 L53.34 21.11 L52.44 21.26 L51.53 21.35 L50.63 21.40 L49.74 21.40 L48.86 21.37 L47.99 21.30 L47.14 21.19 L46.31 21.06 L45.50 20.90 L44.72 20.71 L43.95 20.50 L43.20 20.27 L42.48 20.02 L41.78 19.75 L41.09 19.48 L40.43 19.18 L39.78 18.88 L39.15 18.56 L38.54 18.24 L37.94 17.91 L37.36 17.57 L36.79 17.23 L36.23 16.88 L35.68 16.53 L35.13 16.18 L34.60 15.82 L34.07 15.46 L33.55 15.09 L33.03 14.73 L32.52 14.37 L32.00 14.00 L31.48 13.63 L30.97 13.27 L30.45 12.91 L29.93 12.54 L29.40 12.18 L28.87 11.82 L28.32 11.47 L27.77 11.12 L27.21 10.77 L26.64 10.43 L26.06 10.09 L25.46 9.76 L24.85 9.44 L24.22 9.12 L23.57 8.82 L22.91 8.52 L22.22 8.25 L21.52 7.98 L20.80 7.73 L20.05 7.50 L19.28 7.29 L18.50 7.10 L17.69 6.94 L16.86 6.81 L16.01 6.70 L15.14 6.63 L14.26 6.60 L13.37 6.60 L12.47 6.65 L11.56 6.74 L10.66 6.89 L9.76 7.08 L8.88 7.32 L8.01 7.62 L7.18 7.97 L6.39 8.38 L5.65 8.84 L4.96 9.36 L4.34 9.92 L3.80 10.52 L3.34 11.17 L2.98 11.85 L2.71 12.55 L2.55 13.27 L2.50 14.00 L2.55 14.73 L2.71 15.45 L2.98 16.15 L3.34 16.83 L3.80 17.48 L4.34 18.08 L4.96 18.64 L5.65 19.16 L6.39 19.62 L7.18 20.03 L8.01 20.38 L8.88 20.68 L9.76 20.92 L10.66 21.11 L11.56 21.26 L12.47 21.35 L13.37 21.40 L14.26 21.40 L15.14 21.37 L16.01 21.30 L16.86 21.19 L17.69 21.06 L18.50 20.90 L19.28 20.71 L20.05 20.50 L20.80 20.27 L21.52 20.02 L22.22 19.75 L22.91 19.48 L23.57 19.18 L24.22 18.88 L24.85 18.56 L25.46 18.24 L26.06 17.91 L26.64 17.57 L27.21 17.23 L27.77 16.88 L28.32 16.53 L28.87 16.18 L29.40 15.82 L29.93 15.46 L30.45 15.09 L30.97 14.73 L31.48 14.37 L32.00 14.00 L32.52 13.63 L33.03 13.27 L33.55 12.91 L34.07 12.54 L34.60 12.18 L35.13 11.82 L35.68 11.47 L36.23 11.12 L36.79 10.77 L37.36 10.43 L37.94 10.09 L38.54 9.76 L39.15 9.44 L39.78 9.12 L40.43 8.82 L41.09 8.52 L41.78 8.25 L42.48 7.98 L43.20 7.73 L43.95 7.50 L44.72 7.29 L45.50 7.10 L46.31 6.94 L47.14 6.81 L47.99 6.70 L48.86 6.63 L49.74 6.60 L50.63 6.60 L51.53 6.65 L52.44 6.74 L53.34 6.89 L54.24 7.08 L55.12 7.32 L55.99 7.62 L56.82 7.97 L57.61 8.38 L58.35 8.84 L59.04 9.36 L59.66 9.92 L60.20 10.52 L60.66 11.17 L61.02 11.85 L61.29 12.55 L61.45 13.27 L61.50 14.00Z" pathLength="1000" fill="none" stroke-width="4.2" stroke-linecap="round"/></svg>';
+  }
+  var LOGO_CSS = '.nrs-ail{width:38px;height:17px;overflow:visible;display:block}.nrs-ail .t{stroke:var(--ail-tail,#bae6fd);stroke-dasharray:60 940;animation:nrsAil 7s linear infinite}.nrs-ail .h{stroke:var(--ail-dot,#fff);stroke-dasharray:3 997;animation:nrsAil 7s linear infinite}' +
+    'html.theme-light .nrs-ail{--ail-dot:#1e3a8a;--ail-tail:#2f63d6}#nrs-win.nrs-ai-busy .nrs-ail .t,#nrs-win.nrs-ai-busy .nrs-ail .h{animation-duration:2s}#nrs-win.nrs-ai-busy .nrs-ail{--ail-tail:#fb7185;--ail-dot:#fff1f2}html.theme-light #nrs-win.nrs-ai-busy .nrs-ail{--ail-tail:#e11d48;--ail-dot:#9f1239}' +
+    '@keyframes nrsAil{from{stroke-dashoffset:1000}to{stroke-dashoffset:0}}@media (prefers-reduced-motion:reduce){.nrs-ail .t,.nrs-ail .h{animation-duration:21s}}' +
+    '#nrs-ai-fab{position:absolute;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:5;width:48px;height:48px;border-radius:14px;touch-action:none;user-select:none;-webkit-user-select:none;border:1px solid var(--bd);background:var(--c);display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,.35);padding:0}' +
+    '#nrs-ai-fab .nrs-ail{width:34px;height:15px}#nrs-ai-fab.drag{transform:scale(1.08);border-color:var(--ac)}#nrs-ai-fab.on{opacity:0;pointer-events:none}#nrs-ai .hd .nrs-ail{width:30px;height:13px}' +
+    '.nrs-pl{display:none;max-height:240px;overflow-y:auto;border:1px solid var(--bd);border-radius:10px;margin-top:4px;background:var(--b)}.nrs-pl.on{display:block}.nrs-pi{padding:9px 10px;border-top:1px solid var(--bd);min-height:40px;color:var(--t)}.nrs-pi:first-child{border-top:0}';
+  function fabClamp(fab, root) {
+    var R = root.getBoundingClientRect(), w = fab.offsetWidth || 48, h = fab.offsetHeight || 48;
+    if (R.width < 80 || R.height < 80) { fab.style.right = fab._pos.r + 'px'; fab.style.bottom = fab._pos.b + 'px'; return; }
+    var r = Math.min(Math.max(6, fab._pos.r), Math.max(6, R.width - w - 6)), b = Math.min(Math.max(6, fab._pos.b), Math.max(6, R.height - h - 6));
+    fab.style.right = r + 'px'; fab.style.bottom = b + 'px';
+  }
+  function fabDragInit(root) {
+    var fab = root.querySelector('#nrs-ai-fab'); if (!fab || fab._wired) return; fab._wired = true;
+    fab._pos = { r: 16, b: 24 };
+    try { var sv = JSON.parse(W.localStorage.getItem('nova_research_fab_pos') || 'null'); if (sv && isFinite(sv.r) && isFinite(sv.b)) fab._pos = { r: +sv.r, b: +sv.b }; } catch (e) { /* */ }
+    var st = null;
+    fab.addEventListener('pointerdown', function (e) { st = { x: e.clientX, y: e.clientY, r: fab._pos.r, b: fab._pos.b, moved: false }; try { fab.setPointerCapture(e.pointerId); } catch (er) { /* */ } });
+    fab.addEventListener('pointermove', function (e) {
+      if (!st) return; var dx = e.clientX - st.x, dy = e.clientY - st.y;
+      if (!st.moved && Math.abs(dx) + Math.abs(dy) < 8) return;   // 手指比滑鼠抖，門檻 8px
+      st.moved = true; fab.classList.add('drag'); fab._pos = { r: st.r - dx, b: st.b - dy }; fabClamp(fab, root);
+    });
+    var end = function (e) {
+      if (!st) return; var mv = st.moved; st = null; fab.classList.remove('drag'); try { fab.releasePointerCapture(e.pointerId); } catch (er) { /* */ }
+      if (mv) { fab._dragged = true; fab._pos = { r: parseFloat(fab.style.right) || 16, b: parseFloat(fab.style.bottom) || 24 }; try { W.localStorage.setItem('nova_research_fab_pos', JSON.stringify(fab._pos)); } catch (er) { /* */ } }
+    };
+    fab.addEventListener('pointerup', end); fab.addEventListener('pointercancel', end);
+    fab.addEventListener('click', function (e) { if (fab._dragged) { fab._dragged = false; e.stopPropagation(); e.preventDefault(); } }, true);
+    W.addEventListener('resize', function () { if (S.open) fabClamp(fab, root); });
+    fabClamp(fab, root);
+  }
+
   /* ───────── 設定／同步 ───────── */
   async function settings() {
     var k = C.keys.load(), ds = W.NovaDataSync, lab = { lens_token: 'Lens 專利 token', epo_key: 'EPO OPS key', epo_secret: 'EPO OPS secret', patentsview_key: 'PatentsView key', s2_key: 'Semantic Scholar key（可空白）', ncbi_key: 'NCBI key（可空白）', contact_email: '聯絡信箱（OpenAlex／Crossref 禮貌池，可空白）' };
@@ -880,12 +1014,16 @@
       (ds ? '<label class="f" style="display:flex;align-items:center;gap:8px;color:var(--t)"><input type="checkbox" id="nrs-dson" style="width:22px;height:22px"' + (ds.isEnabled('research') ? ' checked' : '') + '> 與 Google Drive 同步 NovaResearch 資料（NOVA_Research_Sync.json）</label><div class="sm mut">' + (info ? '上次同步 ' + ago(info.at) + '（' + esc(info.text) + '）' : '尚未同步過') + '。儲存位置：' + esc(C.store.adapterName() === 'filesystem' ? (sdir === 'DOCUMENTS' ? '手機「文件/NOVA_Research」資料夾' : 'App 私有資料夾（尚未取得檔案存取權限，資料仍會同步到 Drive）') : '瀏覽器暫存') + '</div>' + (sdir === 'DATA' && nf && nf.requestAccess ? '<div style="margin-top:6px"><button class="btn sm" data-sa="perm">授權所有檔案存取（改存「文件」資料夾）</button><div class="sm mut">授權後請完全關閉 App 再開啟；原本存的資料會自動併入。</div></div>' : '') : '') +
       '<div class="acts"><button class="btn" data-sa="cancel">取消</button><button class="btn pri" data-sa="ok">儲存</button></div>';
     var mt0 = mainToolsFrom(settingsNote());   // v1.2.0：NOVA 主對話可以用的 NovaResearch 工具
+    var curM = researchModelSetting(), ml = modelList(), mOpts = [['', '跟隨主對話']].concat(ml.map(function (x) { return [x.value, x.label]; }));   // v1.3.0：AI 模型
+    if (curM && !ml.some(function (x) { return x.value === curM; })) mOpts.push([curM, modelLabel(curM) + '（這台手機沒有金鑰）']);
+    h = h.replace('<div class="acts">', '<div style="margin:10px 0 6px;font-weight:700">AI 模型</div><label class="f">NovaResearch 裡所有 AI 功能（AI 助理、情報綜合、SDS、假說與報告…）<select class="in" data-k="__model">' + mOpts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === curM ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select></label><div class="sm mut" style="margin-bottom:6px">目前實際使用：' + esc(researchModelText()) + '。設定會與桌面同步；另一台沒有那家的金鑰時自動跟隨主對話。</div><div class="acts">');
     h = h.replace('<div class="acts">', '<div style="margin:10px 0 6px;font-weight:700">NOVA 主對話可以用的工具</div><div class="sm mut" style="margin-bottom:6px">勾選的工具在主對話提到配方、批號、庫存、實驗結果等時才會給模型使用；只影響主對話，這裡的 AI 助理照常能查。設定會與桌面同步。</div>' +
       MAIN_TOOLS.map(function (t) { return '<label class="ck"><input type="checkbox" data-mt="' + t[0] + '"' + (mt0[t[0]] ? ' checked' : '') + '> ' + esc(t[1]) + '（' + t[0] + '）</label>'; }).join('') + '<div class="acts">');
     var v = await sheet(h, function (box) {
       box.onclick = function (e) { var a = e.target.closest('[data-sa]'); if (!a) return; if (a.getAttribute('data-sa') === 'cancel') return closeTop(); if (a.getAttribute('data-sa') === 'perm') { try { nf.requestAccess(); } catch (er) { /* */ } return; } var o = {}; box.querySelectorAll('[data-k]').forEach(function (el) { o[el.getAttribute('data-k')] = el.value; }); var cb = box.querySelector('#nrs-dson'); if (cb) o.__sync = cb.checked; o.__mt = {}; box.querySelectorAll('[data-mt]').forEach(function (el) { o.__mt[el.getAttribute('data-mt')] = el.checked; }); finish(o); };
     });
-    if (!v) return; var sy = v.__sync, mt = v.__mt; delete v.__sync; delete v.__mt; C.keys.save(v); if (ds && sy != null) ds.setEnabled('research', sy);
+    if (!v) return; var sy = v.__sync, mt = v.__mt, newM = String(v.__model || ''); delete v.__sync; delete v.__mt; delete v.__model; C.keys.save(v);
+    if (newM !== curM) { try { var sn1 = Object.assign({}, settingsNote() || { id: 'nrs_settings', type: 'settings' }, { aiModel: newM }), sv1 = await ST.put('note', sn1); Lb().util.upsert(S.notesAll, sv1); S.settingsLast = sv1; } catch (er) { toast('模型設定儲存失敗：' + er.message, 4500); } } if (ds && sy != null) ds.setEnabled('research', sy);
     if (mt && MAIN_TOOLS.some(function (t) { return mt[t[0]] !== mt0[t[0]]; })) {
       try { var sn = Object.assign({}, settingsNote() || { id: 'nrs_settings', type: 'settings' }, { mainTools: mt }), sv = await ST.put('note', sn); Lb().util.upsert(S.notesAll, sv); C.tools.mirror(mt); } catch (er) { toast('工具設定儲存失敗：' + er.message, 4500); }
     }
@@ -958,6 +1096,7 @@
         case 'matlots': return showLots(id);
         case 'mathist': { var mh = Lb().calc.matById(id); if (mh) return showHist('material', mh, function (s) { upsert(S.materials, s); }); return; }
         case 'recfilter': S.view.recFilter = id || ''; return render();
+        case 'projtoggle': { var po0 = S.view.projOpen != null ? S.view.projOpen : !P(); S.view.projOpen = !po0; return render(); }   // v1.3.0
         case 'recauto': return autoRecipes();
         case 'goalseek': return goalSeek();
         case 'instr': return importInstrument();
@@ -990,6 +1129,7 @@
       if (k === 'exp') return onExpField(el);
       if (k === 'matq') { S.matQ = el.value; return render(); }
       if (k === 'eqq') { S.view.eqQ = el.value; return render(); }   // v1.2.0
+      if (k === 'projq') { S.view.projQ = el.value; return; }   // v1.3.0：已在 input 事件就地篩選
       if (k === 'recfilter') { S.view.recFilter = el.value; return render(); }
       if (k === 'chcfg') { S.view.ch[el.getAttribute('data-k')] = el.value; return render(); }
       if (k === 'opteq') { S.optEq = el.value; S.doe = null; S.opt = null; var fq = Lb().eq.factorsWithEq(P(), S.optEq); if (fq.eq && !fq.factors) toast('「' + fq.eq.name + '」做不到專案設定的範圍：' + fq.bad.join('；'), 8000); return render(); }
@@ -1010,7 +1150,7 @@
     if (!W.NovaResearchLab) return toast('NovaResearch 計算模組（nova-research-lab.js）沒有載入');
     W.NovaResearchLab.bind({ S: S, P: P, C: C }); if (!ST) ST = W.NovaResearchLab.makeStore();   // v1.2.0
     try { C.tools.syncMirror(); } catch (e) { /* */ }   // 主對話工具開關（可能剛從桌面同步過來）
-    ensureDom(); try { C.watch.start(); } catch (e) { /* */ }
+    ensureDom(); try { fabDragInit($('nrs-win')); } catch (e) { /* */ }   // v1.3.0 try { C.watch.start(); } catch (e) { /* */ }
     if (tab) S.tab = tab; S.open = true; $('nrs-win').classList.add('on');
     pushLayer(function () { S.open = false; $('nrs-win').classList.remove('on'); });
     $('nrs-body').innerHTML = '<div class="card mut">載入中…</div>';
@@ -1030,5 +1170,5 @@
   W.addEventListener('nova-research-watch', function () { if (S.open) loadWatches().then(render).catch(function () { /* */ }); });
   function boot() { addEntry(); setInterval(addEntry, 3000); try { var C0 = W.NovaResearchCore; if (C0) C0.watch.start(); } catch (e) { /* */ } setTimeout(function () { try { var C2 = W.NovaResearchCore; if (C2 && C2.tools) C2.tools.syncMirror(); } catch (e) { /* */ } }, 8000); }
   if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', boot); else boot();
-  W.NovaResearchUI = { version: '1.2.0', init: function (h) { H = h || {}; }, open: open, close: close, _S: S };
+  W.NovaResearchUI = { version: '1.3.0', init: function (h) { H = h || {}; var raw = H.llm; if (raw && !raw._nrs) { H.llm = function (o) { var m = researchModel(); return raw(m ? Object.assign({}, o, { model: m }) : o); }; H.llm._nrs = true; } }, open: open, close: close, _S: S };
 })();
