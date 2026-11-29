@@ -1,9 +1,12 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.34
-   最後更新：2026-11-28
+   目前版本：v1.5.35
+   最後更新：2026-11-29
 
    版本紀錄：
+   v1.5.35 - App v2.6.176：移除「雙 AI 協作」——刪掉 openDualAIModal／closeDualAIModal／startDualAIWorkflow／stopDualAIWorkflow 與 appState.isDualAIRunning
+            （功能與多專家「協作報告」重複：協作報告已有分工、交叉審閱、獨立審查與總結；v2.6.68 起「＋」選單也沒有它的入口）。fetchAIResponse 的 customHistory 選項保留（語音輸入仍在用）。
+            NOVA_APP_VERSION 2.6.176、NOVA_CHANGELOG 一筆（含多專家面板可收起，程式在 nova-experts-glue.js v1.10.0）。
    v1.5.34 - App v2.6.175：NOVA_APP_VERSION 2.6.175、NOVA_CHANGELOG 一筆（Insight 移除 Reddit 來源、預判與 Bot 不再查 Polymarket；程式在 nova-insight-core.js v1.5.2、nova-insight.js v1.5.3、nova-bots.js v1.3.3-android.1，這個檔只改版本號）。
    v1.5.33 - App v2.6.174：NOVA_APP_VERSION 2.6.174、NOVA_CHANGELOG 一筆（Bot 與派工的位置規則；程式在 nova-bots.js v1.3.2-android.1、nova-tasks.js v1.0.1-android.1，這個檔只改版本號）。
    v1.5.32 - App v2.6.173：NOVA_APP_VERSION 2.6.173、NOVA_CHANGELOG 一筆（Bot 的 TravelAgent 工具改跟桌面相同；程式在 nova-bots.js v1.3.1-android.1、nova-experts-glue.js v1.9.1，這個檔只改版本號）。
@@ -205,10 +208,15 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.175';
+        const NOVA_APP_VERSION = '2.6.176';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.176', date: '2026-11-29', notes: [
+                '多專家面板可以收起：點輸入區的「多專家」開啟模式 → 面板出現 → 選好協作報告／多專家會議／並行作業／多 Bot → 按面板上的「▾ 收起面板」，就不再佔用對話空間。收起後「多專家」鈕仍會發光，表示模式開著。',
+                '「多專家」鈕改成只開不關：模式開著時點它是展開／收起面板；要關閉多專家模式，請展開面板按「關閉模式」。',
+                '移除「雙 AI 協作」：它和多專家的「協作報告」重複（協作報告已有分工、交叉審閱、獨立審查與總結），而且早已沒有入口；一併刪掉沒有作用的設定彈窗與協作頁面。'
+            ] },
             { v: '2.6.175', date: '2026-11-29', notes: [
                 'Project Insight：新聞來源拿掉 Reddit r/worldnews、r/MachineLearning（Reddit 已於 11 月 13 日停用 RSS，這兩個來源只會失敗；原本失敗不顯示，所以看不出來）。',
                 '預判不再查 Polymarket 預測市場（你的網路封鎖 polymarket.com，每次預判都多一次必定失敗的請求；同桌面版），證據只用站內事件；舊預判裡的「預測市場對照」照常顯示。多 Bot 移除「Insight 預測市場」工具（同桌面版），之前勾過的會自動略過。社群近況研究的 Polymarket 維持預設不查、可手動勾選。'
@@ -2380,8 +2388,7 @@ async function encodeMp3(audioBuffer) {
             chatFolders: JSON.parse(localStorage.getItem('nova_chat_folders') || '[]'),
             sessionFolderMap: JSON.parse(localStorage.getItem('nova_session_folder_map') || '{}'),
             currentChatFolder: '全部',
-            // 雙 AI 協作狀態
-            isDualAIRunning: false
+            // v1.5.35：拿掉 isDualAIRunning（雙 AI 協作已移除）
         };
         
         const MODEL_CONFIG = {
@@ -5060,102 +5067,8 @@ return html;
             }
         };
 
-        // --- 雙 AI 協作介面 (Dual AI UI) ---
-        window.openDualAIModal = function() {
-            document.getElementById('plus-menu').classList.add('hidden');
-            document.getElementById('plus-icon').classList.remove('rotate-45');
-            document.getElementById('dual-ai-modal').classList.remove('hidden');
-        };
-        
-        window.closeDualAIModal = function() {
-            document.getElementById('dual-ai-modal').classList.add('hidden');
-        };
+        // v1.5.35：「雙 AI 協作」（openDualAIModal／startDualAIWorkflow／stopDualAIWorkflow）已移除——功能與多專家「協作報告」重複，v2.6.68 起也沒有入口。
 
-        window.startDualAIWorkflow = async function() {
-            const topic = document.getElementById('dual-ai-topic').value.trim();
-            const modelA = document.getElementById('dual-ai-model-a').value;
-            const modelB = document.getElementById('dual-ai-model-b').value;
-            const rounds = parseInt(document.getElementById('dual-ai-rounds').value) || 2;
-            
-            if (!topic) {
-                showToast("請輸入研究主題或目標任務！");
-                return;
-            }
-            if (!appState.keys[modelA] || !appState.keys[modelB]) {
-                showToast("請確認您已在設定中填寫所選模型的 API Key。");
-                return;
-            }
-
-            closeDualAIModal();
-            appState.isDualAIRunning = true;
-            document.getElementById('dual-ai-status').classList.remove('hidden');
-            document.getElementById('dual-ai-status').classList.add('flex');
-            
-            addMessage(`🚀 **啟動雙 AI 協作開發模式！**\n\n🎯 主題：${topic}\n🧠 研究開發者：${MODEL_CONFIG[modelA].name}\n👁️ 審核總結者：${MODEL_CONFIG[modelB].name}\n🔁 預計進行 ${rounds} 回合討論`, 'system');
-
-            let sessionContext = "";
-            let currentPrompt = `我們現在進行雙AI協作開發。你是【先鋒研究員/開發者】。任務主題是：「${topic}」。\n請發揮你的專業，進行初步的資料收集、架構擬定、或程式碼實作。若有需要，請自主運用網路搜尋來確保資訊最新。請給出第一版的詳盡內容。`;
-
-            for(let i = 0; i < rounds; i++) {
-                if(!appState.isDualAIRunning) break;
-
-                // --- Turn A (Researcher) ---
-                addMessage(`🔄 [回合 ${i+1}/${rounds}] ${MODEL_CONFIG[modelA].name} 研究員正在分析與建構中...`, 'system');
-                renderThinkingState(true, modelA);
-                try {
-                    // Force disable length constraints by marking as isAnalysis
-                    let resA = await fetchAIResponse(currentPrompt, modelA, { enableSearch: true, isAnalysis: true }); 
-                    let textA = typeof resA === 'string' ? resA : resA.text;
-                    // Prepend Persona Tag for clarity
-                    textA = `**【研究員 ${MODEL_CONFIG[modelA].name}】**\n` + textA;
-                    addMessage(textA, 'ai', modelA);
-                    sessionContext += `\n\n【研究員 ${MODEL_CONFIG[modelA].name} 的輸出】：\n${textA}`;
-
-                    if(i === rounds - 1) {
-                        currentPrompt = `你是【總結審核專家】。針對主題：「${topic}」，以下是你與研究員稍早的討論過程與產出：\n${sessionContext}\n\n請根據以上所有內容，整合成一份最終的、完美的、結構清晰的正式報告/文件/方案。`;
-                    } else {
-                        currentPrompt = `你是【嚴格審查員】。針對主題：「${topic}」，你的搭檔研究員剛剛提出了以下內容：\n\n${textA}\n\n請你發揮批判性思考，提出修正建議、邏輯漏洞、或需要進一步補充的盲點。請直接針對內容給出具體的批評與改進方向。`;
-                    }
-                } catch (e) {
-                     addMessage(`⚠️ 研究員 ${MODEL_CONFIG[modelA].name} 發生錯誤: ${e.message}`, 'system'); 
-                     break;
-                }
-                renderThinkingState(false);
-
-                if(!appState.isDualAIRunning) break;
-
-                // --- Turn B (Reviewer / Summarizer) ---
-                addMessage(`🔄 [回合 ${i+1}/${rounds}] ${MODEL_CONFIG[modelB].name} 審查員正在驗證與總結...`, 'system');
-                renderThinkingState(true, modelB);
-                try {
-                     let resB = await fetchAIResponse(currentPrompt, modelB, { enableSearch: true, isAnalysis: true });
-                     let textB = typeof resB === 'string' ? resB : resB.text;
-                     textB = `**【審查員 ${MODEL_CONFIG[modelB].name}】**\n` + textB;
-                     addMessage(textB, 'ai', modelB);
-                     sessionContext += `\n\n【審查員 ${MODEL_CONFIG[modelB].name} 的反饋】：\n${textB}`;
-
-                     currentPrompt = `你是【先鋒研究員/開發者】。針對主題：「${topic}」，你的搭檔審查專家給了你以下的反饋與批評：\n\n${textB}\n\n請你虛心接受，並根據他的反饋大幅修正你的內容，補充必要資料，然後給出改進後的優化版本。`;
-                } catch (e) {
-                     addMessage(`⚠️ 審查員 ${MODEL_CONFIG[modelB].name} 發生錯誤: ${e.message}`, 'system'); 
-                     break;
-                }
-                renderThinkingState(false);
-            }
-            
-            appState.isDualAIRunning = false;
-            document.getElementById('dual-ai-status').classList.add('hidden');
-            document.getElementById('dual-ai-status').classList.remove('flex');
-            addMessage(`✅ **雙 AI 協作任務圓滿完成！**`, 'system');
-        };
-
-        window.stopDualAIWorkflow = function() {
-            appState.isDualAIRunning = false;
-            document.getElementById('dual-ai-status').classList.add('hidden');
-            document.getElementById('dual-ai-status').classList.remove('flex');
-            renderThinkingState(false);
-            addMessage(`🛑 使用者已強制中斷雙 AI 協作模式。`, 'system');
-        };
-        
         // v2.6.48：錄音設定的兩個數字欄位改為「輸入就存」，不必再按下方儲存鍵（原本沒按儲存就不會進備份）
         document.addEventListener('change', function (e) {
             const t = e.target; if (!t || !t.id) return;

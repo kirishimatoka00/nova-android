@@ -1,7 +1,13 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-experts-glue.js — NOVA Android 多專家協作／多專家會議／並行作業的「接線層」（跟 index.html 放同一個資料夾 www/）
-   版本：v1.9.1
+   版本：v1.10.0
    版本紀錄：
+   v1.10.0 - App v2.6.176（使用者要求：多專家面板不要一直佔用對話空間）：
+            ① 輸入框上方的多專家面板（#nova-experts-bar）可以收起：面板多一個「▾ 收起面板」按鈕，收起後只剩輸入區的「多專家」鈕維持發光，表示模式仍開著。
+               流程：點「多專家」開啟模式 → 面板出現 → 選協作報告／多專家會議／並行作業／多 Bot → 按「▾ 收起面板」。
+            ② 「多專家」鈕的行為改成：模式關著 → 開啟模式並展開面板；模式開著 → 展開／收起面板（不會關掉模式）。
+               要關閉多專家模式只能展開面板按「關閉模式」。toggle() 對外名稱不變（toggleNovaExpertsMode 仍呼叫它）；新增 expandBar／collapsePanel／closeMode（檔內已有 openPanel〔進度面板〕，所以不用這個名稱）。
+            ③ 面板收合狀態存在 nova_experts_panel（'collapsed'／'open'，只存本機、不跨裝置同步）；每次重新開啟模式都會先展開面板。
    v1.9.1 - App v2.6.173：Bot 的 TravelAgent 工具改成跟桌面相同的 3 個（nova-bots.js v1.3.1-android.1）：TRAVEL_TOOLS、botUnsupported 的清單跟著縮成
             travel_where_am_i／travel_nearby／travel_route；「旅遊與周邊助理」的提示改成用 travel_nearby 的 category（parking／weather）與 subcategory（YouBike）、place 查停車、天氣、指定地點。
             botNative 的 travel_* 執行不變（仍交給 NovaTravelCore.run）。
@@ -82,6 +88,9 @@ window.NovaExpertsGlue = (function () {
     }
     function saveSettings(s) { try { localStorage.setItem(K_SETTINGS, JSON.stringify(ENG().normalizeSettings(s))); } catch (e) { /* ignore */ } botsChanged(); }
     function isOn() { return !!ENG() && localStorage.getItem(K_MODE) === 'on'; }
+    const K_PANEL = 'nova_experts_panel';   // v1.10.0：面板收合狀態（本機專屬，不同步）
+    function panelCollapsed() { try { return localStorage.getItem(K_PANEL) === 'collapsed'; } catch (e) { return false; } }
+    function setPanelCollapsed(c) { try { localStorage.setItem(K_PANEL, c ? 'collapsed' : 'open'); } catch (e) { /* ignore */ } }
 
     // ── 模型解析 ──
     // ★ v3.54.0：主選單選的是 OpenAI 且有 OpenAI 金鑰時，「跟隨預設模型」就跟著用 OpenAI 子模型；其餘行為不變（Gemini）。
@@ -237,10 +246,11 @@ window.NovaExpertsGlue = (function () {
         const sub = subMode();
         if (btn) {
             btn.classList.toggle('nova-exp-on', on);
-            btn.title = on ? '多專家模式（' + (sub === 'meeting' ? '多專家會議' : sub === 'tasks' ? '並行作業' : '協作報告') + '）：開啟（點一下關閉）' : '多專家模式：關閉（點一下開啟）';
+            btn.title = on ? '多專家模式（' + subLabel(sub) + '）：開啟（點一下' + (panelCollapsed() ? '展開' : '收起') + '面板；要關閉模式請在面板按「關閉模式」）' : '多專家模式：關閉（點一下開啟）';
         }
+        try { const cb = document.getElementById('composer-experts-btn'); if (cb) { cb.classList.toggle('nova-exp-on', on); cb.title = btn ? btn.title : cb.title; } } catch (e) { /* ignore */ }   // v1.10.0：快捷鈕立即同步（不等 nova-mainui.js 輪詢）
         let bar = document.getElementById('nova-experts-bar');
-        if (!on) { if (bar) bar.remove(); return; }
+        if (!on || panelCollapsed()) { if (bar) bar.remove(); return; }   // v1.10.0：收起面板時不佔對話空間
         const composer = document.getElementById('nova-composer');
         if (!composer || !composer.parentNode) return;
         if (!bar) {
@@ -295,15 +305,37 @@ window.NovaExpertsGlue = (function () {
         }
         bar.appendChild(small('設定', function () { openManager(sub === 'meeting' ? 'meeting' : sub === 'tasks' ? 'tasks' : sub === 'bots' ? 'bots' : 'settings'); }));
         const b3 = mk('button', 'padding:2px 9px;border-radius:7px;border:0;background:transparent;color:' + T.muted + ';', '關閉模式');
-        b3.onclick = function () { toggle(); };
+        b3.onclick = function () { closeMode(); };
         bar.appendChild(b3);
+        const b4 = small('▾ 收起面板', function () { collapsePanel(); }, 'margin-left:auto;font-weight:700;border-color:rgba(168,85,247,.55);');   // v1.10.0
+        b4.title = '收起面板（模式仍開著，點輸入區的「多專家」可再展開）';
+        bar.appendChild(b4);
     }
+    function subLabel(m) { return m === 'meeting' ? '多專家會議' : m === 'tasks' ? '並行作業' : m === 'bots' ? '多 Bot' : '協作報告'; }
+    // v1.10.0：「多專家」鈕＝模式關著就開啟並展開面板；模式開著就展開／收起面板（不關模式）。關閉模式只能在面板按「關閉模式」。
     function toggle() {
         if (!ENG()) { showToast('找不到多專家引擎（nova-experts.js 沒有載入）'); return; }
-        const on = isOn();
-        localStorage.setItem(K_MODE, on ? 'off' : 'on');
+        if (!isOn()) {
+            localStorage.setItem(K_MODE, 'on');
+            setPanelCollapsed(false);
+            renderBar();
+            showToast('🧑‍🔬 已開啟【多專家模式】（' + subLabel(subMode()) + '）：在面板選好模式後，可按「▾ 收起面板」');
+            return;
+        }
+        if (panelCollapsed()) expandBar(); else collapsePanel();
+    }
+    function expandBar() { if (!isOn()) return toggle(); setPanelCollapsed(false); renderBar(); }
+    function collapsePanel() {
+        if (!isOn()) return;
+        setPanelCollapsed(true); renderBar();
+        showToast('已收起面板，多專家模式（' + subLabel(subMode()) + '）仍開著；點輸入區的「多專家」可再展開');
+    }
+    function closeMode() {
+        if (!isOn()) return;
+        localStorage.setItem(K_MODE, 'off');
+        setPanelCollapsed(false);
         renderBar();
-        showToast(!on ? '🧑‍🔬 已開啟【多專家模式】（' + (subMode() === 'meeting' ? '多專家會議' : subMode() === 'tasks' ? '並行作業' : subMode() === 'bots' ? '多 Bot' : '協作報告') + '）：可在輸入框上方切換' : '🧑‍🔬 已關閉多專家模式');
+        showToast('🧑‍🔬 已關閉多專家模式');
     }
 
     // ── 管理視窗 ──
@@ -1985,7 +2017,7 @@ window.NovaExpertsGlue = (function () {
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init, 0);
 
-    return { isOn: isOn, toggle: toggle, ask: ask, say: say, send: send, dispatch: dispatch, autoRoute: autoRoute, autoRouteAvailable: autoRouteAvailable, toggleBoard: toggleBoard, summarizeNow: summarizeNow, newMeeting: newMeeting, openRoster: openRoster, subMode: subMode, setSubMode: setSubMode, openManager: openManager, botsOn: botsOn, botsSyncCollect: botsSyncCollect, botsSyncApply: botsSyncApply, loadExperts: loadExperts, loadSettings: loadSettings, renderBar: renderBar, rerender: renderBar };
+    return { isOn: isOn, toggle: toggle, expandBar: expandBar, collapsePanel: collapsePanel, closeMode: closeMode, panelCollapsed: panelCollapsed, ask: ask, say: say, send: send, dispatch: dispatch, autoRoute: autoRoute, autoRouteAvailable: autoRouteAvailable, toggleBoard: toggleBoard, summarizeNow: summarizeNow, newMeeting: newMeeting, openRoster: openRoster, subMode: subMode, setSubMode: setSubMode, openManager: openManager, botsOn: botsOn, botsSyncCollect: botsSyncCollect, botsSyncApply: botsSyncApply, loadExperts: loadExperts, loadSettings: loadSettings, renderBar: renderBar, rerender: renderBar };
 })();
 window.toggleNovaExpertsMode = function () { window.NovaExpertsGlue.toggle(); };
 
