@@ -1,10 +1,23 @@
-/* nova-research-ui.js — v1.3.0 (2026-11-29)
+/* nova-research-ui.js — v1.4.0 (2026-11-30)
  * NovaResearch（研發情報 × 實驗系統）手機版介面。引擎與儲存在 nova-research-core.js，雲端同步在 nova-datasync.js（檔名 NOVA_Research_Sync.json，與桌面互通）。
  * 入口：+選單「研發」鈕 → 全螢幕 #nrs-win（含安全區；Android 返回鍵先關抽屜、再關視窗）。
  * 手機版版面：頂列（返回／專案切換／同步／設定）＋橫向膠囊分頁（專案／情報／監看／材料／實驗／最佳化／報告）；內容一律單欄卡片；
  *   新增與編輯都用底部抽屜；實驗工作表改成「每筆實驗一張可編輯卡片」（輸入離開焦點即存檔）；觸控目標 ≥44px；桌面 hover 提示改成點一下展開。
  * 注入：NovaResearchUI.init({ llm({system,user,timeoutMs}), toast(msg,ms), saveNote({title,html}) })。沒有 llm 時情報摘要與報告生成按鈕會提示「模型尚未就緒」。
  * 版本紀錄
+ *   v1.4.0 2026-11-30  App v2.6.180：移植桌面 nova-research.js v1.7.0～v1.7.1（邏輯在 nova-research-lab.js v1.1.0；資料格式與桌面相同，同步互通）：
+ *                      ① 新分頁「任務」：一件要做的事（綁專案、配方／實驗、資料模板、指派、狀態、優先度、到期日、地點），預設檢視 全部／未完成／未指派／指派給我／
+ *                         我建立的／待審／本週到期／已逾期；實驗卡片按「🧪」直接建立送測任務；「工作表」按鈕跳到實驗並標示相關配方。
+ *                      ② 新分頁「模板」（資料模板）：結果模板（測試方法要記錄的數值）與製程模板（加工參數），內建 10 個可匯入；掛到專案後實驗多出「製程參數」「結果」欄位，
+ *                         與因子、目標同名的合併；結果欄位按「＋目標」直接變成最佳化目標。
+ *                      ③ 專案多 編號（P-0001 自動）、狀態、客戶／市場、應用、技術、負責人；專案子頁 首頁／工作表／筆記本／任務；筆記本（Markdown，可搜尋、匯出）。
+ *                      ④ 實驗：多張工作表（新增、重新命名、刪除；刪除時實驗回到「全部」）、「配方對照」模式（配方為欄，產品設計／製程設計／結果三區可收合、搜尋、小數位數、
+ *                         最佳配方標綠），卡片模式也有製程參數與模板結果欄；「＋ 原料」直接加一列成分；「⬡」把配方存成材料庫的「配方／母粒」（成本、加權性質、組成、GHS 依組成）。
+ *                      ⑤ 材料多 編號（M-0001）與分類（原料／耗材／配方母粒）；專案、任務、模板、材料、設備、報告改成可篩選的清單檢視（預設檢視、搜尋、排序、分組、篩選、
+ *                         選顯示欄位），可儲存成自己的檢視（存在 nrs_settings.views，與桌面互通）。
+ *                      ⑥ 報告：不用 AI 的分析報告 5 種（全部結果、平均、對基準比較、產品＋製程＋結果總表、依原料比較）；存檔後「↻ 重算」；報告以 Markdown 表格顯示。
+ *                      ⑦ ⚙ 設定多「我的名字」（任務的指派／建立者、筆記的記錄者）。AI 助理的 goto 可去任務／模板（桌面的 reg 分頁對應手機的報告）。
+ *                      桌面 v1.6.3／v1.6.4 是側欄版面，手機不適用。
  *   v1.3.0 2026-11-29  App v2.6.179：移植桌面 nova-research.js v1.5.2～v1.6.2（搭配 nova-research-lab.js v1.0.1）：
  *                      ① v1.5.2 類別因子的水準可以 0～1 個（不再擋存檔，只提醒）；實驗卡片沒有水準的類別因子改成可自由填寫；不到 2 個水準的類別因子不送進 DoE／最佳化，
  *                         只有 1 個水準的，從 DoE／建議／AI 助理加入實驗時自動填那個值。
@@ -54,7 +67,7 @@
     intel: { q: '', sel: null, n: 15, year: '', res: null, sum: '', busy: false }, matQ: '', screen: null, doe: null, opt: null, report: null, sync: '',
     equipment: [], lots: [], notesAll: [], rsl: {}, view: { eqQ: '', recFilter: '', ch: {} }, optEq: '' };   // v1.2.0
   var ST = null;   // v1.2.0：NovaResearchLab.makeStore()（存檔時自動記錄版本）
-  var TABS = [['proj', '專案'], ['intel', '情報'], ['watch', '監看'], ['mat', '材料'], ['eq', '設備'], ['exp', '實驗'], ['opt', '最佳化'], ['rep', '報告']];
+  var TABS = [['proj', '專案'], ['task', '任務'], ['intel', '情報'], ['watch', '監看'], ['mat', '材料'], ['eq', '設備'], ['tpl', '模板'], ['exp', '實驗'], ['opt', '最佳化'], ['rep', '報告']];   // v1.4.0：任務、模板
 
   /* ───────── 小工具 ───────── */
   function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -123,7 +136,7 @@
   ].join('\n');
   function ensureDom() {
     if ($('nrs-win')) return;
-    var st = D.createElement('style'); st.textContent = CSS + AI_CSS + LOGO_CSS; D.head.appendChild(st);
+    var st = D.createElement('style'); st.textContent = CSS + AI_CSS + LOGO_CSS + V17_CSS; D.head.appendChild(st);
     var w = D.createElement('div'); w.id = 'nrs-win';
     w.innerHTML = '<div class="hd"><button class="ib" data-act="close" aria-label="返回">‹</button><div class="ttl" id="nrs-ttl" data-act="projsheet">NovaResearch</div><button class="ib" data-act="sync" aria-label="同步" id="nrs-syncb">⟳</button><button class="ib" data-act="settings" aria-label="設定">⚙</button></div><div class="tabs" id="nrs-tabs"></div><div class="body" id="nrs-body"></div>' + AI_HTML_FN();
     D.body.appendChild(w);
@@ -132,7 +145,10 @@
     w.addEventListener('click', onClick);
     w.addEventListener('change', onChange);
     w.addEventListener('input', function (e) {   // v1.3.0：專案搜尋即時篩選
-      var el = e.target; if (!el || el.getAttribute('data-chg') !== 'projq') return;
+      var el = e.target; if (!el) return;
+      if (el.hasAttribute('data-lvq')) return lvFilterInPlace(el);   // v1.4.0：清單檢視就地篩選
+      if (el.hasAttribute('data-nbq')) { S.view.nbQ = el.value; var tq = el.value.toLowerCase().trim(); w.querySelectorAll('.nrs-nb[data-hay]').forEach(function (c) { c.style.display = !tq || c.getAttribute('data-hay').indexOf(tq) >= 0 ? '' : 'none'; }); return; }
+      if (el.getAttribute('data-chg') !== 'projq') return;
       S.view.projQ = el.value; var tk = el.value.toLowerCase().split(/\s+/).filter(Boolean);
       w.querySelectorAll('[data-act="selproj"][data-hay]').forEach(function (it) { var hy = it.getAttribute('data-hay'); it.style.display = !tk.length || tk.every(function (t) { return hy.indexOf(t) >= 0; }) ? '' : 'none'; });
     });
@@ -155,6 +171,7 @@
       if (f.type === 'select') inp = '<select class="in" data-k="' + f.k + '">' + f.options.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(f.value) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>';
       else if (f.type === 'area') inp = '<textarea class="in" data-k="' + f.k + '" placeholder="' + esc(f.ph || '') + '">' + esc(f.value == null ? '' : f.value) + '</textarea>';
       else if (f.type === 'pick') return pickHtml(f);   // v1.3.0
+      else if (f.type === 'multi') inp = '<div class="nrs-multi" data-k="' + f.k + '" data-multi="1">' + (f.options || []).map(function (o) { return '<label><input type="checkbox" data-mv="' + esc(o[0]) + '"' + ((f.value || []).indexOf(o[0]) >= 0 ? ' checked' : '') + '> ' + esc(o[1]) + '</label>'; }).join('') + '</div>';   // v1.4.0：複選
       else if (f.type === 'check') return '<label class="ck"><input type="checkbox" data-k="' + f.k + '"' + (f.value ? ' checked' : '') + '> ' + esc(f.label) + '</label>';   // v1.2.0
       else inp = '<input class="in" data-k="' + f.k + '" type="' + (f.type || 'text') + '"' + (f.type === 'number' ? ' inputmode="decimal" step="any"' : '') + ' value="' + esc(f.value == null ? '' : f.value) + '" placeholder="' + esc(f.ph || '') + '">';
       return '<label class="f">' + esc(f.label) + inp + '</label>';
@@ -164,7 +181,7 @@
       box.onclick = function (e) {
         var a = e.target.closest('[data-sa]'); if (!a) return;
         if (a.getAttribute('data-sa') === 'cancel') return closeTop();
-        var v = {}; box.querySelectorAll('[data-k]').forEach(function (el) { v[el.getAttribute('data-k')] = el.type === 'checkbox' ? el.checked : el.value; });
+        var v = {}; box.querySelectorAll('[data-k]').forEach(function (el) { v[el.getAttribute('data-k')] = el.getAttribute('data-multi') ? Array.prototype.map.call(el.querySelectorAll('[data-mv]:checked'), function (c) { return c.getAttribute('data-mv'); }) : el.type === 'checkbox' ? el.checked : el.value; });
         finish(v);
       };
     });
@@ -179,7 +196,7 @@
     var st = C.store;
     st = ST || st;   // v1.2.0：經 NovaResearchLab 的 store（記住快照，存檔時記錄版本）
     S.projects = await st.list('project'); S.materials = await st.list('material'); S.experiments = await st.list('experiment');
-    S.notesAll = await st.list('note'); S.equipment = S.notesAll.filter(function (n) { return n && n.type === 'equipment'; }); S.lots = S.notesAll.filter(function (n) { return n && n.type === 'lot'; });   // v1.2.0：設備、批號、AI 對話、設定都存在 note
+    S.notesAll = await st.list('note'); S.equipment = S.notesAll.filter(function (n) { return n && n.type === 'equipment'; }); S.lots = S.notesAll.filter(function (n) { return n && n.type === 'lot'; }); noteSplit();   // v1.2.0：設備、批號、AI 對話、設定都存在 note
     S.watches = await st.list('watch'); S.reports = await st.list('report'); S.landscapes = await st.list('landscape');
     if (!P()) S.pid = S.projects[0] ? S.projects[0].id : '';
     try { var sv = W.localStorage.getItem('nrs_last_pid'); if (sv && S.projects.some(function (p) { return p.id === sv; })) S.pid = sv; } catch (e) { /* */ }
@@ -188,9 +205,9 @@
   function render() {
     if (!S.open) return;
     var un = S.watches.reduce(function (a, w) { return a + (w.inbox || []).filter(function (i) { return !i.read; }).length; }, 0);
-    $('nrs-tabs').innerHTML = TABS.map(function (t) { return '<button class="tab' + (S.tab === t[0] ? ' on' : '') + '" data-act="tab" data-t="' + t[0] + '">' + t[1] + (t[0] === 'watch' && un ? '<span class="bd">' + un + '</span>' : '') + '</button>'; }).join('');
+    $('nrs-tabs').innerHTML = TABS.map(function (t) { return '<button class="tab' + (S.tab === t[0] ? ' on' : '') + '" data-act="tab" data-t="' + t[0] + '">' + t[1] + (t[0] === 'watch' && un ? '<span class="bd">' + un + '</span>' : '') + (t[0] === 'task' && V().myOpenTasks() ? '<span class="bd">' + V().myOpenTasks() + '</span>' : '') + '</button>'; }).join('');
     var p = P(); $('nrs-ttl').textContent = p ? '📁 ' + p.name : 'NovaResearch';
-    var fn = { proj: rProj, intel: rIntel, watch: rWatch, mat: rMat, eq: rEq, exp: rExp, opt: rOpt, rep: rRep }[S.tab];
+    var fn = { proj: rProj, task: rTask, intel: rIntel, watch: rWatch, mat: rMat, eq: rEq, tpl: rTpl, exp: rExp, opt: rOpt, rep: rRep }[S.tab] || rProj;
     var body = $('nrs-body'), top = body.scrollTop; body.innerHTML = fn(); body.scrollTop = top;
   }
   function needProj() { return '<div class="card"><h3>先選一個專案</h3><div class="mut">這一頁需要專案。點上方標題切換，或到「專案」分頁新增。</div><div class="row" style="margin-top:10px"><button class="btn pri" data-act="newproj">＋ 新專案</button></div></div>'; }
@@ -199,14 +216,16 @@
   function rProj() {
     var h = projOverviewHtml();   // v1.3.0：可收合的專案總覽＋搜尋
     var p = P(); if (!p) return h;
+    h += projSubNav(p); var sub = rProjSub(p); if (sub != null) return h + sub;   // v1.4.0：專案子頁
     var hyps = p.hypotheses || [], decided = hyps.filter(function (x) { return x.outcome === 'confirmed' || x.outcome === 'refuted'; });
-    h += '<div class="card"><h3>專案設定</h3><button class="btn" data-act="editproj" style="width:100%">✎ 編輯名稱／階段／領域／目標／備註</button><div class="sm mut" style="margin-top:8px">階段：' + esc(p.stage || '') + (p.polymer ? ' · 基材：' + esc(p.polymer) : '') + (p.goal ? '<br>目標：' + esc(p.goal) : '') + '</div></div>';
+    h += '<div class="card"><h3>專案設定</h3><button class="btn" data-act="editproj" style="width:100%">✎ 編輯專案資訊（編號、狀態、客戶、應用、技術、負責人、目標…）</button>' + projInfoHtml(p) + '<div class="sm mut" style="margin-top:8px">階段：' + esc(p.stage || '') + (p.polymer ? ' · 基材：' + esc(p.polymer) : '') + (p.goal ? '<br>目標：' + esc(p.goal) : '') + '</div></div>';
     h += '<div class="card"><h3>因子（要調的輸入）</h3>' + ((p.factors || []).map(function (f, i) {
       return '<div class="li row" data-act="editfac" data-i="' + i + '" style="justify-content:space-between;min-height:44px"><span><b>' + esc(f.name) + '</b> <span class="sm mut">' + (f.kind === 'cat' ? '類別：' + esc((f.levels || []).join(' / ')) : esc(f.low) + ' ~ ' + esc(f.high) + ' ' + esc(f.unit || '') + ' · ' + (Lb().calc.isIng(f) ? '成分' : '加工條件') + (f.matId && Lb().calc.matById(f.matId) ? ' · ' + esc(Lb().calc.matById(f.matId).name) : '') + (f.tolMin != null || f.tolMax != null ? ' · 容許 ' + esc(Lb().calc.tolOf(f).lo) + '～' + esc(Lb().calc.tolOf(f).hi) : '')) + '</span></span><span class="mut">›</span></div>';
     }).join('') || '<div class="mut">尚未定義。</div>') + '<div class="row" style="margin-top:8px"><button class="btn" data-act="addfac">＋ 因子</button></div></div>';
     h += '<div class="card"><h3>目標（要最佳化的性能）</h3>' + ((p.targets || []).map(function (t, i) {
       return '<div class="li row" data-act="edittg" data-i="' + i + '" style="justify-content:space-between;min-height:44px"><span><b>' + esc(t.name) + '</b> <span class="sm mut">' + ({ max: '越大越好', min: '越小越好', target: '目標值 ' + esc(t.target) }[t.goal] || '') + ' · ' + esc(t.low) + ' ~ ' + esc(t.high) + ' ' + esc(t.unit || '') + ' · 權重 ' + esc(t.weight || 1) + '</span></span><span class="mut">›</span></div>';
     }).join('') || '<div class="mut">尚未定義。</div>') + '<div class="row" style="margin-top:8px"><button class="btn" data-act="addtg">＋ 目標</button></div></div>';
+    h += projTplCard(p);   // v1.4.0
     h += calcCardHtml(p);   // v1.2.0
     var rl = p.refLab || {};
     h += '<div class="card"><h3>標準色 Lab（配色專案用）</h3><div class="g2" style="grid-template-columns:1fr 1fr 1fr">' + ['L', 'a', 'b'].map(function (k) { return '<label class="f">' + k + '*<input class="in" inputmode="decimal" data-chg="reflab" data-k="' + k + '" value="' + esc(rl[k] == null ? '' : rl[k]) + '"></label>'; }).join('') + '</div>' +
@@ -220,19 +239,21 @@
   async function saveProj(p) { var s = await ST.put('project', p); upsert(S.projects, s); render(); return s; }
   async function editProj() {
     var p = P(); if (!p) return;
-    var v = await form('編輯專案', [{ k: 'name', label: '名稱', value: p.name }, { k: 'stage', label: '階段', type: 'select', value: p.stage, options: STAGES.map(function (s) { return [s, s]; }) },
+    var Vv = V(), v = await form('編輯專案', [{ k: 'code', label: '編號（空白＝自動編）', value: p.code }, { k: 'name', label: '名稱', value: p.name }, { k: 'pstatus', label: '專案狀態', type: 'select', value: p.pstatus || 'active', options: Vv.PJ_ST },
+      { k: 'customer', label: '客戶／市場', value: p.customer }, { k: 'application', label: '應用', value: p.application, ph: '例如 戶外家具、食品包材' }, { k: 'technology', label: '技術', value: p.technology, ph: '例如 HALS 耐候、成核' }, { k: 'owner', label: '負責人', value: p.owner || Vv.me() }, { k: 'stage', label: '階段', type: 'select', value: p.stage, options: STAGES.map(function (s) { return [s, s]; }) },
       { k: 'domain', label: '領域', type: 'select', value: p.domain, options: DOMAINS }, { k: 'polymer', label: '基材樹脂', value: p.polymer, ph: '例如 PP、HDPE、PET' }, { k: 'goal', label: '目標', type: 'area', value: p.goal }, { k: 'notes', label: '備註', type: 'area', value: p.notes }], '儲存');
     if (!v) return; if (!v.name.trim()) return toast('名稱不可空白');
-    await saveProj(Object.assign({}, p, v, { name: v.name.trim() }));
+    var np = Object.assign({}, p, v, { name: v.name.trim(), code: String(v.code || '').trim() }); if (!np.code) np.code = Vv.nextCode('P', S.projects.filter(function (x) { return x.id !== p.id; }));
+    await saveProj(np);
   }
   async function newProj() {
     var v = await form('新專案', [{ k: 'name', label: '名稱', value: '' }, { k: 'tpl', label: '範本', type: 'select', value: '', options: [['', '空白專案']].concat(Object.keys(TEMPLATES).map(function (k) { return [k, TEMPLATES[k].label]; })) }], '建立');
     if (!v) return; if (!v.name.trim()) return toast('請輸入名稱');
     var t = v.tpl ? TEMPLATES[v.tpl] : null;
-    var s = await ST.put('project', { name: v.name.trim(), goal: '', domain: t ? t.domain : 'additive', polymer: t ? t.polymer : '', stage: STAGES[0], notes: '', factors: t ? clone(t.factors) : [], targets: t ? clone(t.targets) : [], hypotheses: [], refLab: null });
+    var s = await ST.put('project', { name: v.name.trim(), goal: '', domain: t ? t.domain : 'additive', polymer: t ? t.polymer : '', stage: STAGES[0], notes: '', factors: t ? clone(t.factors) : [], targets: t ? clone(t.targets) : [], hypotheses: [], refLab: null, code: V().nextCode('P', S.projects), pstatus: 'active', customer: '', application: '', technology: '', owner: V().me(), tplIds: [], sheets: [] });   // v1.4.0
     S.projects.unshift(s); selectProj(s.id); S.tab = 'proj'; render();
   }
-  function selectProj(id) { S.view.projOpen = false; S.pid = id; try { W.localStorage.setItem('nrs_last_pid', id); } catch (e) { /* */ } S.doe = null; S.opt = null; S.report = null; S.view.recFilter = ''; S.view.ch = {}; AI.chat = null; }
+  function selectProj(id) { S.view.projOpen = false; S.view.sheet = ''; S.view.wsHi = []; S.view.pjSub = ''; S.pid = id; try { W.localStorage.setItem('nrs_last_pid', id); } catch (e) { /* */ } S.doe = null; S.opt = null; S.report = null; S.view.recFilter = ''; S.view.ch = {}; AI.chat = null; }
   async function editFactor(i) {
     var p = P(), f = i == null ? { kind: 'num' } : p.factors[i], mats = S.materials.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'zh-Hant'); });
     var auto = Lb().calc.isIng(Object.assign({}, f, { role: '' })) ? '成分' : '加工條件';
@@ -366,31 +387,37 @@
   }
 
   /* ───────── ④ 材料 ───────── */
-  function rMat() {
-    var q = (S.matQ || '').toLowerCase(), sm = S.screen || {};
-    var list = S.materials.filter(function (m) { return !q || [m.name, m.alias, m.cas, m.cls, m.function, m.supplier].join(' ').toLowerCase().indexOf(q) >= 0; })
-      .sort(function (a, b) { return String(a.cls || '').localeCompare(String(b.cls || ''), 'zh-Hant') || String(a.name).localeCompare(String(b.name), 'zh-Hant'); });
-    var h = '<div class="card"><h3>材料庫 <span class="sm mut">' + S.materials.length + ' 筆</span></h3><input class="in" id="mt-q" placeholder="搜尋名稱／CAS／類別／供應商" value="' + esc(S.matQ) + '" data-chg="matq" style="margin-bottom:8px">' +
+  function rMat() {   // v1.4.0：清單檢視（預設檢視、排序、分組、篩選、儲存檢視）
+    var sm = S.screen || {}, Lm = Lb(), v = V();
+    var h = '<div class="card"><h3>材料庫 <span class="sm mut">' + S.materials.length + ' 筆</span></h3>' +
       '<div class="row"><button class="btn pri" data-act="matadd">＋ 新增</button><button class="btn" data-act="matseed">匯入內建清單</button><button class="btn" data-act="matscreen">⚖ 法規快篩</button><button class="btn" data-act="pcsearch">🧪 PubChem 查詢</button></div>' +
-      '<div class="sm mut" style="margin-top:8px">內建清單的用量與備註是人工整理的起點，不保證正確；CAS 與危害請用 PubChem 或供應商 SDS 核對。</div></div>';
+      '<div class="sm mut" style="margin-top:8px">內建清單的用量與備註是人工整理的起點，不保證正確；CAS 與危害請用 PubChem 或供應商 SDS 核對。實驗卡片按「⬡」可把配方存成「配方／母粒」。</div></div>';
     h += lotsOverviewHtml();   // v1.2.0
-    var Lm = Lb();
-    return h + (list.length ? list.map(function (m) {
-      var hz = m.hazard ? '<span class="chip ' + (/danger/i.test(m.hazard.signal || '') ? 'bad' : 'warn') + '">' + esc(m.hazard.signal || 'GHS') + '</span>' : '';
-      var rs = sm[m.id] ? '<span class="chip bad">受限：' + esc(String(sm[m.id].basis).split('；')[0]) + '</span>' : '';
-      return '<div class="card" data-act="matedit" data-id="' + esc(m.id) + '"><div style="font-weight:700">' + esc(m.name) + '</div><div class="sm mut">' + esc([m.cls, m.cas, m.function].filter(Boolean).join(' · ')) + '</div>' +
-        (m.typical ? '<div class="sm">典型用量：' + esc(m.typical) + '</div>' : '') + (function () { var st = Lm.inv.stockOf(m), ls = Lm.inv.lotsOf(m.id), ex = ls.filter(Lm.inv.lotExpired).length, soon = ls.filter(Lm.inv.lotSoon).length; return st.qty != null ? '<div class="sm">庫存：' + Lm.util.r3(st.qty) + ' ' + esc(st.unit) + (st.fromLots ? '（' + st.lots + ' 個批號）' : '') + (ex ? ' <span style="color:var(--bad)">過期 ' + ex + '</span>' : '') + (soon ? ' <span style="color:var(--wn)">快到期 ' + soon + '</span>' : '') + '</div>' : ''; })() +
-        (m.cost != null && m.cost !== '' ? '<div class="sm">單價：' + esc(m.cost) + ' / ' + esc(m.unit || 'kg') + '</div>' : '') + (m.props && Object.keys(m.props).length ? '<div class="sm mut">性質：' + esc(Lm.calc.propsText(m.props, '、')) + '</div>' : '') + '<div>' + hz + rs + '</div>' +
-        '<div class="row" style="margin-top:6px"><button class="btn sm" data-act="matlots" data-id="' + esc(m.id) + '">📦 批號</button><button class="btn sm" data-act="mathist" data-id="' + esc(m.id) + '">🕘</button></div></div>';
-    }).join('') : '<div class="card mut">沒有符合的材料。可按「匯入內建清單」。</div>');
+    var hz = function (m) { return !!(m.hazard || v.compHCodes(m, 0).length); };
+    return h + listView('mat', { rows: S.materials, title: 'name', ph: '搜尋名稱／編號／CAS／類別／供應商', empty: '還沒有材料。可按「匯入內建清單」。',
+      hay: function (m) { return [m.alias, m.notes].join(' '); },
+      presets: [['', '全部'], ['raw', '原料', function (m) { return (m.mcat || 'raw') === 'raw'; }], ['consumable', '耗材', function (m) { return m.mcat === 'consumable'; }], ['formula', '配方／母粒', function (m) { return m.mcat === 'formula'; }],
+        ['stock', '有庫存', function (m) { return (Lm.inv.stockOf(m).qty || 0) > 0; }], ['haz', '有 GHS 危害', hz], ['rsl', '受限物質', function (m) { return !!sm[m.id]; }]],
+      rowAttr: function (m) { return 'data-act="matedit" data-id="' + esc(m.id) + '"'; },
+      cols: [{ k: 'code', label: '編號', val: function (m) { return m.code || ''; }, off: true },
+        { k: 'name', label: '名稱', val: function (m) { return m.name || ''; }, html: function (m) { return '<b>' + esc((m.code ? m.code + ' ' : '') + m.name) + '</b>' + (m.hazard ? ' <span class="chip ' + (/danger/i.test(m.hazard.signal || '') ? 'bad' : 'warn') + '">' + esc(m.hazard.signal || 'GHS') + '</span>' : (m.comp && v.compHCodes(m, 0).length ? ' <span class="chip warn">組成有 GHS</span>' : '')) + (sm[m.id] ? ' <span class="chip bad">受限：' + esc(String(sm[m.id].basis).split('；')[0]) + '</span>' : ''); } },
+        { k: 'mcat', label: '分類', val: function (m) { return v.lab(v.MCAT, m.mcat || 'raw'); } }, { k: 'cas', label: 'CAS', val: function (m) { return m.cas || ''; } }, { k: 'cls', label: '類別', val: function (m) { return m.cls || ''; } },
+        { k: 'function', label: '功能', val: function (m) { return m.function || ''; }, off: true }, { k: 'typical', label: '典型用量', val: function (m) { return m.typical || ''; }, off: true },
+        { k: 'domain', label: '領域', val: function (m) { return m.domain === 'colorant' ? '色料' : '塑料添加劑'; }, off: true }, { k: 'supplier', label: '供應商', val: function (m) { return m.supplier || ''; } },
+        { k: 'stock', label: '庫存', nofilter: true, val: function (m) { var st = Lm.inv.stockOf(m); return st.qty == null ? '' : st.qty; }, html: function (m) { var st = Lm.inv.stockOf(m), ls = Lm.inv.lotsOf(m.id), ex = ls.filter(Lm.inv.lotExpired).length, soon = ls.filter(Lm.inv.lotSoon).length; return st.qty == null ? '' : Lm.util.r3(st.qty) + ' ' + esc(st.unit) + (ex ? ' <span style="color:var(--bad)">過期 ' + ex + '</span>' : '') + (soon ? ' <span style="color:var(--wn)">快到期 ' + soon + '</span>' : ''); } },
+        { k: 'lots', label: '批號', val: function (m) { return Lm.inv.lotsOf(m.id).length || ''; } },
+        { k: 'cost', label: '單價', nofilter: true, val: function (m) { return m.cost == null || m.cost === '' ? '' : m.cost; }, html: function (m) { return m.cost == null || m.cost === '' ? '' : esc(m.cost) + ' / ' + esc(m.unit || 'kg'); } },
+        { k: 'haz', label: 'GHS', val: function (m) { return hz(m) ? '有' : ''; } }],
+      actions: function (m) { return '<button class="btn sm" data-act="matlots" data-id="' + esc(m.id) + '">📦 批號</button><button class="btn sm" data-act="mathist" data-id="' + esc(m.id) + '">🕘</button>' + (m.comp && m.comp.length ? '<span class="sm mut">組成 ' + m.comp.length + ' 種</span>' : ''); } });
   }
   async function editMat(id) {
     var m = id ? S.materials.filter(function (x) { return x.id === id; })[0] : {}; m = m || {};
-    var v = await form(id ? '編輯材料' : '新增材料', [{ k: 'name', label: '名稱', value: m.name }, { k: 'cas', label: 'CAS', value: m.cas }, { k: 'alias', label: '別名／牌號', value: m.alias },
+    var v = await form(id ? '編輯材料' : '新增材料', [{ k: 'code', label: '編號（空白＝自動編）', value: m.code }, { k: 'mcat', label: '分類', type: 'select', value: m.mcat || 'raw', options: V().MCAT }, { k: 'name', label: '名稱', value: m.name }, { k: 'cas', label: 'CAS', value: m.cas }, { k: 'alias', label: '別名／牌號', value: m.alias },
       { k: 'domain', label: '領域', type: 'select', value: m.domain || 'additive', options: [['additive', '塑料添加劑'], ['colorant', '色料']] }, { k: 'cls', label: '類別', value: m.cls, ph: '例如 主抗氧劑、HALS' }, { k: 'function', label: '功能', value: m.function },
       { k: 'typical', label: '典型用量', value: m.typical }, { k: 'supplier', label: '供應商', value: m.supplier }, { k: 'stock', label: '庫存量', type: 'number', value: m.stock }, { k: 'unit', label: '單位', value: m.unit || 'kg' }, { k: 'cost', label: '單價（每「單位」，通常是每公斤）', type: 'number', value: m.cost }, { k: 'props', label: '性質（每行「名稱=值」，給加權性質用，例如 密度=0.91）', type: 'area', value: Lb().calc.propsText(m.props) }, { k: 'notes', label: '備註', type: 'area', value: m.notes }], '儲存');
     if (!v) return; if (!v.name.trim()) return toast('名稱不可空白');
     var d = Object.assign({}, m, v); d.stock = num(v.stock); d.cost = num(v.cost); d.props = Lb().calc.parseProps(v.props); delete d.seed;
+    d.code = String(v.code || '').trim(); if (!d.code) d.code = V().nextCode('M', S.materials.filter(function (x) { return x.id !== m.id; }));   // v1.4.0
     upsert(S.materials, await ST.put('material', d)); render();
     if (id && m.id && (await confirmSheet('要用 PubChem 補這筆材料的 SMILES／分子量／GHS 嗎？', '補資料'))) pcFill(m.id);
   }
@@ -446,13 +473,16 @@
       (rgs.length ? '<label class="f" style="margin-top:8px">只看配方<select class="in" data-chg="recfilter"><option value="">全部</option>' + rgs.map(function (o) { return '<option' + (o.code === S.view.recFilter ? ' selected' : '') + '>' + esc(o.code) + '</option>'; }).join('') + '</select></label>' : '') +
       '<div class="sm mut" style="margin-top:8px">每一筆是一次試做（一個批次）。「配方」填了成分會自動編號（成分完全一樣＝同一個配方）；同配方換機台或再做一批，按「⧉ 複製」配方號會保留。輸入離開欄位就自動存檔；填了輸出、狀態還是「規劃」會自動改成「完成」' + (p.autoDeduct !== false ? '，有填批量的會同時扣庫存' : '') + '。</div></div>';
     if (!fs.length) h += '<div class="card" style="color:var(--wn)">這個專案還沒定義因子，先到「專案」分頁新增。</div>';
+    h += wsToolbarHtml(p);   // v1.4.0：工作表、模式、＋原料
     h += recipeSummaryHtml(p);
-    var list = exps.filter(function (e) { return !S.view.recFilter || (e.recipe || '') === S.view.recFilter; });
+    var list = exps.filter(function (e) { return (!S.view.recFilter || (e.recipe || '') === S.view.recFilter) && (!S.view.sheet || (e.sheet || '') === S.view.sheet); });
     if (S.view.recFilter) h += '<div class="card row"><span class="chip on">只顯示配方 ' + esc(S.view.recFilter) + '</span><button class="btn sm" data-act="recfilter" data-id="">顯示全部</button></div>';
+    if ((S.view.wsHi || []).length) h += '<div class="card row"><span class="chip on">任務相關：' + esc(S.view.wsHi.map(V().expName).filter(Boolean).join('、')) + '</span><button class="btn sm" data-act="wshioff">取消標示</button></div>';
+    if (S.view.wsMode === 'cols') return h + rExpCols(p, list) + (exps.length ? chartsHtml(p) : '');
     h += list.map(function (e) {
       var de = color ? de2000of(p, e) : null, eq = L.eq.byId(e.eq), viol = L.eq.violations(eq, e.inputs, p), vmap = {}, iss = L.eq.issues(eq), tolv = L.calc.tolViolations(p, e.inputs), cr = L.calc.row(p, e.inputs || {}), al = L.inv.rowAlerts(p, e);
       viol.forEach(function (x) { vmap[x.factor] = x; });
-      return '<div class="card" data-eid="' + esc(e.id) + '"><div class="row" style="justify-content:space-between;margin-bottom:8px"><b>' + esc(e.name) + (e.recipe ? ' <span class="chip">' + esc(e.recipe) + '</span>' : '') + '</b><span class="chip ' + ({ done: 'ok', failed: 'bad' }[e.status] || '') + '">' + ({ planned: '規劃', done: '完成', failed: '失敗' }[e.status] || '規劃') + '</span></div>' +
+      return '<div class="card" data-eid="' + esc(e.id) + '"' + ((S.view.wsHi || []).indexOf(e.id) >= 0 ? ' style="border-color:var(--ac);box-shadow:0 0 0 2px rgba(124,156,255,.35)"' : '') + '><div class="row" style="justify-content:space-between;margin-bottom:8px"><b>' + esc(e.name) + (e.recipe ? ' <span class="chip">' + esc(e.recipe) + '</span>' : '') + '</b><span class="chip ' + ({ done: 'ok', failed: 'bad' }[e.status] || '') + '">' + ({ planned: '規劃', done: '完成', failed: '失敗' }[e.status] || '規劃') + '</span></div>' +
         '<div class="g2"><label class="f">名稱<input class="in" data-chg="exp" data-s="meta" data-n="name" value="' + esc(e.name) + '"></label><label class="f">日期<input class="in" data-chg="exp" data-s="meta" data-n="date" value="' + esc(e.date || '') + '"></label></div>' +
         '<div class="g2"><label class="f">狀態<select class="in" data-chg="exp" data-s="meta" data-n="status">' + [['planned', '規劃'], ['done', '完成'], ['failed', '失敗']].map(function (s) { return '<option value="' + s[0] + '"' + (e.status === s[0] ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') + '</select></label>' +
         '<label class="f">配方<input class="in" data-chg="exp" data-s="meta" data-n="recipe" value="' + esc(e.recipe || '') + '" placeholder="自動編號"></label></div>' +
@@ -473,9 +503,10 @@
           var pv = cr.props[m[0]]; return esc(m[1]) + ' ' + (!pv || pv.v == null ? '<span class="mut">缺資料</span>' : r3(pv.v));
         }).join('　') + '</div>' + alertChipsHtml(al, e) +
         (e.meas && e.meas.length ? '<div class="sm mut">📥 最近量測：' + esc(e.meas[e.meas.length - 1].file || '') + '（' + e.meas[e.meas.length - 1].n + ' 支）</div>' : '') +
+        expExtraHtml(p, e) +   // v1.4.0：模板的製程參數與結果、工作表
         '<label class="f">備註<input class="in" data-chg="exp" data-s="meta" data-n="notes" value="' + esc(e.notes || '') + '"></label>' +
         '<div class="row"><button class="btn sm" data-act="explots" data-id="' + esc(e.id) + '">📦 批號</button>' + (e.consumed ? '<button class="btn sm" data-act="undeduct" data-id="' + esc(e.id) + '">↺ 退回扣量</button>' : (num(e.batch) > 0 ? '<button class="btn sm" data-act="deduct" data-id="' + esc(e.id) + '">扣庫存</button>' : '')) +
-        '<button class="btn sm" data-act="exphist" data-id="' + esc(e.id) + '">🕘</button><button class="btn sm" data-act="expdup" data-id="' + esc(e.id) + '">⧉ 複製</button><button class="btn sm dng" data-act="expdel" data-id="' + esc(e.id) + '">✕ 刪除</button></div></div>';
+        '<button class="btn sm" data-act="taskadd" data-id="' + esc(e.id) + '">🧪 任務</button><button class="btn sm" data-act="mkformula" data-id="' + esc(e.id) + '">⬡ 母粒</button><button class="btn sm" data-act="exphist" data-id="' + esc(e.id) + '">🕘</button><button class="btn sm" data-act="expdup" data-id="' + esc(e.id) + '">⧉ 複製</button><button class="btn sm dng" data-act="expdel" data-id="' + esc(e.id) + '">✕ 刪除</button></div></div>';
     }).join('') + (exps.length ? '' : '<div class="card mut">還沒有實驗。按「＋ 新增實驗」，或到「最佳化」產生 DoE 後一鍵加入。</div>') + (exps.length ? chartsHtml(p) : '');
     return h;
   }
@@ -487,7 +518,7 @@
     for (var i = 0; i < rows.length; i++) {
       var inputs = {}; (p.factors || []).forEach(function (f) { if (rows[i][f.name] != null) inputs[f.name] = rows[i][f.name]; else if (f.kind === 'cat' && (f.levels || []).length === 1 && Object.keys(rows[i]).length) inputs[f.name] = f.levels[0]; });   // v1.3.0：只有 1 個水準的自動填
       var rc = L.recipe.forInputs(p, inputs, '');   // 成分一樣就沿用同一個配方號
-      made.push(await saveExp({ pid: p.id, name: nextExpName(), date: dateStr(), status: status || 'planned', inputs: inputs, outputs: {}, lab: null, source: source || 'manual', notes: '', recipe: rc, recipeAuto: !!rc, eq: eqId || '' }));
+      made.push(await saveExp({ pid: p.id, name: nextExpName(), date: dateStr(), status: status || 'planned', inputs: inputs, outputs: {}, lab: null, source: source || 'manual', notes: '', recipe: rc, recipeAuto: !!rc, eq: eqId || '', sheet: S.view.sheet || '', params: {} }));   // v1.4.0：放在目前的工作表
     }
     return made;
   }
@@ -505,6 +536,7 @@
       if (v === '') delete e.inputs[n]; else e.inputs[n] = (f && f.kind === 'cat') ? v : (num(v) != null ? num(v) : v);
       if (!e.recipe || e.recipeAuto) { e.recipe = L.recipe.forInputs(p, e.inputs, e.id); e.recipeAuto = !!e.recipe; }
     }
+    else if (sec === 'par') { e.params = e.params || {}; var tv0 = String(v).trim(); if (tv0 === '') delete e.params[n]; else e.params[n] = /^-?\d+(\.\d+)?$/.test(tv0) ? +tv0 : tv0; }   // v1.4.0：製程模板參數
     else if (sec === 'out') { e.outputs = e.outputs || {}; if (v === '' || num(v) == null) delete e.outputs[n]; else e.outputs[n] = num(v); if (e.status === 'planned' && Object.keys(e.outputs).length) e.status = 'done'; }
     else if (sec === 'lab') { e.lab = e.lab || {}; e.lab[n] = v === '' ? null : num(v); var de = de2000of(p, e), tg = deTarget(p); if (de != null && tg) { e.outputs = e.outputs || {}; e.outputs[tg.name] = r3(de); if (e.status === 'planned') e.status = 'done'; } }
     if (!wasDone && e.status === 'done' && p.autoDeduct !== false && num(e.batch) > 0) { var c = await L.inv.deduct(p, e, ST); if (c) toast('📦 已依批量 ' + e.batch + ' kg 扣庫存：' + c.items.length + ' 筆' + (c.short.length ? '；⚠️ ' + c.short.join('、') : ''), 7000); }
@@ -562,8 +594,8 @@
     var p = P(); if (!p) return needProj();
     var reps = S.reports.filter(function (r) { return r.pid === p.id; }).sort(function (a, b) { return (b.at || 0) - (a.at || 0); }), r = S.report;
     var h = '<div class="card"><h3>專案報告</h3><div class="sm mut">由 AI 依專案設定、實驗數據與假說撰寫（只根據專案內資料，不會編造數據；數字請自行核對）。</div><div class="row" style="margin-top:8px"><button class="btn pri" data-act="repgen"' + (S.repBusy ? ' disabled' : '') + '>' + (S.repBusy ? '撰寫中…' : '🤖 產生報告') + '</button><button class="btn" data-act="sdsrgen"' + (S.repBusy ? ' disabled' : '') + '>⚠ 配方 SDS 草稿</button></div><div class="sm mut" style="margin-top:6px">配方 SDS：依成分比例換算重量百分比，帶入各材料的 CAS、GHS（H 碼）與受限清單；揭露門檻 1%（CMR 0.1%）。只是草稿，必須由專業人員依供應商 SDS 審核。</div></div>';
-    if (r) h += '<div class="card"><h3>' + esc(r.title) + '</h3><pre>' + esc(r.text) + '</pre><div class="row" style="margin-top:10px"><button class="btn" data-act="repsave">💾 存到專案</button><button class="btn" data-act="repnote">📝 存成筆記</button><button class="btn" data-act="repcopy">複製</button></div></div>';
-    return h + '<div class="card"><h3>已存報告</h3>' + (reps.length ? reps.map(function (x) { return '<div class="li row" style="justify-content:space-between;min-height:44px"><span data-act="repview" data-id="' + esc(x.id) + '"><b>' + esc(x.title) + '</b><div class="sm mut">' + ago(x.at) + '</div></span><button class="btn sm dng" data-act="repdel" data-id="' + esc(x.id) + '">刪除</button></div>'; }).join('') : '<div class="mut">還沒有。</div>') + '</div>';
+    if (r) h += '<div class="card"><h3>' + esc(r.title) + '</h3><div class="nrs-md">' + mdHtml(r.text) + '</div><div class="row" style="margin-top:10px">' + (r.kind === 'analysis' && r.id ? '<button class="btn" data-act="reprecalc" data-id="' + esc(r.id) + '">↻ 重算</button>' : '') + '<button class="btn" data-act="repsave">💾 ' + (r.id ? '更新' : '存到專案') + '</button><button class="btn" data-act="repnote">📝 存成筆記</button><button class="btn" data-act="repcopy">複製</button></div></div>';
+    return h + analysisCardHtml(p) + '<div class="card"><h3>已存報告 <span class="sm mut">' + reps.length + ' 份</span></h3></div>' + reportListHtml(p);   // v1.4.0
   }
   async function genReport() {
     var p = P(); if (!p) return; if (!H.llm) return toast('模型尚未就緒');
@@ -608,21 +640,23 @@
   /* ── ⑤ 設備庫 ── */
   function rEq() {
     var L = Lb(), q = (S.view.eqQ || '').toLowerCase(), p = P();
-    var list = S.equipment.filter(function (m) { return !q || [m.name, m.model, m.asset, m.location, L.eq.label(L.eq.TYPES, m.etype), m.specs].join(' ').toLowerCase().indexOf(q) >= 0; })
+    var list = S.equipment.slice()
       .sort(function (a, b) { return String(a.etype || '').localeCompare(String(b.etype || '')) || String(a.name).localeCompare(String(b.name), 'zh-Hant'); });
     var fnames = p ? (p.factors || []).filter(function (f) { return f.kind !== 'cat'; }).map(function (f) { return f.name; }) : [];
-    var h = '<div class="card"><h3>設備庫 <span class="sm mut">' + S.equipment.length + ' 台</span></h3><input class="in" placeholder="搜尋名稱／型號／類型／位置" value="' + esc(S.view.eqQ || '') + '" data-chg="eqq" style="margin-bottom:8px">' +
+    var h = '<div class="card"><h3>設備庫 <span class="sm mut">' + S.equipment.length + ' 台</span></h3>' +
       '<div class="row"><button class="btn pri" data-act="eqadd">＋ 新增機台</button></div><div class="sm mut" style="margin-top:8px">記錄機台規格與「能力範圍」；實驗選了機台，超出能力的條件會標紅，最佳化也可以限定在某台機台做得到的範圍。能力範圍的參數名稱要跟專案的<b>數值因子名稱</b>一樣才會被檢查（不分大小寫、忽略空白與括號裡的單位）。' +
       (p ? (fnames.length ? '目前專案的數值因子：' + fnames.map(esc).join('、') + '。' : '目前專案沒有數值因子。') : '') + '</div></div>';
-    return h + (list.length ? list.map(function (m) {
-      var iss = L.eq.issues(m), st = m.status || 'ok';
-      return '<div class="card"><div class="row" style="justify-content:space-between"><b>' + esc(m.name) + '</b><span class="chip ' + (st === 'ok' ? 'ok' : 'bad') + '">' + esc(L.eq.label(L.eq.STATUS, st)) + '</span></div>' +
-        '<div class="sm mut">' + esc([L.eq.label(L.eq.TYPES, m.etype), m.model, m.asset, m.location].filter(Boolean).join(' · ')) + '</div>' +
-        (m.calibDate || m.calibDue ? '<div class="sm">' + (m.calibDate ? '上次校正 ' + esc(m.calibDate) : '') + (m.calibDue ? '　<span' + (String(m.calibDue) < L.util.dateStr() ? ' style="color:var(--bad)"' : '') + '>下次 ' + esc(m.calibDue) + '</span>' : '') + '</div>' : '') +
-        '<div style="margin-top:6px">' + ((m.limits || []).map(function (l) { var hit = fnames.some(function (n) { return L.util.normName(n) === L.util.normName(l.param); }); return '<span class="chip ' + (hit ? 'ok' : '') + '">' + (hit ? '✓ ' : '') + esc(l.param) + '：' + esc(L.eq.fmtRange(l)) + '</span>'; }).join('') || '<span class="sm mut">能力範圍未填</span>') + '</div>' +
-        (iss.length ? '<div>' + chipsHtml(iss, 'bad') + '</div>' : '') + (m.specs ? '<div class="sm mut" style="white-space:pre-wrap">' + esc(m.specs) + '</div>' : '') +
-        '<div class="row" style="margin-top:6px"><button class="btn sm" data-act="eqedit" data-id="' + esc(m.id) + '">編輯</button><button class="btn sm" data-act="eqdup" data-id="' + esc(m.id) + '">⧉ 複製</button><button class="btn sm" data-act="eqhist" data-id="' + esc(m.id) + '">🕘</button><button class="btn sm dng" data-act="eqdel" data-id="' + esc(m.id) + '">✕</button></div></div>';
-    }).join('') : '<div class="card mut">還沒有機台。按「＋ 新增機台」。</div>');
+    var hit = function (m) { return (m.limits || []).filter(function (l) { return fnames.some(function (n) { return L.util.normName(n) === L.util.normName(l.param); }); }).length; };
+    return h + listView('eq', { rows: list, title: 'name', ph: '搜尋名稱／型號／類型／位置', empty: '還沒有機台。按「＋ 新增機台」。',   // v1.4.0：清單檢視
+      hay: function (m) { return [m.asset, m.specs, m.notes].join(' '); },
+      presets: [['', '全部'], ['ok', '可用', function (m) { return (m.status || 'ok') === 'ok' && !L.eq.issues(m).length; }], ['bad', '維修／停用／校正逾期', function (m) { return (m.status || 'ok') !== 'ok' || L.eq.issues(m).length > 0; }]],
+      cols: [{ k: 'name', label: '名稱', val: function (m) { return m.name || ''; }, html: function (m) { var st = m.status || 'ok', iss = L.eq.issues(m); return '<b>' + esc(m.name) + '</b> <span class="chip ' + (st === 'ok' ? 'ok' : 'bad') + '">' + esc(L.eq.label(L.eq.STATUS, st)) + '</span>' + (iss.length ? chipsHtml(iss, 'bad') : '') + (m.specs ? '<div class="sm mut" style="white-space:pre-wrap">' + esc(m.specs) + '</div>' : ''); } },
+        { k: 'etype', label: '類型', val: function (m) { return L.eq.label(L.eq.TYPES, m.etype); } }, { k: 'model', label: '廠牌／型號', val: function (m) { return m.model || ''; } }, { k: 'location', label: '位置', val: function (m) { return m.location || ''; } },
+        { k: 'status', label: '狀態', val: function (m) { return L.eq.label(L.eq.STATUS, m.status || 'ok'); } },
+        { k: 'calib', label: '下次校正', val: function (m) { return m.calibDue || ''; }, html: function (m) { return m.calibDue ? '<span' + (String(m.calibDue) < L.util.dateStr() ? ' style="color:var(--bad)"' : '') + '>' + esc(m.calibDue) + '</span>' : ''; } },
+        { k: 'limits', label: '能力範圍', nofilter: true, val: function (m) { return (m.limits || []).length; }, html: function (m) { return (m.limits || []).map(function (l) { var ok = fnames.some(function (n) { return L.util.normName(n) === L.util.normName(l.param); }); return '<span class="chip ' + (ok ? 'ok' : '') + '">' + (ok ? '✓ ' : '') + esc(l.param) + '：' + esc(L.eq.fmtRange(l)) + '</span>'; }).join(''); } },
+        { k: 'match', label: '對應目前專案', val: function (m) { return p ? hit(m) : ''; } }],
+      actions: function (m) { return '<button class="btn sm" data-act="eqedit" data-id="' + esc(m.id) + '">編輯</button><button class="btn sm" data-act="eqdup" data-id="' + esc(m.id) + '">⧉ 複製</button><button class="btn sm" data-act="eqhist" data-id="' + esc(m.id) + '">🕘</button><button class="btn sm dng" data-act="eqdel" data-id="' + esc(m.id) + '">✕</button>'; } });
   }
   async function editEquipment(id, copyFrom) {
     var L = Lb(), m = id ? clone(L.eq.byId(id) || {}) : (copyFrom ? clone(copyFrom) : {});
@@ -863,7 +897,7 @@
   }
   async function aiApply(i, j) {
     var L = Lb(), m = AI.chat && AI.chat.msgs[i], a = m && L.ai.actions(m.text)[j], p = P(); if (!a) return;
-    if (a.type === 'goto') { if (TABS.some(function (t) { return t[0] === a.tab; })) { S.tab = a.tab; closeTop(); render(); } return; }
+    if (a.type === 'goto') { var tb = a.tab === 'reg' ? 'rep' : a.tab; if (TABS.some(function (t) { return t[0] === tb; })) { S.tab = tb; closeTop(); render(); } return; }   // v1.4.0：桌面 reg＝手機 rep
     if (!p) return toast('請先選專案');
     if (a.type === 'add_hypothesis') { if (!a.text) return; var np = clone(p); (np.hypotheses = np.hypotheses || []).push({ id: 'h' + Date.now().toString(36), text: String(a.text), expected: String(a.expected || ''), outcome: '' }); await saveProj(np); return toast('✅ 已新增假說'); }
     if (a.type === 'add_experiments') {
@@ -956,12 +990,7 @@
     var p = P(), open = S.view.projOpen != null ? S.view.projOpen : !p, q = S.view.projQ || '';
     var h = '<div class="card"><div class="row" style="justify-content:space-between"><div style="min-width:0;flex:1"><div class="sm mut">專案總覽 · ' + S.projects.length + ' 個</div><b>' + (p ? esc(p.name) : '（還沒選專案）') + '</b></div>' +
       '<button class="btn sm" data-act="projtoggle">' + (open ? '收起 ▴' : '切換／瀏覽 ▾') + '</button></div>';
-    if (open) {
-      var r = pickMatch('proj', '', true);   // 全部列出，打字時就地篩選（不重繪，手機鍵盤才不會收起）
-      h += (S.projects.length > 3 ? '<input class="in" data-chg="projq" placeholder="搜尋專案（名稱、領域、階段、樹脂、目標、備註；多個關鍵字用空白分開）" value="' + esc(q) + '" style="margin-top:8px">' : '') +
-        (r.items.length ? r.items.map(function (x) { var hy = PSRC.proj.hay(x), tk = q.toLowerCase().split(/\s+/).filter(Boolean), hide = tk.length && !tk.every(function (t) { return hy.indexOf(t) >= 0; }); return '<div class="li" data-act="selproj" data-id="' + esc(x.id) + '" data-hay="' + esc(hy) + '" style="min-height:44px' + (hide ? ';display:none' : '') + '"><b>' + (x.id === S.pid ? '✔ ' : '') + esc(x.name) + '</b><div class="sm mut">' + esc(PSRC.proj.sub(x)) + ' · 更新 ' + ago(x.updated) + '</div></div>'; }).join('') : '<div class="mut" style="margin-top:8px">' + (S.projects.length ? '找不到符合的專案。' : '還沒有專案。') + '</div>') +
-        '<div class="row" style="margin-top:10px"><button class="btn pri" data-act="newproj">＋ 新專案</button></div>';
-    }
+    if (open) return h + '<div class="row" style="margin-top:10px"><button class="btn pri" data-act="newproj">＋ 新專案</button></div></div>' + projListView();   // v1.4.0：清單檢視
     return h + '</div>';
   }
 
@@ -1016,13 +1045,15 @@
     var mt0 = mainToolsFrom(settingsNote());   // v1.2.0：NOVA 主對話可以用的 NovaResearch 工具
     var curM = researchModelSetting(), ml = modelList(), mOpts = [['', '跟隨主對話']].concat(ml.map(function (x) { return [x.value, x.label]; }));   // v1.3.0：AI 模型
     if (curM && !ml.some(function (x) { return x.value === curM; })) mOpts.push([curM, modelLabel(curM) + '（這台手機沒有金鑰）']);
+    h = h.replace('<div class="acts">', '<div style="margin:10px 0 6px;font-weight:700">我的名字</div><label class="f">任務的指派／建立者、筆記的記錄者用這個名字（跨裝置同步；團隊裡每人填自己的）<input class="in" data-k="__uname" value="' + esc(((settingsNote() || {}).userName) || '') + '" placeholder="例如 王小明"></label><div class="acts">');   // v1.4.0
     h = h.replace('<div class="acts">', '<div style="margin:10px 0 6px;font-weight:700">AI 模型</div><label class="f">NovaResearch 裡所有 AI 功能（AI 助理、情報綜合、SDS、假說與報告…）<select class="in" data-k="__model">' + mOpts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === curM ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select></label><div class="sm mut" style="margin-bottom:6px">目前實際使用：' + esc(researchModelText()) + '。設定會與桌面同步；另一台沒有那家的金鑰時自動跟隨主對話。</div><div class="acts">');
     h = h.replace('<div class="acts">', '<div style="margin:10px 0 6px;font-weight:700">NOVA 主對話可以用的工具</div><div class="sm mut" style="margin-bottom:6px">勾選的工具在主對話提到配方、批號、庫存、實驗結果等時才會給模型使用；只影響主對話，這裡的 AI 助理照常能查。設定會與桌面同步。</div>' +
       MAIN_TOOLS.map(function (t) { return '<label class="ck"><input type="checkbox" data-mt="' + t[0] + '"' + (mt0[t[0]] ? ' checked' : '') + '> ' + esc(t[1]) + '（' + t[0] + '）</label>'; }).join('') + '<div class="acts">');
     var v = await sheet(h, function (box) {
       box.onclick = function (e) { var a = e.target.closest('[data-sa]'); if (!a) return; if (a.getAttribute('data-sa') === 'cancel') return closeTop(); if (a.getAttribute('data-sa') === 'perm') { try { nf.requestAccess(); } catch (er) { /* */ } return; } var o = {}; box.querySelectorAll('[data-k]').forEach(function (el) { o[el.getAttribute('data-k')] = el.value; }); var cb = box.querySelector('#nrs-dson'); if (cb) o.__sync = cb.checked; o.__mt = {}; box.querySelectorAll('[data-mt]').forEach(function (el) { o.__mt[el.getAttribute('data-mt')] = el.checked; }); finish(o); };
     });
-    if (!v) return; var sy = v.__sync, mt = v.__mt, newM = String(v.__model || ''); delete v.__sync; delete v.__mt; delete v.__model; C.keys.save(v);
+    if (!v) return; var sy = v.__sync, mt = v.__mt, newM = String(v.__model || ''), un = String(v.__uname || '').trim(); delete v.__sync; delete v.__mt; delete v.__model; delete v.__uname; C.keys.save(v);
+    if (un !== String(((settingsNote() || {}).userName) || '')) { try { await saveSettings({ userName: un }); } catch (er) { toast('名字儲存失敗：' + er.message, 4500); } }   // v1.4.0
     if (newM !== curM) { try { var sn1 = Object.assign({}, settingsNote() || { id: 'nrs_settings', type: 'settings' }, { aiModel: newM }), sv1 = await ST.put('note', sn1); Lb().util.upsert(S.notesAll, sv1); S.settingsLast = sv1; } catch (er) { toast('模型設定儲存失敗：' + er.message, 4500); } } if (ds && sy != null) ds.setEnabled('research', sy);
     if (mt && MAIN_TOOLS.some(function (t) { return mt[t[0]] !== mt0[t[0]]; })) {
       try { var sn = Object.assign({}, settingsNote() || { id: 'nrs_settings', type: 'settings' }, { mainTools: mt }), sv = await ST.put('note', sn); Lb().util.upsert(S.notesAll, sv); C.tools.mirror(mt); } catch (er) { toast('工具設定儲存失敗：' + er.message, 4500); }
@@ -1044,6 +1075,377 @@
     }
     catch (e) { toast('同步失敗：' + e.message, 5000); }
     if (b) b.textContent = '⟳';
+  }
+
+
+  /* ═════════ v1.4.0：移植桌面 nova-research.js v1.7.0～v1.7.1（邏輯在 nova-research-lab.js v1.1.0 的 v17） ═════════ */
+  function V() { return Lb().v17; }
+  async function saveSettings(patch) {
+    var sn = Object.assign({}, settingsNote() || { id: 'nrs_settings', type: 'settings' }, patch), sv = await ST.put('note', sn);
+    Lb().util.upsert(S.notesAll, sv); S.settingsLast = sv; return sv;
+  }
+  function noteSplit() {
+    var all = S.notesAll || [];
+    S.tasks = all.filter(function (n) { return n && n.type === 'task'; }); S.dtpls = all.filter(function (n) { return n && n.type === 'dtpl'; }); S.nbs = all.filter(function (n) { return n && n.type === 'nb'; });
+  }
+  async function putNote(d, arr) { var s = await ST.put('note', d); upsert(arr, s); Lb().util.upsert(S.notesAll, s); return s; }
+  async function delNote(id, arr) { await ST.del('note', id); var i = arr.findIndex(function (x) { return x.id === id; }); if (i >= 0) arr.splice(i, 1); S.notesAll = S.notesAll.filter(function (x) { return x.id !== id; }); }
+  function mdHtml(s) {   // 報告與筆記：標題、粗體、清單、引言、Markdown 表格（表格可左右捲動）
+    var lines = String(s || '').split(/\r?\n/), out = [], i = 0, inl = function (t) { return esc(t).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>'); };
+    while (i < lines.length) {
+      var ln = lines[i];
+      if (/^\s*\|.*\|\s*$/.test(ln) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+        var cells = function (r) { return r.trim().replace(/^\||\|$/g, '').split('|').map(function (c) { return c.trim(); }); }, hd = cells(ln), rows = []; i += 2;
+        while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { rows.push(cells(lines[i])); i++; }
+        out.push('<div class="nrs-sc"><table class="nrs-mdt"><tr>' + hd.map(function (c) { return '<th>' + inl(c) + '</th>'; }).join('') + '</tr>' + rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + inl(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>');
+        continue;
+      }
+      var m;
+      if ((m = /^(#{1,4})\s+(.*)$/.exec(ln))) out.push('<div class="nrs-mdh' + m[1].length + '">' + inl(m[2]) + '</div>');
+      else if ((m = /^\s*>\s?(.*)$/.exec(ln))) out.push('<div class="nrs-mdq">' + inl(m[1]) + '</div>');
+      else if ((m = /^\s*[-*]\s+(.*)$/.exec(ln))) out.push('<div class="nrs-mdl">• ' + inl(m[1]) + '</div>');
+      else if (!ln.trim()) out.push('<div style="height:6px"></div>');
+      else out.push('<div>' + inl(ln) + '</div>');
+      i++;
+    }
+    return out.join('');
+  }
+
+  /* ── 清單檢視（手機版＝卡片清單；狀態格式與桌面相同，儲存的檢視跨裝置互通） ── */
+  var LVC = {};
+  function lvState(key) { S.view.lv = S.view.lv || {}; return S.view.lv[key] || (S.view.lv[key] = V().lvNew()); }
+  function listView(key, cfg) {
+    LVC[key] = cfg; var v = V(), st = lvState(key), cols = cfg.cols;
+    if (!st.hide) { st.hide = {}; cols.forEach(function (c) { if (c.off) st.hide[c.k] = 1; }); }
+    var rows = v.lvRows(cfg, st, true), saved = v.lvSaved(key), vis = cols.filter(function (c) { return !st.hide[c.k] && c.k !== cfg.title; });
+    var tcol = cols.filter(function (c) { return c.k === cfg.title; })[0] || cols[0], gp = v.lvGroups(cfg, st, rows);
+    var q = String(st.q || '').toLowerCase().trim().split(/\s+/).filter(Boolean), hits = rows.filter(function (r) { var hy = v.lvHay(cfg, r); return q.every(function (k) { return hy.indexOf(k) >= 0; }); }).length;
+    var nf = Object.keys(st.filt || {}).length + (st.sort ? 1 : 0) + (st.group ? 1 : 0);
+    var h = '<div class="nrs-lv"><div class="nrs-lvtabs">' + (cfg.presets || [['', '全部']]).map(function (x) { return '<button class="chip' + (!st.vname && st.preset === x[0] ? ' on' : '') + '" data-act="lvpreset" data-lv="' + key + '" data-id="' + esc(x[0]) + '">' + esc(x[1]) + '</button>'; }).join('') +
+      saved.map(function (sv, i) { return '<button class="chip' + (st.vname === sv.name ? ' on' : '') + '" data-act="lvview" data-lv="' + key + '" data-id="' + i + '">★ ' + esc(sv.name) + '</button>'; }).join('') + '</div>' +
+      '<div class="row" style="flex-wrap:nowrap;margin:8px 0"><input class="in" data-lvq="' + key + '" placeholder="' + esc(cfg.ph || '搜尋') + '" value="' + esc(st.q || '') + '" autocomplete="off" style="flex:1"><button class="btn" data-act="lvopts" data-lv="' + key + '" style="flex:none">篩選' + (nf ? '（' + nf + '）' : '') + '</button></div>' +
+      (Object.keys(st.filt || {}).length ? '<div>' + Object.keys(st.filt).map(function (k) { var c = cols.filter(function (x) { return x.k === k; })[0]; return c ? '<span class="chip on">' + esc(c.label) + '＝' + esc(st.filt[k]) + ' <b data-act="lvfdel" data-lv="' + key + '" data-id="' + k + '">✕</b></span>' : ''; }).join('') + '</div>' : '') +
+      '<div class="sm mut" data-lvn="' + key + '">' + hits + ' / ' + cfg.rows.length + ' 筆' + (st.sort ? '・依「' + esc((cols.filter(function (c) { return c.k === st.sort; })[0] || {}).label || '') + '」' + (st.dir > 0 ? '▲' : '▼') : '') + (st.vname ? '・檢視「' + esc(st.vname) + '」' : '') + '</div>' + (cfg.tools || '');
+    var card = function (r) {
+      var hy = v.lvHay(cfg, r), hide = q.length && !q.every(function (k) { return hy.indexOf(k) >= 0; });
+      return '<div class="card nrs-lvc" data-lvk="' + key + '"' + (cfg.rowAttr ? ' ' + cfg.rowAttr(r) : '') + ' data-hay="' + esc(hy) + '"' + (hide ? ' style="display:none"' : '') + '><div>' + (tcol.html ? tcol.html(r) : '<b>' + esc(v.lvVal(tcol, r)) + '</b>') + '</div>' +
+        '<div class="sm" style="margin-top:4px;line-height:1.7">' + vis.map(function (c) { var hv = c.html ? c.html(r) : esc(v.lvVal(c, r)); return hv === '' || hv == null ? '' : '<span class="nrs-kv"><span class="mut">' + esc(c.label) + '</span> ' + hv + '</span>'; }).join('') + '</div>' +
+        (cfg.actions ? '<div class="row" style="margin-top:6px">' + cfg.actions(r) + '</div>' : '') + '</div>';
+    };
+    var lim = st.lim || 100, body;
+    if (!rows.length) body = '<div class="card mut">' + (cfg.rows.length ? '沒有符合的資料' : esc(cfg.empty || '還沒有資料')) + '</div>';
+    else if (gp) body = gp.order.map(function (g) { return '<div class="sm" style="margin:10px 2px 4px"><b>' + esc(gp.col.label) + '：' + esc(g) + '</b> <span class="mut">' + gp.groups[g].length + '</span></div>' + gp.groups[g].slice(0, lim).map(card).join(''); }).join('');
+    else body = rows.slice(0, lim).map(card).join('');
+    return h + '</div>' + body + (rows.length > lim ? '<button class="btn" data-act="lvmore" data-lv="' + key + '" style="width:100%">再顯示 100 筆（還有 ' + (rows.length - lim) + ' 筆）</button>' : '');
+  }
+  function lvFilterInPlace(el) {
+    var key = el.getAttribute('data-lvq'), st = lvState(key), tk = el.value.toLowerCase().trim().split(/\s+/).filter(Boolean), n = 0, root = $('nrs-body');
+    st.q = el.value; st.vname = '';
+    root.querySelectorAll('.nrs-lvc[data-lvk="' + key + '"]').forEach(function (c) { var ok = !tk.length || tk.every(function (t) { return c.getAttribute('data-hay').indexOf(t) >= 0; }); c.style.display = ok ? '' : 'none'; if (ok) n++; });
+    var lb = root.querySelector('[data-lvn="' + key + '"]'), cfg = LVC[key]; if (lb && cfg) lb.textContent = n + ' / ' + cfg.rows.length + ' 筆';
+  }
+  async function lvOptions(key) {
+    var cfg = LVC[key]; if (!cfg) return; var st = lvState(key), cols = cfg.cols, fcols = cols.filter(function (c) { return !c.nofilter; });
+    var fields = [
+      { k: 'sort', label: '排序', type: 'select', value: st.sort || '', options: [['', '（不排序）']].concat(cols.map(function (c) { return [c.k, c.label]; })) },
+      { k: 'dir', label: '方向', type: 'select', value: String(st.dir || 1), options: [['1', '由小到大 ▲'], ['-1', '由大到小 ▼']] },
+      { k: 'group', label: '分組', type: 'select', value: st.group || '', options: [['', '不分組']].concat(fcols.map(function (c) { return [c.k, '依「' + c.label + '」']; })) },
+      { k: 'fk', label: '新增篩選：欄位', type: 'select', value: '', options: [['', '（不新增）']].concat(fcols.map(function (c) { return [c.k, c.label]; })) },
+      { k: 'fv', label: '篩選值（完全相同才符合；空白＝不新增）', value: '' },
+      { k: 'cols', label: '卡片上要顯示的欄位', type: 'multi', value: cols.filter(function (c) { return !st.hide[c.k]; }).map(function (c) { return c.k; }), options: cols.map(function (c) { return [c.k, c.label]; }) },
+      { k: 'vname', label: '儲存成檢視（填名稱才會存；同名覆蓋；會跨裝置同步）', value: st.vname || '' }];
+    var saved = V().lvSaved(key); if (saved.length) fields.push({ k: 'vdel', label: '刪除已儲存的檢視', type: 'select', value: '', options: [['', '（不刪除）']].concat(saved.map(function (x, i) { return [String(i), x.name]; })) });
+    var v = await form('篩選、排序與檢視', fields, '套用'); if (!v) return;
+    st.sort = v.sort; st.dir = +v.dir || 1; st.group = v.group;
+    if (v.fk && String(v.fv || '').trim()) { st.filt = st.filt || {}; st.filt[v.fk] = String(v.fv).trim(); }
+    st.hide = {}; cols.forEach(function (c) { if ((v.cols || []).indexOf(c.k) < 0) st.hide[c.k] = 1; }); st.lim = 100;
+    var n = settingsNote(), views = clone((n && n.views) || {}), list = views[key] || [], changed = false;
+    if (v.vdel !== '' && v.vdel != null && list[+v.vdel]) { if (st.vname === list[+v.vdel].name) st.vname = ''; list.splice(+v.vdel, 1); changed = true; }
+    var name = String(v.vname || '').trim();
+    if (name) { var snap = V().lvSnap(st), ix = list.findIndex(function (x) { return x.name === name; }); if (ix >= 0) list[ix] = { name: name, st: snap }; else list.push({ name: name, st: snap }); st.vname = name; changed = true; }
+    else st.vname = '';
+    if (changed) { views[key] = list; try { await saveSettings({ views: views }); if (name) toast('✅ 已儲存檢視「' + name + '」（會跨裝置同步）'); } catch (e) { toast('儲存失敗：' + e.message); } }
+    render();
+  }
+  function lvAct(act, el) {
+    var key = el.getAttribute('data-lv'), st = lvState(key);
+    if (act === 'lvpreset') { st.preset = el.getAttribute('data-id') || ''; st.vname = ''; st.q = ''; st.filt = {}; st.group = ''; st.lim = 100; return render(); }
+    if (act === 'lvview') { var sv = V().lvSaved(key)[+el.getAttribute('data-id')]; if (!sv) return; Object.assign(st, clone(sv.st), { vname: sv.name, lim: 100, fk: '' }); if (!st.filt) st.filt = {}; return render(); }
+    if (act === 'lvfdel') { delete st.filt[el.getAttribute('data-id')]; st.vname = ''; return render(); }
+    if (act === 'lvmore') { st.lim = (st.lim || 100) + 100; return render(); }
+    if (act === 'lvopts') return lvOptions(key);
+  }
+
+  /* ── 專案清單、專案子頁（首頁／筆記本／任務）與新欄位 ── */
+  function projListView() {
+    var v = V(), my = v.me();
+    return listView('proj', { rows: S.projects, title: 'name', ph: '搜尋專案（編號、名稱、客戶、應用、技術、目標…）', empty: '還沒有專案，按「＋ 新專案」開始。',
+      hay: function (r) { return [r.goal, r.notes, r.polymer].join(' '); },
+      presets: [['', '全部'], ['active', '進行中', function (r) { return (r.pstatus || 'active') === 'active'; }], ['mine', '我的專案', function (r) { return (r.owner || '') === my; }], ['done', '已完成／取消', function (r) { return r.pstatus === 'done' || r.pstatus === 'cancel'; }]],
+      rowAttr: function (r) { return 'data-act="selproj" data-id="' + esc(r.id) + '"' + (r.id === S.pid ? ' data-cur="1"' : ''); },
+      cols: [{ k: 'code', label: '編號', val: function (r) { return r.code || ''; }, off: true },
+        { k: 'name', label: '名稱', val: function (r) { return r.name || ''; }, html: function (r) { return '<b>' + (r.id === S.pid ? '✔ ' : '') + esc(r.code ? r.code + ' ' : '') + esc(r.name || '未命名') + '</b>'; } },
+        { k: 'pstatus', label: '狀態', val: function (r) { return v.lab(v.PJ_ST, r.pstatus || 'active'); }, html: function (r) { var s = r.pstatus || 'active'; return '<span class="chip ' + (s === 'active' ? 'ok' : s === 'hold' ? 'warn' : '') + '">' + esc(v.lab(v.PJ_ST, s)) + '</span>'; } },
+        { k: 'customer', label: '客戶／市場', val: function (r) { return r.customer || ''; } }, { k: 'application', label: '應用', val: function (r) { return r.application || ''; } },
+        { k: 'technology', label: '技術', val: function (r) { return r.technology || ''; } }, { k: 'domain', label: '領域', val: function (r) { return (DOMAINS.filter(function (d) { return d[0] === r.domain; })[0] || [0, ''])[1]; } },
+        { k: 'stage', label: '階段', val: function (r) { return r.stage || ''; } }, { k: 'polymer', label: '基材', val: function (r) { return r.polymer || ''; }, off: true },
+        { k: 'owner', label: '負責人', val: function (r) { return r.owner || ''; } }, { k: 'updated', label: '更新', val: function (r) { return r.updated ? Lb().util.dateStr(r.updated) : ''; } }] });
+  }
+  function projSubNav(p) {
+    var v = V(), sub = S.view.pjSub || '', nbN = (S.nbs || []).filter(function (n) { return n.pid === p.id; }).length, tkN = (S.tasks || []).filter(function (t) { return t.pid === p.id && v.taskOpen(t); }).length;
+    return '<div class="nrs-seg" style="margin:0 0 10px"><button class="' + (!sub ? 'on' : '') + '" data-act="pjsub" data-id="">首頁</button><button data-act="tab" data-t="exp">工作表</button><button class="' + (sub === 'nb' ? 'on' : '') + '" data-act="pjsub" data-id="nb">筆記本 ' + nbN + '</button><button class="' + (sub === 'task' ? 'on' : '') + '" data-act="pjsub" data-id="task">任務 ' + tkN + '</button></div>';
+  }
+  function projInfoHtml(p) {
+    var v = V();
+    return '<div class="sm" style="margin-top:6px">' + [p.code, v.lab(v.PJ_ST, p.pstatus || 'active'), p.customer && '客戶／市場：' + p.customer, p.application && '應用：' + p.application, p.technology && '技術：' + p.technology, p.owner && '負責人：' + p.owner].filter(Boolean).map(esc).join('・') + '</div>';
+  }
+  function projTplCard(p) {
+    var v = V(), ids = p.tplIds || [], tg = {}; (p.targets || []).forEach(function (t) { tg[Lb().util.normName(t.name)] = 1; });
+    return '<div class="card"><h3>資料模板 <span class="sm mut">掛上後，實驗的「製程參數」「結果」會自動多出這些欄位</span></h3>' +
+      (ids.length ? ids.map(function (id) {
+        var t = v.tplById(id); if (!t) return '<div class="li row"><span class="chip warn">模板已刪除</span><button class="btn sm dng" data-act="pjtpldel" data-id="' + esc(id) + '">移除</button></div>';
+        return '<div class="li"><div class="row" style="justify-content:space-between"><span><b>' + esc(t.name) + '</b> <span class="chip">' + esc(v.lab(v.TPL_TYPES, t.ttype)) + '</span></span><button class="btn sm dng" data-act="pjtpldel" data-id="' + esc(id) + '">移除</button></div>' +
+          '<div style="margin-top:4px">' + (t.fields || []).map(function (f) { var isT = tg[Lb().util.normName(f.name)]; return '<span class="chip' + (isT ? ' ok' : '') + '"' + (t.ttype === 'result' && !isT ? ' data-act="pjtgt" data-n="' + esc(f.name) + '" data-u="' + esc(f.unit || '') + '"' : '') + '>' + esc(f.name) + (f.unit ? ' (' + esc(f.unit) + ')' : '') + (t.ttype === 'result' ? (isT ? ' ✓目標' : ' ＋目標') : '') + '</span>'; }).join('') + '</div></div>';
+      }).join('') : '<div class="sm mut">還沒有掛模板。</div>') +
+      '<div class="row" style="margin-top:8px"><button class="btn" data-act="pjtpladd">＋ 掛上模板</button>' + ((S.dtpls || []).length ? '' : '<span class="sm mut">還沒有模板，先到「模板」分頁匯入內建模板。</span>') + '</div><div class="sm mut">結果模板的欄位按「＋目標」可以直接加成最佳化目標。</div></div>';
+  }
+  async function pjTplAdd() {
+    var v = V(), p = P(); if (!p) return; var ids = p.tplIds || [], opts = (S.dtpls || []).filter(function (t) { return ids.indexOf(t.id) < 0; });
+    if (!opts.length) return toast((S.dtpls || []).length ? '所有模板都已經掛上了' : '還沒有模板，先到「模板」分頁匯入內建模板', 4500);
+    var r = await form('掛上資料模板', [{ k: 'id', label: '模板', type: 'select', value: opts[0].id, options: opts.map(function (t) { return [t.id, t.name + '（' + v.lab(v.TPL_TYPES, t.ttype) + '）']; }) }], '掛上'); if (!r || !r.id) return;
+    var p2 = clone(p); p2.tplIds = (p2.tplIds || []).concat([r.id]); await saveProj(p2); toast('✅ 已掛上：實驗會多出這些欄位');
+  }
+  function rNotebook(p) {
+    var q = String(S.view.nbQ || '').toLowerCase().trim(), list = (S.nbs || []).filter(function (n) { return n.pid === p.id; }).sort(function (a, b) { return String(b.date || '').localeCompare(String(a.date || '')) || (b.created || 0) - (a.created || 0); });
+    return '<div class="card"><h3>筆記本 <span class="sm mut">' + list.length + ' 則 · 記錄每天做了什麼、觀察、異常與決定（支援 Markdown）</span></h3><div class="row"><button class="btn pri" data-act="nbadd">＋ 新紀錄</button><button class="btn" data-act="nbexp"' + (list.length ? '' : ' disabled') + '>匯出 Markdown</button></div>' +
+      '<input class="in" data-nbq="1" placeholder="搜尋筆記" value="' + esc(S.view.nbQ || '') + '" style="margin-top:8px"></div>' +
+      (list.length ? list.map(function (n) {
+        var hy = [n.title, n.body, n.by, n.date].join(' ').toLowerCase(), hide = q && hy.indexOf(q) < 0;
+        return '<div class="card nrs-nb" data-hay="' + esc(hy) + '"' + (hide ? ' style="display:none"' : '') + '><div class="row" style="justify-content:space-between"><span><span class="chip on">' + esc(n.date || '') + '</span> <b>' + esc(n.title || '（無標題）') + '</b> <span class="sm mut">' + esc(n.by || '') + '</span></span></div>' +
+          ((n.eids || []).length ? '<div style="margin-top:4px">' + n.eids.map(function (id) { var nm = V().expName(id); return nm ? '<span class="chip" data-act="wsgo" data-id="' + esc(id) + '">' + esc(nm) + '</span>' : ''; }).join('') + '</div>' : '') +
+          '<div style="margin-top:6px;line-height:1.6">' + mdHtml(n.body || '') + '</div><div class="row" style="margin-top:6px"><button class="btn sm" data-act="nbedit" data-id="' + esc(n.id) + '">編輯</button><button class="btn sm dng" data-act="nbdel" data-id="' + esc(n.id) + '">✕</button></div></div>';
+      }).join('') : '<div class="card mut">還沒有筆記。按「＋ 新紀錄」。</div>');
+  }
+  async function editNb(id) {
+    var v = V(), p = P(); if (!p) return;
+    var n = id ? clone((S.nbs || []).filter(function (x) { return x.id === id; })[0] || {}) : { pid: p.id, date: dateStr(), eids: [], by: v.me() };
+    var fields = [{ k: 'date', label: '日期', value: n.date || dateStr() }, { k: 'title', label: '標題', value: n.title, ph: '例如「F3 押出時扭力偏高」' }, { k: 'body', label: '內容（Markdown）', type: 'area', value: n.body, ph: '觀察、數據、照片位置、下一步…' }];
+    var exps = projExps(); if (exps.length) fields.push({ k: 'eids', label: '相關的配方／實驗（可複選）', type: 'multi', value: n.eids || [], options: exps.map(function (e) { return [e.id, e.name + (e.recipe ? '（' + e.recipe + '）' : '')]; }) });
+    var r = await form(id ? '編輯筆記' : '新紀錄', fields, '儲存'); if (!r) return;
+    if (!String(r.title || '').trim() && !String(r.body || '').trim()) return toast('標題與內容至少填一個');
+    var d = Object.assign(n, r, { type: 'nb', pid: p.id }); if (!d.by) d.by = v.me();
+    try { await putNote(d, S.nbs); toast('✅ 已儲存筆記'); } catch (e) { toast('儲存失敗：' + e.message); } render();
+  }
+  async function exportNb(p) {
+    var v = V(), list = (S.nbs || []).filter(function (n) { return n.pid === p.id; }).sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')); });
+    var L = ['# ' + p.name + ' — 筆記本', '']; list.forEach(function (n) { L.push('## ' + (n.date || '') + '　' + (n.title || ''), '', '- 記錄者：' + (n.by || '') + ((n.eids || []).length ? '；相關實驗：' + n.eids.map(v.expName).filter(Boolean).join('、') : ''), '', n.body || '', ''); });
+    var text = L.join('\n'), r = await sheet('<h3>匯出筆記本（' + list.length + ' 則）</h3><div class="sm mut">手機上可以複製 Markdown，或存成 NOVA 筆記。</div><div class="acts"><button class="btn" data-sa="copy">複製 Markdown</button>' + (H.saveNote ? '<button class="btn" data-sa="note">存成 NOVA 筆記</button>' : '') + '<button class="btn pri" data-sa="cancel">關閉</button></div>', sheetPick);
+    if (r === 'copy') { try { await navigator.clipboard.writeText(text); toast('已複製'); } catch (e) { toast('無法複製'); } }
+    if (r === 'note' && H.saveNote) { H.saveNote({ title: p.name + ' 筆記本 ' + dateStr(), html: mdHtml(text) }); toast('✅ 已存成 NOVA 筆記'); }
+  }
+  function rProjSub(p) {
+    var sub = S.view.pjSub || '';
+    if (sub === 'nb') return rNotebook(p);
+    if (sub === 'task') return taskList('ptask', (S.tasks || []).filter(function (t) { return t.pid === p.id; }), false);
+    return null;
+  }
+
+  /* ── 任務 ── */
+  function taskList(key, rows, withProj) {
+    var v = V(), my = v.me(), today = dateStr(), we = v.weekEnd();
+    return listView(key, { rows: rows, title: 'title', ph: '搜尋任務（標題、編號、專案、指派、地點…）', empty: '還沒有任務。按「＋ 新任務」，或在實驗卡片按「🧪 任務」。',
+      hay: function (r) { return r.desc || ''; },
+      presets: [['', '全部'], ['open', '未完成', v.taskOpen], ['unclaimed', '未指派', function (t) { return v.taskOpen(t) && !t.assignee; }], ['mine', '指派給我', function (t) { return v.taskOpen(t) && t.assignee === my; }], ['created', '我建立的', function (t) { return t.creator === my; }],
+        ['review', '待審', function (t) { return t.status === 'review'; }], ['week', '本週到期', function (t) { return v.taskOpen(t) && t.due && t.due >= today && t.due <= we; }], ['over', '已逾期', function (t) { return v.taskOpen(t) && t.due && t.due < today; }]],
+      cols: [{ k: 'code', label: '編號', val: function (r) { return r.code || ''; }, off: true },
+        { k: 'title', label: '任務', val: function (r) { return r.title || ''; }, html: function (r) { return '<b>' + esc((r.code ? r.code + ' ' : '') + (r.title || '（未命名）')) + '</b>' + (r.desc ? '<div class="sm mut" style="white-space:pre-wrap">' + esc(String(r.desc).slice(0, 160)) + '</div>' : ''); } },
+        { k: 'proj', label: '專案', val: function (r) { return v.projName(r.pid); }, off: !withProj },
+        { k: 'exps', label: '配方／實驗', val: function (r) { return (r.enames || []).join('、'); } },
+        { k: 'tpl', label: '資料模板', val: function (r) { var t = v.tplById(r.tplId); return t ? t.name : ''; } },
+        { k: 'assignee', label: '指派給', val: function (r) { return r.assignee || ''; }, html: function (r) { return r.assignee ? esc(r.assignee) : '<span class="mut">未指派</span>'; } },
+        { k: 'creator', label: '建立者', val: function (r) { return r.creator || ''; }, off: true },
+        { k: 'status', label: '狀態', val: function (r) { return v.lab(v.TASK_ST, r.status || 'todo'); }, html: function (r) { var s = r.status || 'todo'; return '<span class="chip ' + (s === 'done' ? 'ok' : s === 'review' ? 'warn' : s === 'cancel' ? '' : 'on') + '">' + esc(v.lab(v.TASK_ST, s)) + '</span>'; } },
+        { k: 'priority', label: '優先度', val: function (r) { return v.lab(v.TASK_PRI, r.priority || 'med'); }, html: function (r) { var p0 = r.priority || 'med'; return '<span class="chip ' + (p0 === 'high' ? 'bad' : p0 === 'low' ? '' : 'warn') + '">' + esc(v.lab(v.TASK_PRI, p0)) + '</span>'; } },
+        { k: 'location', label: '地點', val: function (r) { return r.location || ''; } },
+        { k: 'due', label: '到期日', val: function (r) { return r.due || ''; }, html: function (r) { return r.due ? '<span' + (v.taskOpen(r) && r.due < today ? ' style="color:var(--bad);font-weight:700"' : '') + '>' + esc(r.due) + '</span>' : ''; } },
+        { k: 'created', label: '建立日期', val: function (r) { return r.created ? Lb().util.dateStr(r.created) : ''; }, off: true }],
+      actions: function (r) { return '<select class="in" data-chg="taskst" data-id="' + esc(r.id) + '" style="width:auto;min-width:96px">' + v.TASK_ST.map(function (o) { return '<option value="' + o[0] + '"' + ((r.status || 'todo') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' + (r.pid ? '<button class="btn sm" data-act="taskgo" data-id="' + esc(r.id) + '">工作表</button>' : '') + '<button class="btn sm" data-act="taskedit" data-id="' + esc(r.id) + '">編輯</button><button class="btn sm dng" data-act="taskdel" data-id="' + esc(r.id) + '">✕</button>'; },
+      tools: '<div class="row" style="margin:6px 0"><button class="btn pri" data-act="taskadd">＋ 新任務</button></div>' });
+  }
+  function rTask() {
+    var v = V(), my = v.me();
+    return '<div class="card"><h3>任務 <span class="sm mut">' + (S.tasks || []).length + ' 筆 · 指派給我且未完成 ' + v.myOpenTasks() + ' 筆</span></h3><div class="sm mut">一個任務＝一件要做的事，例如「F3 做 DSC」。可以綁專案、綁配方／實驗，並選資料模板（測試方法）。「我」＝' + esc(my) + (my === '我' ? '（到 ⚙ 設定填「我的名字」，指派與篩選才準）' : '') + '。</div></div>' + taskList('task', S.tasks || [], true);
+  }
+  async function editTask(id, preset) {
+    var v = V(), t = id ? clone((S.tasks || []).filter(function (x) { return x.id === id; })[0] || {}) : Object.assign({ status: 'todo', priority: 'med', pid: S.pid || '', creator: v.me(), eids: [] }, preset || {});
+    var pidNow = t.pid || '';
+    var fields = [{ k: 'title', label: '任務', value: t.title, ph: '例如「DSC 測 OOT」「雙螺桿押出 F3」' },
+      { k: 'pid', label: '專案', type: 'select', value: pidNow, options: [['', '（不屬於專案）']].concat(S.projects.map(function (p) { return [p.id, (p.code ? p.code + ' ' : '') + p.name]; })) }];
+    if (pidNow && pidNow === S.pid && projExps().length) fields.push({ k: 'eids', label: '配方／實驗（可複選；換專案時會清空）', type: 'multi', value: t.eids || [], options: projExps().map(function (e) { return [e.id, e.name + (e.recipe ? '（' + e.recipe + '）' : '')]; }) });
+    fields.push({ k: 'tplId', label: '資料模板（測試方法或製程）', type: 'select', value: t.tplId || '', options: [['', '（不指定）']].concat((S.dtpls || []).map(function (x) { return [x.id, x.name + '（' + v.lab(v.TPL_TYPES, x.ttype) + '）']; })) },
+      { k: 'assignee', label: '指派給（名字；空白＝未指派；「我」＝' + v.me() + '）', value: t.assignee },
+      { k: 'status', label: '狀態', type: 'select', value: t.status || 'todo', options: v.TASK_ST }, { k: 'priority', label: '優先度', type: 'select', value: t.priority || 'med', options: v.TASK_PRI },
+      { k: 'due', label: '到期日（YYYY-MM-DD）', value: t.due }, { k: 'location', label: '地點', value: t.location, ph: '例如 桃園實驗室' }, { k: 'desc', label: '說明', type: 'area', value: t.desc });
+    var r = await form(id ? '編輯任務' : '新任務', fields, '儲存'); if (!r) return;
+    if (!String(r.title || '').trim()) return toast('任務名稱不可空白');
+    if (r.due && !/^\d{4}-\d{2}-\d{2}$/.test(String(r.due).trim())) return toast('到期日格式請用 YYYY-MM-DD');
+    var d = Object.assign(t, r, { type: 'task', title: r.title.trim(), due: String(r.due || '').trim() });
+    if (r.pid !== pidNow) { d.eids = []; d.enames = []; } else if (Array.isArray(r.eids)) d.enames = r.eids.map(v.expName).filter(Boolean);   // 名稱存一份快照，別的專案也看得到
+    if (!d.code) d.code = v.nextCode('T', S.tasks); if (!d.creator) d.creator = v.me();
+    try { var s = await putNote(d, S.tasks); toast('✅ 已儲存任務 ' + (s.code || '')); } catch (e) { toast('儲存失敗：' + e.message); } render();
+  }
+  function taskPreset(eid) {
+    var v = V(), p = P(), e = eid ? S.experiments.filter(function (x) { return x.id === eid; })[0] : null, pre = { pid: S.pid || '' };
+    if (e) { pre.eids = [e.id]; pre.enames = [v.expName(e.id)]; pre.title = '送測 ' + e.name + (e.recipe ? '（' + e.recipe + '）' : ''); var rt = p && (p.tplIds || []).map(v.tplById).filter(function (t) { return t && t.ttype === 'result'; })[0]; if (rt) { pre.tplId = rt.id; pre.title = rt.name + ' - ' + e.name; } }
+    return pre;
+  }
+
+  /* ── 資料模板 ── */
+  function rTpl() {
+    var v = V(), p = P();
+    return '<div class="card"><h3>資料模板 <span class="sm mut">' + (S.dtpls || []).length + ' 個</span></h3><div class="sm mut"><b>結果模板</b>＝一個測試方法要記錄哪些數值（例如 DSC：Tm、Tc、ΔHm、結晶度、OIT）；<b>製程模板</b>＝一種加工要記錄哪些參數（例如雙螺桿押出的進料口、各溫區、螺桿轉速）。在專案掛上後，實驗會自動多出這些欄位；名稱跟因子、目標一樣的會合併。</div>' +
+      '<div class="row" style="margin-top:8px"><button class="btn pri" data-act="tpladd">＋ 新增模板</button><button class="btn" data-act="tplseed">匯入內建模板</button></div></div>' +
+      listView('tpl', { rows: S.dtpls || [], title: 'name', ph: '搜尋模板名稱、方法、欄位', empty: '還沒有模板。可以先「匯入內建模板」（DSC、MFI、拉伸、衝擊、色差、耐候、霧度、押出、射出）。',
+        hay: function (r) { return (r.fields || []).map(function (f) { return f.name; }).join(' '); },
+        presets: [['', '全部'], ['result', '結果', function (r) { return r.ttype === 'result'; }], ['process', '製程', function (r) { return r.ttype === 'process'; }]],
+        cols: [{ k: 'name', label: '名稱', val: function (r) { return r.name; }, html: function (r) { return '<b>' + esc(r.name) + '</b>' + (r.notes ? '<div class="sm mut">' + esc(r.notes) + '</div>' : ''); } },
+          { k: 'ttype', label: '類型', val: function (r) { return v.lab(v.TPL_TYPES, r.ttype); } }, { k: 'method', label: '方法／標準', val: function (r) { return r.method || ''; } },
+          { k: 'etype', label: '機台類型', val: function (r) { return r.etype ? Lb().eq.label(Lb().eq.TYPES, r.etype) : ''; } },
+          { k: 'fields', label: '欄位', nofilter: true, val: function (r) { return (r.fields || []).length; }, html: function (r) { var fs = r.fields || []; return fs.length + ' 個：' + esc(fs.slice(0, 8).map(function (f) { return f.name + (f.unit ? '(' + f.unit + ')' : ''); }).join('、') + (fs.length > 8 ? '…' : '')); } },
+          { k: 'use', label: '使用中的專案', val: function (r) { return v.tplUse(r.id).length; } }],
+        actions: function (r) { var on = p && (p.tplIds || []).indexOf(r.id) >= 0; return (p ? '<button class="btn sm' + (on ? '' : ' pri') + '" data-act="tplapply" data-id="' + esc(r.id) + '">' + (on ? '已掛在目前專案' : '掛到目前專案') + '</button>' : '') + '<button class="btn sm" data-act="tpledit" data-id="' + esc(r.id) + '">編輯</button><button class="btn sm" data-act="tpldup" data-id="' + esc(r.id) + '">⧉</button><button class="btn sm dng" data-act="tpldel" data-id="' + esc(r.id) + '">✕</button>'; } });
+  }
+  async function editTpl(id, copyFrom) {
+    var v = V(), t = id ? clone(v.tplById(id) || {}) : (copyFrom ? clone(copyFrom) : { ttype: 'result', fields: [] });
+    if (copyFrom) { delete t.id; delete t.created; delete t.updated; delete t.hist; t.name = (t.name || '') + '（複製）'; }
+    var r = await form(id ? '編輯資料模板' : '新增資料模板', [{ k: 'name', label: '名稱', value: t.name, ph: '例如「DSC 測 OOT」' }, { k: 'ttype', label: '類型', type: 'select', value: t.ttype || 'result', options: v.TPL_TYPES },
+      { k: 'method', label: '方法／標準（選填）', value: t.method, ph: '例如 ASTM D3418' }, { k: 'etype', label: '機台類型（製程模板選填）', type: 'select', value: t.etype || '', options: [['', '—']].concat(Lb().eq.TYPES) },
+      { k: 'fields', label: '欄位（每行一個：名稱, 單位）', type: 'area', value: v.fieldsText(t.fields), ph: 'Tm, °C\nTc, °C\n結晶度, %' }, { k: 'notes', label: '備註', type: 'area', value: t.notes }], '儲存');
+    if (!r) return; if (!String(r.name || '').trim()) return toast('名稱不可空白');
+    var fs = v.parseFields(r.fields); if (!fs.length) return toast('至少要有一個欄位');
+    var d = Object.assign(t, r, { type: 'dtpl', name: r.name.trim(), fields: fs });
+    try { await putNote(d, S.dtpls); toast('✅ 已儲存模板「' + d.name + '」'); } catch (e) { toast('儲存失敗：' + e.message); } render();
+  }
+
+  /* ── 工作表：多張工作表、配方對照（配方為欄）、母粒 ── */
+  function sheetBarHtml(p) {
+    var v = V(), sh = S.view.sheet || '', ss = v.wsSheets(p), cnt = function (id) { return projExps().filter(function (e) { return (e.sheet || '') === id; }).length; };
+    return '<div class="nrs-lvtabs" style="margin-top:8px"><button class="chip' + (!sh ? ' on' : '') + '" data-act="wssheet" data-id="">全部 ' + projExps().length + '</button>' + ss.map(function (s) { return '<button class="chip' + (sh === s.id ? ' on' : '') + '" data-act="wssheet" data-id="' + esc(s.id) + '">' + esc(s.name) + ' ' + cnt(s.id) + '</button>'; }).join('') +
+      '<button class="chip" data-act="wsshadd">＋ 工作表</button>' + (sh ? '<button class="chip" data-act="wsshren">✎ 重新命名</button><button class="chip" data-act="wsshdel">✕ 刪除工作表</button>' : '') + '</div>';
+  }
+  function wsDec(v0) { var d = S.view.wsDec; if (v0 == null || v0 === '') return ''; var x = typeof v0 === 'number' ? v0 : num(v0); if (x == null) return v0; return d == null ? r3(x) : x.toFixed(d); }
+  function rExpCols(p, exps) {
+    var L = Lb(), v = V(), fs = p.factors || [], ing = fs.filter(L.calc.isIng), proc = fs.filter(function (f) { return !L.calc.isIng(f); }), xp = v.procExtra(p), ts = p.targets || [], xr = v.resExtra(p), color = L.util.isColor(p), cms = L.calc.metrics(p);
+    var rg = L.recipe.rangesOf(exps, ts), col = S.view.wsCol || {}, q = String(S.view.wsQ || '').toLowerCase().trim(), hi = S.view.wsHi || [];
+    var labels = ['名稱', '配方', '批量', '合計', '機台', '批次說明', '綜合滿意度'].concat(ing.map(function (f) { return f.name; }), proc.map(function (f) { return f.name; }), xp.map(function (f) { return f.name; }), ts.map(function (t) { return t.name; }), xr.map(function (f) { return f.name; }), cms.map(function (m) { return m[1]; }));
+    var rowHit = q && labels.some(function (l) { return String(l).toLowerCase().indexOf(q) >= 0; });
+    var ce = (!q || rowHit) ? exps : exps.filter(function (e) { return [e.name, e.recipe, e.notes].join(' ').toLowerCase().indexOf(q) >= 0; });
+    var showRow = function (l) { return !q || !rowHit || String(l).toLowerCase().indexOf(q) >= 0; };
+    var bestId = '', bestD = null; ce.forEach(function (e) { var d = C.overallD(e.outputs || {}, ts, rg); if (d != null && (bestD == null || d > bestD)) { bestD = d; bestId = e.id; } });
+    var crs = {}; ce.forEach(function (e) { crs[e.id] = L.calc.row(p, e.inputs || {}); });
+    var lc = function (a, u) { return '<td class="stk">' + a + (u ? '<div class="sm mut">' + esc(u) + '</div>' : '') + '</td>'; };
+    var cellIn = function (e, s, n, val, extra, attr) { return '<td data-eid="' + esc(e.id) + '"' + (attr || '') + '><input class="in" data-chg="exp" data-s="' + s + '" data-n="' + esc(n) + '" value="' + esc(val == null ? '' : val) + '"' + (extra || '') + '></td>'; };
+    var catIn = function (e, f) { var val = e.inputs && e.inputs[f.name]; if (!(f.levels || []).length) return cellIn(e, 'in', f.name, val, ' placeholder="自由填寫"'); return '<td data-eid="' + esc(e.id) + '"><select class="in" data-chg="exp" data-s="in" data-n="' + esc(f.name) + '"><option value=""></option>' + f.levels.map(function (l) { return '<option' + (val === l ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join('') + '</select></td>'; };
+    var inCell = function (e, f) { var eq = L.eq.byId(e.eq), vv = L.eq.violations(eq, e.inputs, p).filter(function (x) { return x.factor === f.name; })[0], tv = L.calc.tolViolations(p, e.inputs)[f.name]; return cellIn(e, 'in', f.name, e.inputs && e.inputs[f.name], ' inputmode="decimal"', vv ? ' style="background:rgba(248,113,113,.16)"' : tv ? ' style="background:rgba(251,191,36,.16)"' : ''); };
+    var sec = function (k, title, n, extra) { return '<tr class="nrs-wsec"><td class="stk" colspan="1"><b data-act="wscol" data-id="' + k + '">' + (col[k] ? '▸ ' : '▾ ') + title + '</b> <span class="sm mut">' + n + '</span>' + (extra || '') + '</td><td colspan="' + ce.length + '"></td></tr>'; };
+    var head = '<tr><th class="stk">項目</th>' + ce.map(function (e) {
+      return '<th data-eid="' + esc(e.id) + '" style="' + (e.id === bestId ? 'border-top:3px solid var(--ok);' : '') + (hi.indexOf(e.id) >= 0 ? 'background:rgba(124,156,255,.18);' : '') + '"><input class="in" data-chg="exp" data-s="meta" data-n="name" value="' + esc(e.name) + '"><input class="in" data-chg="exp" data-s="meta" data-n="recipe" value="' + esc(e.recipe || '') + '" placeholder="配方">' +
+        '<select class="in" data-chg="exp" data-s="meta" data-n="status">' + [['planned', '規劃'], ['done', '完成'], ['failed', '失敗']].map(function (s) { return '<option value="' + s[0] + '"' + (e.status === s[0] ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') + '</select>' +
+        (v.wsSheets(p).length ? '<select class="in" data-chg="exp" data-s="meta" data-n="sheet"><option value="">（未分）</option>' + v.wsSheets(p).map(function (s) { return '<option value="' + esc(s.id) + '"' + ((e.sheet || '') === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select>' : '') +
+        '<div class="nrs-wa"><b data-act="expdup" data-id="' + esc(e.id) + '">⧉</b><b data-act="taskadd" data-id="' + esc(e.id) + '">🧪</b><b data-act="mkformula" data-id="' + esc(e.id) + '">⬡</b><b data-act="exphist" data-id="' + esc(e.id) + '">🕘</b><b data-act="expdel" data-id="' + esc(e.id) + '" style="color:var(--bad)">✕</b></div></th>';
+    }).join('') + '</tr>';
+    var b = sec('pd', '產品設計', ing.length + ' 種原料', ' <span class="chip" data-act="wsadding">＋ 原料</span>');
+    if (!col.pd) {
+      ing.forEach(function (f) { if (!showRow(f.name)) return; var m = L.calc.matById(f.matId); b += '<tr>' + lc('<b>' + esc(f.name) + '</b>' + (m ? '<div class="sm mut">' + esc([m.code, m.supplier].filter(Boolean).join(' · ') || (m.name !== f.name ? m.name : '')) + '</div>' : ''), f.unit || (p.basis === 'wt' ? 'wt%' : 'phr')) + ce.map(function (e) { return inCell(e, f); }).join('') + '</tr>'; });
+      if (showRow('合計')) b += '<tr>' + lc('<b>' + (p.basis === 'wt' ? '成分合計' : '總份數') + '</b>', p.basis === 'wt' ? 'wt%' : 'phr') + ce.map(function (e) { var c = crs[e.id]; return '<td' + (c.issues.length ? ' style="color:var(--bad)"' : '') + '><b>' + (c.sumIng ? wsDec(p.basis === 'wt' ? c.sumIng : c.total) : '') + '</b></td>'; }).join('') + '</tr>';
+      cms.forEach(function (m) { if (m[0] === '__total' || !showRow(m[1])) return; b += '<tr>' + lc(esc(m[1]), '自動') + ce.map(function (e) { var c = crs[e.id]; if (m[0] === '__cost') return '<td>' + (c.cost == null ? '' : wsDec(c.cost)) + '</td>'; var pv = c.props[m[0]]; return '<td>' + (pv && pv.v != null ? wsDec(pv.v) : '') + '</td>'; }).join('') + '</tr>'; });
+      if (showRow('批量')) b += '<tr>' + lc('批量', 'kg') + ce.map(function (e) { return cellIn(e, 'meta', 'batch', e.batch, ' inputmode="decimal"'); }).join('') + '</tr>';
+    }
+    b += sec('pr', '製程設計', (1 + proc.length + xp.length) + ' 列');
+    if (!col.pr) {
+      if (showRow('機台')) b += '<tr>' + lc('機台') + ce.map(function (e) { return '<td data-eid="' + esc(e.id) + '"><select class="in" data-chg="exp" data-s="meta" data-n="eq"><option value="">—</option>' + S.equipment.map(function (q2) { return '<option value="' + esc(q2.id) + '"' + (q2.id === e.eq ? ' selected' : '') + '>' + esc(q2.name) + '</option>'; }).join('') + '</select>' + (L.eq.violations(L.eq.byId(e.eq), e.inputs, p).length ? '<span class="chip bad">超出能力</span>' : '') + '</td>'; }).join('') + '</tr>';
+      proc.forEach(function (f) { if (!showRow(f.name)) return; b += '<tr>' + lc(esc(f.name), f.unit || '') + ce.map(function (e) { return f.kind === 'cat' ? catIn(e, f) : inCell(e, f); }).join('') + '</tr>'; });
+      xp.forEach(function (f) { if (!showRow(f.name)) return; b += '<tr>' + lc(esc(f.name) + '<div class="sm mut">' + esc(f.tpl) + '</div>', f.unit) + ce.map(function (e) { return cellIn(e, 'par', f.name, e.params && e.params[f.name]); }).join('') + '</tr>'; });
+      if (showRow('批次說明')) b += '<tr>' + lc('批次說明') + ce.map(function (e) { return cellIn(e, 'meta', 'notes', e.notes); }).join('') + '</tr>';
+    }
+    b += sec('rs', '結果', (ts.length + xr.length) + ' 項');
+    if (!col.rs) {
+      ts.forEach(function (t) { if (!showRow(t.name)) return; b += '<tr>' + lc('<b style="color:var(--ac)">' + esc(t.name) + '</b>', t.unit || '') + ce.map(function (e) { return cellIn(e, 'out', t.name, e.outputs && e.outputs[t.name], ' inputmode="decimal"'); }).join('') + '</tr>'; });
+      xr.forEach(function (f) { if (!showRow(f.name)) return; b += '<tr>' + lc(esc(f.name) + '<div class="sm mut">' + esc(f.tpl) + '</div>', f.unit) + ce.map(function (e) { return cellIn(e, 'out', f.name, e.outputs && e.outputs[f.name], ' inputmode="decimal"'); }).join('') + '</tr>'; });
+      if (color) ['L', 'a', 'b'].forEach(function (k) { if (!showRow(k + '*')) return; b += '<tr>' + lc(k + '*', 'D65') + ce.map(function (e) { return cellIn(e, 'lab', k, e.lab && e.lab[k], ' inputmode="decimal"'); }).join('') + '</tr>'; });
+      if (color && showRow('ΔE00')) b += '<tr>' + lc('ΔE00', '自動') + ce.map(function (e) { var d = L.util.expDE(p, e); return '<td><b>' + (d == null ? '' : wsDec(d)) + '</b></td>'; }).join('') + '</tr>';
+      if (ts.length && showRow('綜合滿意度')) b += '<tr>' + lc('綜合滿意度', '0～1') + ce.map(function (e) { var d = C.overallD(e.outputs || {}, ts, rg); return '<td>' + (d == null ? '' : '<b' + (e.id === bestId ? ' style="color:var(--ok)"' : '') + '>' + wsDec(d) + '</b>') + '</td>'; }).join('') + '</tr>';
+      if (showRow('庫存／法規')) b += '<tr>' + lc('庫存／法規') + ce.map(function (e) { return '<td>' + alertChipsHtml(L.inv.rowAlerts(p, e), e) + '</td>'; }).join('') + '</tr>';
+    }
+    return '<div class="nrs-sc nrs-ws"><table class="nrs-wst">' + head + b + '</table></div>' + (!ce.length ? '<div class="card mut">' + (exps.length ? '沒有符合「' + esc(S.view.wsQ) + '」的配方。' : '這張工作表還沒有配方。按「＋ 新增實驗」。') + '</div>' : '');
+  }
+  async function wsAddIngredient() {
+    var L = Lb(), p = P(); if (!p) return;
+    var r = await form('新增原料列', [{ k: 'matId', label: '材料', type: 'pick', src: 'mat', value: '' }, { k: 'name', label: '列名稱（空白＝用材料名稱；要跟其他因子不同）', value: '' },
+      { k: 'unit', label: '單位', value: p.basis === 'wt' ? 'wt%' : 'phr' }, { k: 'high', label: '用量上限（給 DoE／最佳化；下限 0）', type: 'number', value: '5' }], '加入');
+    if (!r) return; var m = L.calc.matById(r.matId); if (!m) return toast('請選擇材料');
+    var name = String(r.name || '').trim() || m.name, hi = num(r.high);
+    if ((p.factors || []).some(function (f) { return f.name === name; }) || (p.targets || []).some(function (t) { return t.name === name; })) return toast('名稱「' + name + '」已經有了，請換一個列名稱');
+    if (!(hi > 0)) return toast('用量上限要大於 0');
+    var p2 = clone(p); (p2.factors = p2.factors || []).push({ name: name, kind: 'num', unit: r.unit || 'phr', low: 0, high: hi, matId: m.id, role: 'ing' });
+    await saveProj(p2); toast('✅ 已加入原料「' + name + '」（也加成了專案的成分因子）');
+  }
+  async function mkFormula(eid) {
+    var v = V(), p = P(), e = S.experiments.filter(function (x) { return x.id === eid; })[0]; if (!p || !e) return;
+    if (!Lb().calc.row(p, e.inputs || {}).parts.some(function (x) { return !x.resin && x.frac > 0; })) return toast('這個配方還沒有填成分');
+    var r = await form('存成「配方／母粒」材料', [{ k: 'name', label: '材料名稱', value: (e.recipe || e.name) + '（' + p.name + '）' }, { k: 'code', label: '編號', value: v.nextCode('M', S.materials) }, { k: 'cls', label: '類別', value: '母粒／配方' }], '存成材料');
+    if (!r || !String(r.name || '').trim()) return;
+    var d = v.formulaMaterial(p, e, r.name.trim(), r.code, r.cls); if (!d) return;
+    try { var s = await ST.put('material', d); upsert(S.materials, s); toast('✅ 已存成材料「' + s.name + '」：在任一專案按「＋ 原料」就能當原料用（成本、性質、GHS 依組成帶入）', 7000); } catch (er) { toast('儲存失敗：' + er.message); }
+  }
+  async function sheetAdd() { var p = P(); if (!p) return; var r = await form('新增工作表', [{ k: 'name', label: '工作表名稱', value: '工作表 ' + (V().wsSheets(p).length + 1), ph: '例如「第一輪篩選」「放大試驗」' }], '新增'); if (!r || !String(r.name || '').trim()) return; var p2 = clone(p), sh = { id: 'sh' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: r.name.trim() }; (p2.sheets = p2.sheets || []).push(sh); await saveProj(p2); S.view.sheet = sh.id; toast('✅ 新增工作表「' + sh.name + '」：之後新增的實驗會放在這張'); render(); }
+  async function sheetRename() { var p = P(), sh = S.view.sheet, s0 = V().wsSheets(p).filter(function (x) { return x.id === sh; })[0]; if (!s0) return; var r = await form('重新命名工作表', [{ k: 'name', label: '名稱', value: s0.name }], '儲存'); if (!r || !String(r.name || '').trim()) return; var p2 = clone(p); p2.sheets.forEach(function (x) { if (x.id === sh) x.name = r.name.trim(); }); await saveProj(p2); }
+  async function sheetDel() {
+    var p = P(), sh = S.view.sheet, s0 = V().wsSheets(p).filter(function (x) { return x.id === sh; })[0]; if (!s0) return;
+    var on = projExps().filter(function (e) { return (e.sheet || '') === sh; }); if (!(await confirmSheet('刪除工作表「' + s0.name + '」？' + (on.length ? '上面的 ' + on.length + ' 筆實驗不會刪除，會回到「全部」。' : ''), '刪除'))) return;
+    for (var i = 0; i < on.length; i++) { var e = clone(on[i]); e.sheet = ''; await saveExp(e); }
+    var p2 = clone(p); p2.sheets = p2.sheets.filter(function (x) { return x.id !== sh; }); S.view.sheet = ''; await saveProj(p2);
+  }
+
+  /* ── 分析報告 ── */
+  function analysisCardHtml(p) {
+    var v = V(), gs = v.rGroups(p, projExps());
+    return '<div class="card"><h3>分析報告 <span class="sm mut">不用 AI，直接從實驗資料算；存檔後可「↻ 重算」成最新資料</span></h3><label class="f">類型<select class="in" id="rep-type">' + v.RTYPES.map(function (t) { return '<option value="' + t[0] + '"' + (S.view.repType === t[0] ? ' selected' : '') + '>' + t[1] + '</option>'; }).join('') + '</select></label>' +
+      '<div class="g2"><label class="f">基準配方（比較用）<select class="in" id="rep-base"><option value="">（第一個）</option>' + gs.map(function (g) { return '<option value="' + esc(g.code) + '">' + esc(g.code) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="f">範圍<select class="in" id="rep-sheet"><option value="">全部工作表</option>' + v.wsSheets(p).map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>'; }).join('') + '</select></label></div>' +
+      '<button class="btn pri" data-act="repan" style="width:100%">產生分析報告</button></div>';
+  }
+  function reportListHtml(p) {
+    var v = V(), reps = S.reports.filter(function (r) { return r.pid === p.id; });
+    return listView('rep', { rows: reps, title: 'title', ph: '搜尋報告名稱、類型、建立者', empty: '還沒有存過報告。',
+      presets: [['', '全部'], ['an', '分析報告', function (r) { return r.kind === 'analysis'; }], ['exp', '實驗／情報報告', function (r) { return r.kind === 'exp' || r.kind === 'intel' || r.kind === 'project'; }], ['sds', 'SDS 草稿', function (r) { return r.kind === 'sds'; }]],
+      cols: [{ k: 'title', label: '名稱', val: function (r) { return r.title; }, html: function (r) { return '<b data-act="repview" data-id="' + esc(r.id) + '">' + esc(r.title) + '</b>'; } },
+        { k: 'kind', label: '類型', val: function (r) { return r.kind === 'analysis' ? v.lab(v.RTYPES, r.rtype) : ({ exp: '實驗報告', project: '進度報告', intel: '情報報告', sds: 'SDS 草稿' }[r.kind] || r.kind || ''); } },
+        { k: 'by', label: '建立者', val: function (r) { return r.by || ''; } }, { k: 'at', label: '更新', val: function (r) { return Lb().util.dtStr(r.updated || r.at); } }],
+      actions: function (r) { return (r.kind === 'analysis' ? '<button class="btn sm" data-act="reprecalc" data-id="' + esc(r.id) + '">↻ 重算</button>' : '') + '<button class="btn sm" data-act="repview" data-id="' + esc(r.id) + '">開啟</button><button class="btn sm dng" data-act="repdel" data-id="' + esc(r.id) + '">✕</button>'; } });
+  }
+  var V17_CSS = '.nrs-lvtabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;-webkit-overflow-scrolling:touch}.nrs-lvtabs .chip{flex:none;min-height:34px;background:transparent;color:var(--t)}.nrs-lvtabs .chip.on{background:var(--ac);color:#fff;border-color:var(--ac)}' +
+    '.nrs-kv{display:inline-block;margin:0 10px 0 0}.nrs-lvc[data-cur]{border-color:var(--ac)}.nrs-seg{display:flex;border:1px solid var(--bd);border-radius:10px;overflow:hidden}.nrs-seg button{flex:1;min-height:40px;border:0;background:transparent;color:var(--t);font-size:13px}.nrs-seg button.on{background:var(--ac);color:#fff}' +
+    '.nrs-sc{overflow:auto;-webkit-overflow-scrolling:touch}.nrs-ws{max-height:70vh;border:1px solid var(--bd);border-radius:10px;margin-top:8px}.nrs-wst{border-collapse:separate;border-spacing:0;font-size:12px;color:var(--t)}' +
+    '.nrs-wst th,.nrs-wst td{border-bottom:1px solid var(--bd);border-right:1px solid var(--bd);padding:4px;vertical-align:top;min-width:104px;background:var(--b)}.nrs-wst th{position:sticky;top:0;z-index:2}' +
+    '.nrs-wst .stk{position:sticky;left:0;z-index:1;min-width:118px;max-width:140px;background:var(--c)}.nrs-wst th.stk{z-index:3}#nrs-win .nrs-wst .in{min-height:36px;padding:4px 6px;font-size:13px;margin:0 0 3px;border-radius:8px}.nrs-wsec td{background:var(--c2,rgba(148,163,184,.12))}' +
+    '.nrs-wa{display:flex;justify-content:space-between;font-size:15px}.nrs-wa b{padding:4px}.nrs-mdt{border-collapse:collapse;font-size:12px;margin:6px 0;color:var(--t)}.nrs-mdt th,.nrs-mdt td{border:1px solid var(--bd);padding:4px 6px;white-space:nowrap}.nrs-mdt th{background:var(--c2,rgba(148,163,184,.12))}' +
+    '.nrs-mdh1{font-size:17px;font-weight:700;margin:8px 0 4px}.nrs-mdh2{font-size:15px;font-weight:700;margin:8px 0 4px}.nrs-mdh3,.nrs-mdh4{font-weight:700;margin:6px 0 2px}.nrs-mdq{border-left:3px solid var(--bd);padding-left:8px;color:var(--t2)}.nrs-mdl{padding-left:6px}' +
+    '#nrs-sheet .nrs-multi label{display:flex;align-items:center;gap:8px;min-height:36px;font-size:13px}#nrs-sheet .nrs-multi input{width:20px;height:20px}#nrs-sheet .nrs-multi{max-height:220px;overflow-y:auto;border:1px solid var(--bd);border-radius:10px;padding:4px 8px;margin-top:4px}';
+
+  function wsToolbarHtml(p) {
+    var mode = S.view.wsMode === 'cols' ? 'cols' : 'cards';
+    return '<div class="card"><div class="nrs-seg"><button class="' + (mode === 'cards' ? 'on' : '') + '" data-act="wsmode" data-id="cards">卡片</button><button class="' + (mode === 'cols' ? 'on' : '') + '" data-act="wsmode" data-id="cols">配方對照（配方為欄）</button></div>' +
+      sheetBarHtml(p) + '<div class="row" style="margin-top:8px"><button class="btn" data-act="wsadding">＋ 原料</button>' +
+      (mode === 'cols' ? '<input class="in" data-chg="wsq" placeholder="找配方或項目" value="' + esc(S.view.wsQ || '') + '" style="flex:1;min-width:120px"><select class="in" data-chg="wsdec" style="width:auto"><option value="">小數自動</option>' + [0, 1, 2, 3, 4].map(function (d) { return '<option value="' + d + '"' + (S.view.wsDec === d ? ' selected' : '') + '>' + d + ' 位</option>'; }).join('') + '</select>' : '') + '</div>' +
+      (mode === 'cols' ? '<div class="sm mut" style="margin-top:6px">左右滑動看不同配方；第一欄固定。綠色上框＝綜合滿意度最高。⧉ 複製、🧪 任務、⬡ 存成母粒、🕘 紀錄、✕ 刪除。</div>' : '') + '</div>';
+  }
+  function expExtraHtml(p, e) {
+    var v = V(), xp = v.procExtra(p), xr = v.resExtra(p), ss = v.wsSheets(p), h = '';
+    if (xp.length) h += '<div class="sm mut" style="margin:6px 0 4px">製程參數（資料模板）</div><div class="g2">' + xp.map(function (f) { var val = e.params && e.params[f.name]; return '<label class="f">' + esc(f.name) + (f.unit ? ' (' + esc(f.unit) + ')' : '') + '<input class="in" data-chg="exp" data-s="par" data-n="' + esc(f.name) + '" value="' + esc(val == null ? '' : val) + '"></label>'; }).join('') + '</div>';
+    if (xr.length) h += '<div class="sm mut" style="margin:6px 0 4px">結果（資料模板）</div><div class="g2">' + xr.map(function (f) { var val = e.outputs && e.outputs[f.name]; return '<label class="f" style="color:var(--ac)">' + esc(f.name) + (f.unit ? ' (' + esc(f.unit) + ')' : '') + '<input class="in" inputmode="decimal" data-chg="exp" data-s="out" data-n="' + esc(f.name) + '" value="' + esc(val == null ? '' : val) + '"></label>'; }).join('') + '</div>';
+    if (ss.length) h += '<label class="f">工作表<select class="in" data-chg="exp" data-s="meta" data-n="sheet"><option value="">（未分）</option>' + ss.map(function (x) { return '<option value="' + esc(x.id) + '"' + ((e.sheet || '') === x.id ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>';
+    return h;
   }
 
   /* ───────── 事件 ───────── */
@@ -1115,10 +1517,39 @@
         case 'runopt': { var po = P(); S.optBusy = true; render(); await new Promise(function (r) { setTimeout(r, 30); }); var fo = Lb().eq.factorsWithEq(po, S.optEq); if (!fo.factors) { S.optBusy = false; render(); return toast('「' + fo.eq.name + '」做不到專案設定的範圍：' + fo.bad.join('；'), 8000); } try { S.opt = C.optimize(fo.factors, po.targets || [], runsForOpt(), 5, Date.now() % 100000); S.opt.eq = S.optEq || ''; } catch (er2) { toast(er2.message, 4500); S.opt = null; } S.optBusy = false; return render(); }
         case 'optadd': { var cn = (await addExperiments(S.opt.suggestions.map(function (s) { return s.inputs; }), 'planned', 'optimize', S.opt.eq || '')).length; toast('✅ 已加入 ' + cn + ' 筆建議實驗'); S.tab = 'exp'; return render(); }
         case 'repgen': return genReport();
-        case 'repsave': { var p3 = P(), rr = await C.store.put('report', { pid: p3.id, title: S.report.title, text: S.report.text, kind: S.report.kind, at: Date.now() }); S.reports.unshift(rr); toast('✅ 已存到專案'); return render(); }
-        case 'repnote': if (H.saveNote) { H.saveNote({ title: S.report.title, html: '<pre style="white-space:pre-wrap">' + esc(S.report.text) + '</pre>' }); toast('✅ 已存成筆記'); } else toast('筆記功能未就緒'); return;
+        case 'repsave': { var p3 = P(), r0 = S.report.id ? S.reports.filter(function (y) { return y.id === S.report.id; })[0] : null, rd = Object.assign(r0 ? clone(r0) : { pid: p3.id }, { title: S.report.title, text: S.report.text, kind: S.report.kind, at: Date.now(), by: V().me() });
+          if (S.report.kind === 'analysis') { rd.rtype = S.report.rtype; rd.cfg = S.report.cfg || {}; }
+          var rr = await C.store.put('report', rd); upsert(S.reports, rr); S.report.id = rr.id; toast(r0 ? '✅ 已更新報告' : '✅ 已存到專案'); return render(); }
+        case 'repnote': if (H.saveNote) { H.saveNote({ title: S.report.title, html: mdHtml(S.report.text) }); toast('✅ 已存成筆記'); } else toast('筆記功能未就緒'); return;
         case 'repcopy': try { await navigator.clipboard.writeText(S.report.text); toast('已複製'); } catch (er3) { toast('無法複製'); } return;
-        case 'repview': { var x = S.reports.filter(function (y) { return y.id === id; })[0]; S.report = { title: x.title, text: x.text, kind: x.kind }; return render(); }
+        case 'repview': { var x = S.reports.filter(function (y) { return y.id === id; })[0]; S.report = { id: x.id, title: x.title, text: x.text, kind: x.kind, rtype: x.rtype, cfg: x.cfg }; return render(); }
+        /* v1.4.0 */
+        case 'lvpreset': case 'lvview': case 'lvfdel': case 'lvmore': case 'lvopts': return lvAct(a, el);
+        case 'pjsub': S.view.pjSub = id || ''; return render();
+        case 'pjtpladd': return pjTplAdd();
+        case 'pjtpldel': { var pt = clone(P()); pt.tplIds = (pt.tplIds || []).filter(function (x) { return x !== id; }); return saveProj(pt); }
+        case 'pjtgt': { var pg = clone(P()), tn = el.getAttribute('data-n'); if ((pg.targets || []).some(function (t) { return t.name === tn; })) return; (pg.targets = pg.targets || []).push({ name: tn, unit: el.getAttribute('data-u') || '', goal: 'max', weight: 1 }); await saveProj(pg); return toast('✅ 已把「' + tn + '」加成目標（越大越好，可在目標清單改）', 5000); }
+        case 'nbadd': return editNb(null); case 'nbedit': return editNb(id);
+        case 'nbdel': if (await confirmSheet('刪除這則筆記？（會同步到桌面）', '刪除')) { await delNote(id, S.nbs); render(); } return;
+        case 'nbexp': return exportNb(P());
+        case 'wsgo': S.view.wsHi = [id]; S.tab = 'exp'; return render();
+        case 'wshioff': S.view.wsHi = []; return render();
+        case 'taskadd': return editTask(null, taskPreset(id));
+        case 'taskedit': return editTask(id);
+        case 'taskdel': if (await confirmSheet('刪除這個任務？（會同步到桌面）', '刪除')) { await delNote(id, S.tasks); render(); } return;
+        case 'taskgo': { var tk = S.tasks.filter(function (x) { return x.id === id; })[0]; if (!tk) return; if (tk.pid && tk.pid !== S.pid) { if (!S.projects.some(function (x) { return x.id === tk.pid; })) return toast('任務的專案已不存在'); selectProj(tk.pid); } S.view.wsHi = (tk.eids || []).slice(); S.view.sheet = ''; S.tab = 'exp'; return render(); }
+        case 'tpladd': return editTpl(null); case 'tpledit': return editTpl(id); case 'tpldup': return editTpl(null, V().tplById(id));
+        case 'tplseed': { var add = V().seedTpls(); if (!add.length) return toast('內建模板都已經有了'); for (var ti = 0; ti < add.length; ti++) await putNote(add[ti], S.dtpls); toast('✅ 已匯入 ' + add.length + ' 個內建模板'); return render(); }
+        case 'tpldel': { var tt = V().tplById(id), us = V().tplUse(id); if (tt && await confirmSheet('刪除模板「' + tt.name + '」？' + (us.length ? '有 ' + us.length + ' 個專案掛著它，實驗已填的值不會刪除，但欄位會不見。' : '') + '（會同步到桌面）', '刪除')) { await delNote(id, S.dtpls); render(); } return; }
+        case 'tplapply': { var pa = P(); if (!pa) return toast('先選一個專案'); if ((pa.tplIds || []).indexOf(id) >= 0) return toast('已經掛在目前專案'); var pa2 = clone(pa); pa2.tplIds = (pa2.tplIds || []).concat([id]); await saveProj(pa2); return toast('✅ 已掛到「' + pa.name + '」'); }
+        case 'wssheet': S.view.sheet = id || ''; return render();
+        case 'wsshadd': return sheetAdd(); case 'wsshren': return sheetRename(); case 'wsshdel': return sheetDel();
+        case 'wsmode': S.view.wsMode = id === 'cols' ? 'cols' : 'cards'; return render();
+        case 'wscol': S.view.wsCol = S.view.wsCol || {}; S.view.wsCol[id] = !S.view.wsCol[id]; return render();
+        case 'wsadding': return wsAddIngredient();
+        case 'mkformula': return mkFormula(id);
+        case 'repan': { var pn = P(), rt = ($('rep-type') || {}).value || 'rows', cfg = { sheet: ($('rep-sheet') || {}).value || '', base: ($('rep-base') || {}).value || '' }; S.view.repType = rt; S.report = { title: pn.name + ' ' + V().lab(V().RTYPES, rt) + ' ' + dateStr(), text: V().buildAnalysis(pn, rt, cfg), kind: 'analysis', rtype: rt, cfg: cfg }; return render(); }
+        case 'reprecalc': { var ro = S.reports.filter(function (y) { return y.id === id; })[0], pr0 = P(); if (!ro || !pr0) return; var rn2 = clone(ro); rn2.text = V().buildAnalysis(pr0, ro.rtype || 'rows', ro.cfg || {}); rn2.at = Date.now(); rn2.by = V().me(); var rs2 = await C.store.put('report', rn2); upsert(S.reports, rs2); S.report = { id: rs2.id, title: rs2.title, text: rs2.text, kind: rs2.kind, rtype: rs2.rtype, cfg: rs2.cfg }; toast('↻ 已用最新資料重算並儲存'); return render(); }
         case 'repdel': if (await confirmSheet('刪除這份報告？', '刪除')) { await C.store.del('report', id); S.reports = S.reports.filter(function (y) { return y.id !== id; }); render(); } return;
       }
     } catch (er) { toast('操作失敗：' + (er.message || er), 5000); }
@@ -1131,6 +1562,9 @@
       if (k === 'eqq') { S.view.eqQ = el.value; return render(); }   // v1.2.0
       if (k === 'projq') { S.view.projQ = el.value; return; }   // v1.3.0：已在 input 事件就地篩選
       if (k === 'recfilter') { S.view.recFilter = el.value; return render(); }
+      if (k === 'taskst') { var t0 = S.tasks.filter(function (x) { return x.id === el.getAttribute('data-id'); })[0]; if (!t0) return; var t1 = clone(t0); t1.status = el.value; await putNote(t1, S.tasks); return render(); }   // v1.4.0
+      if (k === 'wsq') { S.view.wsQ = el.value; return render(); }
+      if (k === 'wsdec') { S.view.wsDec = el.value === '' ? null : +el.value; return render(); }
       if (k === 'chcfg') { S.view.ch[el.getAttribute('data-k')] = el.value; return render(); }
       if (k === 'opteq') { S.optEq = el.value; S.doe = null; S.opt = null; var fq = Lb().eq.factorsWithEq(P(), S.optEq); if (fq.eq && !fq.factors) toast('「' + fq.eq.name + '」做不到專案設定的範圍：' + fq.bad.join('；'), 8000); return render(); }
       if (k === 'reflab') { var p = clone(P()); p.refLab = p.refLab || {}; p.refLab[el.getAttribute('data-k')] = el.value === '' ? null : num(el.value); await saveProj(p); }
@@ -1170,5 +1604,5 @@
   W.addEventListener('nova-research-watch', function () { if (S.open) loadWatches().then(render).catch(function () { /* */ }); });
   function boot() { addEntry(); setInterval(addEntry, 3000); try { var C0 = W.NovaResearchCore; if (C0) C0.watch.start(); } catch (e) { /* */ } setTimeout(function () { try { var C2 = W.NovaResearchCore; if (C2 && C2.tools) C2.tools.syncMirror(); } catch (e) { /* */ } }, 8000); }
   if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', boot); else boot();
-  W.NovaResearchUI = { version: '1.3.0', init: function (h) { H = h || {}; var raw = H.llm; if (raw && !raw._nrs) { H.llm = function (o) { var m = researchModel(); return raw(m ? Object.assign({}, o, { model: m }) : o); }; H.llm._nrs = true; } }, open: open, close: close, _S: S };
+  W.NovaResearchUI = { version: '1.4.0', init: function (h) { H = h || {}; var raw = H.llm; if (raw && !raw._nrs) { H.llm = function (o) { var m = researchModel(); return raw(m ? Object.assign({}, o, { model: m }) : o); }; H.llm._nrs = true; } }, open: open, close: close, _S: S };
 })();

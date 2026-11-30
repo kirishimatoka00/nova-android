@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.38
-   最後更新：2026-11-29
+   目前版本：v1.5.39
+   最後更新：2026-11-30
 
    版本紀錄：
+   v1.5.39 - App v2.6.180：只改版本號與 NOVA_CHANGELOG（NovaResearch 跟上桌面 nova-research.js v1.7.0～v1.7.1：nova-research-ui.js v1.4.0、
+            nova-research-lab.js v1.1.0；任務、資料模板、筆記本、多張工作表與配方對照、母粒、清單檢視、分析報告）。
    v1.5.38 - App v2.6.179：只改版本號與 NOVA_CHANGELOG（NovaResearch 跟上桌面 nova-research.js v1.5.2～v1.6.2：nova-research-ui.js v1.3.0、nova-research-lab.js v1.0.1；
             NovaResearch 的模型接線在 index.html v2.6.179，對應桌面 nova-app-main.js v1.41.0）。
    v1.5.37 - App v2.6.178：NovaResearch 進到主對話與完整備份（同桌面 nova-app-main.js v1.39.0～v1.40.0；搭配 nova-research-core.js v1.3.0、nova-research-lab.js v1.0.0、nova-research-ui.js v1.2.0、nova-backup-ext.js v1.0.5）：
@@ -216,10 +218,17 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.179';
+        const NOVA_APP_VERSION = '2.6.180';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.180', date: '2026-11-30', notes: [
+                'NovaResearch 新分頁「任務」：把要做的事（例如「F3 做 DSC」）綁到專案、配方與測試方法，可指派、設狀態、優先度與到期日；實驗卡片按 🧪 就能建立送測任務。',
+                '新分頁「模板」：結果模板（測試方法要記錄的數值）與製程模板（押出、射出參數），內建 10 個；掛到專案後實驗自動多出這些欄位，結果欄位可一鍵加成最佳化目標。',
+                '專案多編號、狀態、客戶、應用、技術與負責人，並有筆記本（可搜尋、匯出 Markdown）；實驗可分多張工作表，新增「配方對照」模式（配方為欄，左右滑動比較）。',
+                '配方可以按 ⬡ 存成「配方／母粒」材料，再當原料用（成本、性質與 GHS 依組成帶入）；材料多編號與分類。',
+                '專案、任務、模板、材料、設備、報告改成可篩選的清單，可以排序、分組、選欄位並儲存自己的檢視；報告多 5 種不用 AI 的分析報告，存檔後可一鍵重算。⚙ 設定多「我的名字」。'
+            ] },
             { v: '2.6.179', date: '2026-11-29', notes: [
                 'NovaResearch 可以自己選 AI 模型（⚙ 設定 →「AI 模型」），套用到 AI 助理、情報綜合、SDS 草稿、假說與報告；預設跟隨主對話，設定會與桌面同步。',
                 '材料改成可搜尋的挑選欄（因子的對應材料、基材樹脂、批號的材料）：打字就篩選，名稱、CAS、牌號、供應商都搜得到，右邊 ▾ 可直接列出全部。',
