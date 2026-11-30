@@ -1,7 +1,18 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-experts-glue.js — NOVA Android 多專家協作／多專家會議／並行作業的「接線層」（跟 index.html 放同一個資料夾 www/）
-   版本：v1.10.0
+   版本：v1.11.0
    版本紀錄：
+   v1.11.0 - App v2.6.181：移植桌面 nova-app-main.js v1.42.0 的「BotFather」——多 Bot 模式內建、不能刪除、依需求產生 Bot 的 Bot：
+            ① 在多 Bot 模式輸入「@BotFather 我要一個…的 Bot」：用派工模型（並行設定的「派工」模型，空＝預設模型）把需求轉成 Bot 設定
+               （名稱、圖示、角色與做事方式、專業知識、模型、可上網、工具、可否交辦、長期記憶），從底部跳出可修改的預覽，按「✨ 建立 Bot」才新增
+               （寫進專家清單＋多 Bot 的 Bot 設定，格式與桌面相同，跟著「專家與 Bot」同步）；需求太模糊時 BotFather 先發問（回覆一樣用 @BotFather 開頭，
+               會帶入最近幾則跟 BotFather 的對話）。也支援「修改 X …」（預覽後儲存）、「刪除 X」（一定再確認）、「列出所有 Bot」、「說明」。
+            ② 不能刪除：BotFather 不在專家清單裡（虛擬 Bot），不會被刪除、停用、同步覆蓋，也不會被協作報告／會議／並行作業挑去答題；
+               名稱「BotFather」保留，不能拿來建立或改名；BotFather 也不能修改或刪除自己。
+            ③ 安全：工具只從 nova-bots.js 的 TOOLS 清單挑（不認得的自動剔除）；敏感群組（大眾運輸、個人資料、進階唯讀、寫入、進階動作）只有需求明講才會被提議，
+               預覽用紅框標示；寫入與進階動作照樣受多 Bot 總開關與確認管制。手機版暫不支援的工具在預覽裡標「（手機版暫不支援）」。
+            ④ 「管理專家 → 🤖 多 Bot」分頁（模式開啟時）多一張 BotFather 說明卡，含「✨ 用 BotFather 建立 Bot」（切到多 Bot 模式並在輸入框填好 @BotFather）；
+               多 Bot 面板說明文字加上 BotFather。
    v1.10.0 - App v2.6.176（使用者要求：多專家面板不要一直佔用對話空間）：
             ① 輸入框上方的多專家面板（#nova-experts-bar）可以收起：面板多一個「▾ 收起面板」按鈕，收起後只剩輸入區的「多專家」鈕維持發光，表示模式仍開著。
                流程：點「多專家」開啟模式 → 面板出現 → 選協作報告／多專家會議／並行作業／多 Bot → 按「▾ 收起面板」。
@@ -276,7 +287,7 @@ window.NovaExpertsGlue = (function () {
         const info = mk('span', 'color:' + T.muted + ';flex:0 0 100%;order:99;min-width:0;font-size:11px;line-height:1.5;');   // v3.54.1：說明文字獨立放在按鈕列下方，不再撐寬
         if (sub === 'bots') {
             const ts = loadTSettings(); const act = activeTaskCount();
-            info.textContent = '🤖 多 Bot｜成員 ' + list.length + ' 位｜輸入「@Bot名 要做的事」交辦（可用 → 接力）｜Bot 會讀自己的記憶、用工具查資料、必要時互相交辦｜同時最多 ' + ts.concurrency + ' 項｜' + (act ? act + ' 項進行中' : '目前沒有進行中的任務');
+            info.textContent = '🤖 多 Bot｜成員 ' + list.length + ' 位＋🧙 BotFather（「@BotFather 我要一個…的 Bot」幫你造 Bot）｜輸入「@Bot名 要做的事」交辦（可用 → 接力）｜Bot 會讀自己的記憶、用工具查資料、必要時互相交辦｜同時最多 ' + ts.concurrency + ' 項｜' + (act ? act + ' 項進行中' : '目前沒有進行中的任務');
         } else if (sub === 'tasks') {
             const ts = loadTSettings(); const act = activeTaskCount();
             info.textContent = '成員 ' + list.length + ' 位｜輸入「@專家 要做的事」交辦，例如 @小白 做簡報 → @老王 蒐集資料｜同時最多 ' + ts.concurrency + ' 項｜' + (act ? act + ' 項進行中' : '目前沒有進行中的任務');
@@ -900,7 +911,8 @@ window.NovaExpertsGlue = (function () {
         addMessage('🔄 已結束上一場會議（未總結）。接下來的發言會開啟一場新的會議。', 'system', null, [], null, null, sid);
         renderBar();
     }
-    function send(text) { const m = subMode(); return m === 'meeting' ? say(text) : (m === 'tasks' || m === 'bots') ? dispatch(text) : ask(text); }
+    function send(text) { const m = subMode(); if (m === 'bots' && botsOn() && isBotFatherMsg(text)) return botFather(text);   // v1.11.0 BotFather
+        return m === 'meeting' ? say(text) : (m === 'tasks' || m === 'bots') ? dispatch(text) : ask(text); }
 
     // ── 成員命名視窗 ──
     function openRoster() {
@@ -1988,6 +2000,227 @@ window.NovaExpertsGlue = (function () {
         } catch (e) { addMessage('❌ 多 Bot 作業發生錯誤：' + ((e && e.message) || e), 'system', null, [], null, null, sid); }
         return batch;
     }
+        // ═══ v1.11.0：BotFather——多 Bot 模式內建、不能刪除的「造 Bot 的 Bot」（移植桌面 nova-app-main.js v1.42.0；Bot 設定格式相同，跟著「專家與 Bot」同步） ═══
+        //   不是一位專家（不存在專家清單裡），所以不會被刪除、停用、同步覆蓋，也不會被協作報告／會議／並行作業挑去回答問題。
+        //   在多 Bot 模式輸入「@BotFather 我要一個…的 Bot」：它用模型把需求轉成 Bot 設定（名稱、圖示、角色、專業知識、模型、工具、可否交辦、記憶），
+        //   先跳出可修改的預覽視窗，按「建立」才真的新增（專家＋Bot 設定）。也能修改、刪除（刪除一定再確認）、列出現有 Bot。
+        //   安全：寫入、進階動作、個人資料、進階唯讀、大眾運輸這些敏感工具群組，只有你在需求裡明講才會被提議，預覽視窗用紅色標示，且仍受原本的總開關與確認管制。
+        const BF = { id: 'x_botfather', name: 'BotFather', icon: '🧙' };
+        const BF_RX = /^\s*[@＠]\s*(?:botfather|bot\s*father|bot之父|機器人之父)(?![A-Za-z0-9_])\s*[:：,，]?\s*/i;
+        const BF_SAFE = { base: 1, data: 1 };
+        function isBotFatherMsg(text) { return BF_RX.test(String(text || '')); }
+        function bfSay(sid, text) {
+            const msg = { id: genMsgId(), sessionId: sid, text: text, sender: 'ai', model: appState.currentModel, time: getTime(), sources: [], files: [], actionData: null,
+                speaker: { id: BF.id, name: BF.name, icon: BF.icon, role: '', color: speakerColor(BF.id) } };
+            appState.messages.push(msg); saveToDB('messages', msg); try { scheduleEmergencyBackup(); } catch (e) { /* ignore */ }
+            if (String(sid) === String(appState.currentSessionId)) renderMessages();
+            if (typeof renderChatHistoryList === 'function') { try { renderChatHistoryList(); } catch (e) { /* ignore */ } }
+            return msg;
+        }
+        function bfGroups() { return (BOTS() && BOTS().TOOL_GROUPS) || {}; }
+        function bfTools() { const NB = BOTS(); return Object.keys(NB.TOOLS).map(function (k) { return { name: k, group: NB.TOOLS[k].group, label: NB.TOOLS[k].label, desc: String(NB.TOOLS[k].desc || '').slice(0, 90) }; }); }
+        function bfHelp() {
+            return '🧙 **我是 BotFather**，負責幫你打造新的 Bot（我是內建的，不能刪除）。直接用一句話告訴我你要什麼樣的 Bot，例如：\n\n' +
+                '- `@BotFather 我要一個每天幫我整理塑膠添加劑法規新聞的 Bot`\n' +
+                '- `@BotFather 做一個會查高鐵台鐵時刻的交通 Bot，名字叫小鐵`\n' +
+                '- `@BotFather 修改 小鐵：加上捷運工具，語氣更簡短`\n' +
+                '- `@BotFather 刪除 小鐵`（一定會再跟你確認）\n' +
+                '- `@BotFather 列出所有 Bot`\n\n' +
+                '我會先給你一份可以修改的設定預覽，按「建立／儲存」才會真的生效。需求不清楚時我會先問你。';
+        }
+        function bfList(profiles) {
+            const list = loadExperts();
+            const rows = list.map(function (e) {
+                const p = (profiles && profiles[e.id]) || (BOTS() ? BOTS().defaultProfile(e.id) : { tools: [] });
+                return '| ' + e.icon + ' ' + e.name + ' | ' + (e.enabled ? '啟用' : '停用') + ' | ' + String(e.role || '').replace(/\s+/g, ' ').replace(/\|/g, '／').slice(0, 40) + ' | ' + (p.tools || []).length + ' 個 | ' + (p.canDelegate ? '可' : '否') + ' |';
+            });
+            return '🧙 **目前的 Bot（' + list.length + ' 位，另加我 BotFather）**\n\n| Bot | 狀態 | 角色 | 工具 | 交辦 |\n|---|---|---|---|---|\n' + rows.join('\n') +
+                '\n\n要新增或修改，直接跟我說需求；細部設定也可以到「管理專家」與「設定 → 🤖 多 Bot」。';
+        }
+        function bfHistory(sid) {
+            return (appState.messages || []).filter(function (m) {
+                return String(m.sessionId) === String(sid) && ((m.speaker && m.speaker.id === BF.id) || (m.sender === 'user' && isBotFatherMsg(m.text)));
+            }).slice(-9, -1).map(function (m) { return (m.sender === 'user' ? '使用者' : 'BotFather') + '：' + String(m.text || '').replace(/\s+/g, ' ').slice(0, 600); }).join('\n');
+        }
+        function bfParse(t) {
+            t = String(t || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+            try { return JSON.parse(t); } catch (e) { /* 再試著抓最外層的 {} */ }
+            const a = t.indexOf('{'), b = t.lastIndexOf('}');
+            if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e) { /* ignore */ } }
+            return null;
+        }
+        function bfFind(name, list) {
+            if (!name) return null;
+            const arr = list.map(function (e) { return Object.assign({}, e, { displayName: e.name }); });
+            const hit = BOTS()._matchBot ? BOTS()._matchBot(String(name).replace(/^[@＠]/, ''), arr) : null;
+            return hit ? list.filter(function (e) { return e.id === hit.id; })[0] || null : (list.filter(function (e) { return e.name === name; })[0] || null);
+        }
+        function bfSystem(experts, profiles) {
+            const groups = bfGroups();
+            const toolLines = bfTools().map(function (t) { return '- ' + t.name + '〔' + t.group + (BF_SAFE[t.group] ? '' : '｜敏感') + '〕' + t.label + '：' + t.desc; }).join('\n');
+            const bots = experts.map(function (e) { const p = profiles[e.id]; return '- ' + e.name + '（' + e.icon + '）：' + String(e.role || '').replace(/\s+/g, ' ').slice(0, 80) + '｜工具：' + ((p && p.tools) || []).join(',') ; }).join('\n');
+            return '你是 NOVA 多 Bot 模式裡的 BotFather，唯一的工作是依使用者的需求設計、修改、刪除或列出 Bot。用繁體中文（台灣）。\n' +
+                '只輸出一個 JSON 物件，不要任何其他文字：\n' +
+                '{"action":"create|update|delete|list|ask","target":"要修改或刪除的既有 Bot 名稱（create／list／ask 留空）","reply":"給使用者的一段話；ask 時寫你要問的問題（最多 3 個，具體）",' +
+                '"why":"一兩句設計理由","bot":{"name":"簡短好叫的名字（2–12 字，不可叫 BotFather，不可與既有 Bot 同名）","icon":"一個 emoji","role":"這位 Bot 的角色與做事方式（第二人稱，具體：負責什麼、怎麼查、交付什麼格式、不做什麼），150–600 字",' +
+                '"knowledge":"這個領域的專業知識重點與判斷準則（條列，0–1500 字；沒有就空字串）","web":true,"tools":["工具名稱"],"canDelegate":true,"memory":true}}\n' +
+                '規則：\n' +
+                '1. 需求太模糊、無法判斷這個 Bot 要做什麼時用 ask；能合理推斷就直接 create，不要過度發問。\n' +
+                '2. update 時 bot 只放要改的欄位；tools 若要改，放改完後的完整清單。delete 只填 target。\n' +
+                '3. 工具只能從下面清單挑，挑最少但夠用的；標「敏感」的群組（寫入、進階動作、個人資料、進階唯讀、大眾運輸）只有使用者在需求裡明確要求那類能力時才可以放，並在 why 說明。\n' +
+                '4. 不要替 Bot 設計任何繞過確認、自動付款、自動寄信給陌生人之類的行為；Bot 的寫入與進階動作仍受使用者的總開關與確認管制。\n' +
+                '5. 不可以修改或刪除 BotFather 自己。\n\n' +
+                '【可用工具】\n' + toolLines + '\n\n【工具群組說明】\n' + Object.keys(groups).map(function (g) { return '- ' + g + '：' + groups[g]; }).join('\n') +
+                '\n\n【目前已有的 Bot】\n' + (bots || '（沒有）');
+        }
+        function bfDialog(title, draft, isNew, existing) {   // 可修改的預覽視窗；回傳修改後的 draft 或 null
+            return new Promise(function (resolve) {
+                const old = document.getElementById('nova-bf-modal'); if (old) old.remove();
+                const overlay = mk('div', 'position:fixed;inset:0;z-index:9400;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));');   // 手機：底部彈出
+                overlay.id = 'nova-bf-modal';
+                const card = mk('div', 'width:min(720px,100%);max-height:calc(100dvh - 24px - env(safe-area-inset-top,0px));display:flex;flex-direction:column;background:' + T.card + ';color:' + T.text + ';border:1px solid ' + T.border + ';border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.5);overflow:hidden;');
+                const head = mk('div', 'display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid ' + T.border + ';');
+                head.appendChild(mk('b', 'font-size:15px;flex:1;', '🧙 BotFather｜' + title));
+                const body = mk('div', 'padding:12px 16px;overflow-y:auto;flex:1;');
+                if (draft.why) body.appendChild(mk('div', 'font-size:12px;color:' + T.muted + ';line-height:1.6;margin-bottom:6px;', '設計理由：' + draft.why));
+                const top = mk('div', 'display:flex;gap:8px;');
+                const fIcon = mk('input', fieldStyle() + 'width:64px;flex:none;text-align:center;font-size:16px;min-height:40px;'); fIcon.value = draft.icon || '🤖'; fIcon.maxLength = 4;
+                const fName = mk('input', fieldStyle() + 'font-size:16px;min-height:40px;'); fName.value = draft.name || ''; fName.placeholder = 'Bot 名稱（用 @名稱 交辦）';
+                top.append(fIcon, fName);
+                body.appendChild(labelEl('圖示與名稱', '名稱就是交辦時的 @名稱'));
+                body.appendChild(top);
+                const fRole = mk('textarea', fieldStyle() + 'min-height:130px;resize:vertical;font-size:15px;'); fRole.value = draft.role || '';
+                body.appendChild(labelEl('角色與做事方式')); body.appendChild(fRole);
+                const fKnow = mk('textarea', fieldStyle() + 'min-height:90px;resize:vertical;font-size:15px;'); fKnow.value = draft.knowledge || '';
+                body.appendChild(labelEl('專業知識', '（選填）')); body.appendChild(fKnow);
+                const fModel = modelSelect(draft.model || '');
+                body.appendChild(labelEl('模型')); body.appendChild(fModel);
+                const flags = mk('div', 'display:flex;gap:4px 16px;flex-wrap:wrap;margin-top:8px;font-size:13px;');
+                const flag = function (label, val) { const l = mk('label', 'display:inline-flex;gap:6px;align-items:center;cursor:pointer;min-height:36px;'); const c = mk('input'); c.type = 'checkbox'; c.checked = !!val; c.style.cssText = 'width:18px;height:18px;accent-color:#9333ea;'; l.append(c, document.createTextNode(label)); flags.appendChild(l); return c; };
+                const fWeb = flag('多專家協作時可上網', draft.web), fDel = flag('可以交辦／邀請其他 Bot', draft.canDelegate !== false), fMem = flag('長期記憶', draft.memory !== false);
+                body.appendChild(flags);
+                body.appendChild(labelEl('可用工具', '紅色＝敏感群組，只在需要時勾選；寫入與進階動作還要另外打開總開關'));
+                const uns = {}; try { (botUnsupported() || []).forEach(function (n) { uns[n] = 1; }); } catch (e) { /* ignore */ }   // 手機版暫不支援的工具照樣可勾，但標示
+            const tsel = {}; const want = {}; (draft.tools || []).forEach(function (t) { want[t] = 1; });
+                const groups = bfGroups(), byG = {};
+                bfTools().forEach(function (t) { (byG[t.group] = byG[t.group] || []).push(t); });
+                Object.keys(byG).forEach(function (g) {
+                    const box = mk('div', 'border:1px solid ' + (BF_SAFE[g] ? T.border : 'rgba(248,113,113,.55)') + ';border-radius:10px;padding:6px 10px;margin:6px 0;');
+                    box.appendChild(mk('div', 'font-size:11.5px;font-weight:700;margin-bottom:4px;color:' + (BF_SAFE[g] ? T.text : '#f87171') + ';', (BF_SAFE[g] ? '' : '⚠️ ') + String(groups[g] || g).split('（')[0]));
+                    const wrap = mk('div', 'display:flex;flex-wrap:wrap;gap:4px 14px;');
+                    byG[g].forEach(function (t) { const l = mk('label', 'display:inline-flex;gap:6px;align-items:center;font-size:13px;cursor:pointer;min-height:34px;'); l.title = t.desc; const c = mk('input'); c.type = 'checkbox'; c.checked = !!want[t.name]; c.style.cssText = 'width:18px;height:18px;accent-color:' + (BF_SAFE[g] ? '#9333ea' : '#ef4444') + ';'; tsel[t.name] = c; l.append(c, document.createTextNode(t.label + (uns[t.name] ? '（手機版暫不支援）' : ''))); wrap.appendChild(l); });
+                    box.appendChild(wrap); body.appendChild(box);
+                });
+                const err = mk('div', 'display:none;color:#f87171;font-size:12px;padding:0 16px 6px;');
+                const foot = mk('div', 'display:flex;gap:8px;justify-content:flex-end;padding:10px 16px;border-top:1px solid ' + T.border + ';');
+            const bigBtn = function (p) { return btnStyle(p) + 'min-height:42px;padding:8px 18px;font-size:14px;'; };
+                const cancel = mk('button', bigBtn(false), '取消'); const ok = mk('button', bigBtn(true), isNew ? '✨ 建立 Bot' : '💾 儲存修改');
+                cancel.onclick = function () { overlay.remove(); resolve(null); };
+                ok.onclick = function () {
+                    const name = String(fName.value || '').trim();
+                    const others = loadExperts().filter(function (e) { return !existing || e.id !== existing.id; });
+                    let msg = '';
+                    if (!name) msg = '名稱不可空白';
+                    else if (name.length > 20) msg = '名稱太長（最多 20 字）';
+                    else if (/\s/.test(name)) msg = '名稱不要有空白（交辦時要打 @名稱）';
+                    else if (isBotFatherMsg('@' + name)) msg = '「BotFather」是保留名稱';
+                    else if (others.some(function (e) { return e.name.toLowerCase() === name.toLowerCase(); })) msg = '已經有同名的 Bot／專家';
+                    else if (!String(fRole.value || '').trim()) msg = '請寫角色與做事方式';
+                    if (msg) { err.style.display = 'block'; err.textContent = '⚠️ ' + msg; try { err.scrollIntoView({ block: 'nearest' }); } catch (e) { /* ignore */ } return; }
+                    overlay.remove();
+                    resolve({ name: name, icon: String(fIcon.value || '🤖').trim() || '🤖', role: fRole.value.trim(), knowledge: fKnow.value.trim(), model: fModel.value, web: fWeb.checked, canDelegate: fDel.checked, memory: fMem.checked,
+                        tools: Object.keys(tsel).filter(function (k) { return tsel[k].checked; }) });
+                };
+                foot.append(cancel, ok);
+                card.append(head, body, err, foot); overlay.appendChild(card); document.body.appendChild(overlay);
+                // 手機：不自動聚焦（避免鍵盤立刻蓋住預覽）
+            });
+        }
+        async function botFather(text) {
+            const sid = appState.currentSessionId;
+            addMessage(text, 'user');
+            const req = String(text).replace(BF_RX, '').trim();
+            let store = null, profiles = {};
+            try { store = await getBotStore(); profiles = await loadProfilesMap(store); } catch (e) { store = null; }
+            if (!req || /^(\/?help|\/start|說明|幫助|你好|嗨|hi|hello)[!！。?？]*$/i.test(req)) { bfSay(sid, bfHelp()); return; }
+            if (/^(\/mybots|\/list|列出|清單|所有\s*bot|有哪些\s*bot|列出所有\s*bot|列出全部)/i.test(req)) { bfSay(sid, bfList(profiles)); return; }
+            if (!hasLlmKey()) { bfSay(sid, '需要 Gemini 或 OpenAI API Key 才能幫你設計 Bot（設定頁 → API 金鑰）。'); return; }
+            const experts = loadExperts();
+            const hist = bfHistory(sid);
+            const ts = loadTSettings();
+            showToast('🧙 BotFather 正在設計…', 2500);
+            let plan = null, errText = '';
+            try {
+                const r = await callModel({ model: resolveModel((ts.models && ts.models.dispatcher) || ''), system: bfSystem(experts, profiles), json: true, maxOutputTokens: 4096,
+                    text: (hist ? '【之前跟 BotFather 的對話】\n' + hist + '\n\n' : '') + '【使用者現在的需求】\n' + req });
+                plan = bfParse(r && r.text);
+                if (!plan) errText = '模型回傳的格式看不懂';
+            } catch (e) { errText = (e && e.message) || String(e); }
+            window._novaExpAbort && window._novaExpAbort.clear && window._novaExpAbort.clear();
+            if (!plan) { bfSay(sid, '❌ 這次沒能設計出來（' + errText + '）。可以換個說法再試一次，或輸入 `@BotFather 說明` 看範例。'); return; }
+            const act = String(plan.action || '').toLowerCase(), b = plan.bot || {};
+            if (act === 'ask') { bfSay(sid, '🧙 ' + (plan.reply || '可以多說一點這個 Bot 要做什麼、多久做一次、要交付什麼嗎？') + '\n\n（回覆時一樣用 `@BotFather …` 開頭）'); return; }
+            if (act === 'list') { bfSay(sid, bfList(profiles)); return; }
+            const known = {}; bfTools().forEach(function (t) { known[t.name] = 1; });
+            const cleanTools = function (arr) { return (Array.isArray(arr) ? arr : []).map(String).filter(function (t) { return known[t]; }); };
+            if (act === 'delete') {
+                const ex = bfFind(plan.target, experts);
+                if (!ex) { bfSay(sid, '🧙 找不到名為「' + (plan.target || '') + '」的 Bot。輸入 `@BotFather 列出所有 Bot` 看名單。'); return; }
+                const ok = await showConfirm('BotFather：確定刪除 Bot「' + ex.icon + ' ' + ex.name + '」？\n它的 Bot 設定會一起刪除（記憶仍保留在記憶檔，重新建立同 id 才會用到）；' + (ex.builtin ? '這是內建專家，之後可在「管理專家 → 還原預設專家」補回。' : '這個動作不能復原。'));
+                if (!ok) { bfSay(sid, '已取消，「' + ex.name + '」沒有被刪除。'); return; }
+                saveExperts(loadExperts().filter(function (e) { return e.id !== ex.id; }));
+                try { if (store && store.botDelete) await store.botDelete(ex.id); } catch (e) { /* 設定檔刪不到不影響 */ }
+                renderBar(); bfSay(sid, '🗑️ 已刪除 Bot「' + ex.icon + ' ' + ex.name + '」。'); return;
+            }
+            if (act === 'update') {
+                const ex = bfFind(plan.target || b.name, experts);
+                if (!ex) { bfSay(sid, '🧙 找不到要修改的 Bot「' + (plan.target || b.name || '') + '」。輸入 `@BotFather 列出所有 Bot` 看名單。'); return; }
+                const p0 = profiles[ex.id] || BOTS().defaultProfile(ex.id);
+                const draft = { name: b.name || ex.name, icon: b.icon || ex.icon, role: b.role != null ? b.role : ex.role, knowledge: b.knowledge != null ? b.knowledge : ex.knowledge, model: b.model != null ? b.model : ex.model,
+                    web: b.web != null ? !!b.web : ex.web, canDelegate: b.canDelegate != null ? !!b.canDelegate : p0.canDelegate, memory: b.memory != null ? !!b.memory : p0.memory,
+                    tools: Array.isArray(b.tools) ? cleanTools(b.tools) : (p0.tools || []), why: plan.why || plan.reply || '' };
+                const v = await bfDialog('修改「' + ex.name + '」', draft, false, ex);
+                if (!v) { bfSay(sid, '已取消修改。'); return; }
+                const list = loadExperts(); const i = list.findIndex(function (e) { return e.id === ex.id; });
+                if (i < 0) { bfSay(sid, '❌ 這位 Bot 剛剛被刪除了，沒有儲存。'); return; }
+                list[i] = ENG().normalizeExpert(Object.assign({}, list[i], { name: v.name, icon: v.icon, role: v.role, knowledge: v.knowledge, model: v.model, web: v.web }));
+                saveExperts(list);
+                try { if (store) await store.botPut(BOTS().normalizeProfile(Object.assign({}, p0, { id: ex.id, tools: v.tools, canDelegate: v.canDelegate, memory: v.memory }))); } catch (e) { bfSay(sid, '⚠️ 專家資料已改，但 Bot 設定（工具／交辦／記憶）沒存成功：' + ((e && e.message) || e)); }
+                renderBar(); bfSay(sid, '✅ 已更新 **' + v.icon + ' ' + v.name + '**（工具 ' + v.tools.length + ' 個）。'); return;
+            }
+            // create（預設）
+            const draft = { name: b.name, icon: b.icon, role: b.role, knowledge: b.knowledge, model: b.model || '', web: !!b.web, canDelegate: b.canDelegate !== false, memory: b.memory !== false,
+                tools: cleanTools(b.tools).length ? cleanTools(b.tools) : BOTS().defaultProfile('x').tools, why: plan.why || plan.reply || '' };
+            const v = await bfDialog('建立新 Bot', draft, true, null);
+            if (!v) { bfSay(sid, '已取消，沒有建立 Bot。'); return; }
+            const id = 'x_' + Math.random().toString(36).slice(2, 9);
+            const ex2 = ENG().normalizeExpert({ id: id, name: v.name, icon: v.icon, role: v.role, knowledge: v.knowledge, model: v.model, web: v.web, enabled: true, builtin: false });
+            saveExperts(loadExperts().concat([ex2]));
+            let warn = '';
+            try { if (store) await store.botPut(BOTS().normalizeProfile({ id: id, tools: v.tools, canDelegate: v.canDelegate, memory: v.memory, agentic: true })); else warn = '（Bot 設定儲存區暫時連不上，先用預設工具；可到「設定 → 🤖 多 Bot」調整）'; }
+            catch (e) { warn = '（Bot 設定沒存成功，先用預設工具：' + ((e && e.message) || e) + '）'; }
+            const sens = v.tools.filter(function (t) { const T0 = BOTS().TOOLS[t]; return T0 && !BF_SAFE[T0.group]; });
+            renderBar();
+            bfSay(sid, '✅ 已建立 **' + ex2.icon + ' ' + ex2.name + '**' + warn + '\n\n- 交辦方式：`@' + ex2.name + ' 要做的事`\n- 工具：' + (v.tools.map(function (t) { return (BOTS().TOOLS[t] || {}).label || t; }).join('、') || '（無）') +
+                (sens.length ? '\n- ⚠️ 含敏感工具：' + sens.join('、') + '（寫入與進階動作仍要在「設定 → 🤖 多 Bot」打開總開關，且高風險動作每次都會問你）' : '') +
+                '\n- 要排程自動執行、調整記憶或細部設定：設定 → 🤖 多 Bot');
+        }
+        function bfCard(body) {   // 「設定 → 🤖 多 Bot」分頁最上面的 BotFather 說明卡
+            const box = mk('div', 'border:1px solid rgba(168,85,247,.55);border-radius:12px;padding:10px 12px;margin-bottom:12px;background:' + T.card2 + ';');
+            box.appendChild(mk('div', 'font-weight:700;font-size:13px;margin-bottom:4px;', BF.icon + ' BotFather　（內建・不能刪除）'));
+            box.appendChild(mk('div', 'font-size:12px;color:' + T.muted + ';line-height:1.7;', '負責依你的需求產生、修改、刪除 Bot。在多 Bot 模式輸入「@BotFather 我要一個…的 Bot」，它會先給你可修改的設定預覽，按「建立」才生效；「@BotFather 列出所有 Bot」看名單、「@BotFather 說明」看範例。'));
+            const row = mk('div', 'display:flex;gap:8px;margin-top:8px;');
+            const b1 = mk('button', btnStyle(true) + 'min-height:40px;', '✨ 用 BotFather 建立 Bot');
+            b1.onclick = function () {
+                closeManager();
+                try { if (!isOn()) toggle(); if (subMode() !== 'bots') setSubMode('bots'); } catch (e) { /* ignore */ }   // Android：toggle() 開模式並展開面板
+                try { const inp = document.getElementById('user-input'); if (inp) { inp.value = '@BotFather '; inp.focus(); try { autoResizeInput(inp); } catch (e) { /* ignore */ } } } catch (e) { /* ignore */ }
+                showToast('🧙 已切到多 Bot 模式，在輸入框「@BotFather 」後面寫你要的 Bot');
+            };
+            row.appendChild(b1); box.appendChild(row);
+            return box;
+        }
+
     // ── 「🤖 多 Bot」分頁（介面在 nova-bots-ui.js）──
     function renderBotsTab(body, rerender) {
         try { if (BOTS()) BOTS().UNSUPPORTED = botUnsupported(); } catch (e) { /* ignore */ }
@@ -2002,11 +2235,14 @@ window.NovaExpertsGlue = (function () {
             body.appendChild(lab);
         }
         const host = mk('div'); body.appendChild(host);
-        window.NovaBotsUI.render(host, {
+        const _bfP = window.NovaBotsUI.render(host, {
             mk: mk, T: T, btnStyle: btnStyle, fieldStyle: fieldStyle, labelEl: labelEl, showToast: showToast, experts: loadExperts,
             isOn: botsOn, setOn: setBotsOn, getSettings: loadBSettings, saveSettings: saveBSettings, getStore: getBotStore,
             runNow: function () { return Promise.resolve({ ok: false, note: '手機版不支援排程' }); }, schedulerStatus: function () { return null; },
             rerender: rerender, onChanged: renderBar, createTransitExpert: createTransitExpert, createTravelExpert: createTravelExpert
+        });
+        Promise.resolve(_bfP).then(function () {   // v1.11.0：模式開啟時，在模式開關下面放 BotFather 說明卡
+            try { if (!botsOn() || !host.isConnected) return; const first = host.firstChild; const card = bfCard(host); if (first && first.nextSibling) host.insertBefore(card, first.nextSibling); else host.appendChild(card); } catch (e) { /* ignore */ }
         });
     }
 
@@ -2017,7 +2253,7 @@ window.NovaExpertsGlue = (function () {
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init, 0);
 
-    return { isOn: isOn, toggle: toggle, expandBar: expandBar, collapsePanel: collapsePanel, closeMode: closeMode, panelCollapsed: panelCollapsed, ask: ask, say: say, send: send, dispatch: dispatch, autoRoute: autoRoute, autoRouteAvailable: autoRouteAvailable, toggleBoard: toggleBoard, summarizeNow: summarizeNow, newMeeting: newMeeting, openRoster: openRoster, subMode: subMode, setSubMode: setSubMode, openManager: openManager, botsOn: botsOn, botsSyncCollect: botsSyncCollect, botsSyncApply: botsSyncApply, loadExperts: loadExperts, loadSettings: loadSettings, renderBar: renderBar, rerender: renderBar };
+    return { botFather: botFather, isBotFatherMsg: isBotFatherMsg, isOn: isOn, toggle: toggle, expandBar: expandBar, collapsePanel: collapsePanel, closeMode: closeMode, panelCollapsed: panelCollapsed, ask: ask, say: say, send: send, dispatch: dispatch, autoRoute: autoRoute, autoRouteAvailable: autoRouteAvailable, toggleBoard: toggleBoard, summarizeNow: summarizeNow, newMeeting: newMeeting, openRoster: openRoster, subMode: subMode, setSubMode: setSubMode, openManager: openManager, botsOn: botsOn, botsSyncCollect: botsSyncCollect, botsSyncApply: botsSyncApply, loadExperts: loadExperts, loadSettings: loadSettings, renderBar: renderBar, rerender: renderBar };
 })();
 window.toggleNovaExpertsMode = function () { window.NovaExpertsGlue.toggle(); };
 

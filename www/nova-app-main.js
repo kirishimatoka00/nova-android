@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.39
-   最後更新：2026-11-30
+   目前版本：v1.5.40
+   最後更新：2026-12-01
 
    版本紀錄：
+   v1.5.40 - App v2.6.181：只改版本號與 NOVA_CHANGELOG（多 Bot 模式新增 BotFather，在 nova-experts-glue.js v1.11.0，對應桌面 nova-app-main.js v1.42.0；
+            NovaResearch 配方對照跟上桌面 nova-research.js v1.7.2，在 nova-research-ui.js v1.4.1）。
    v1.5.39 - App v2.6.180：只改版本號與 NOVA_CHANGELOG（NovaResearch 跟上桌面 nova-research.js v1.7.0～v1.7.1：nova-research-ui.js v1.4.0、
             nova-research-lab.js v1.1.0；任務、資料模板、筆記本、多張工作表與配方對照、母粒、清單檢視、分析報告）。
    v1.5.38 - App v2.6.179：只改版本號與 NOVA_CHANGELOG（NovaResearch 跟上桌面 nova-research.js v1.5.2～v1.6.2：nova-research-ui.js v1.3.0、nova-research-lab.js v1.0.1；
@@ -218,10 +220,15 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.180';
+        const NOVA_APP_VERSION = '2.6.181';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.181', date: '2026-12-01', notes: [
+                '多 Bot 模式新增內建、不能刪除的「🧙 BotFather」：輸入「@BotFather 我要一個…的 Bot」，它會設計好 Bot 的名稱、角色、專業知識、模型與工具，先給你可修改的預覽，按「✨ 建立 Bot」才新增；也能修改、刪除（一定再確認）、列出所有 Bot。',
+                'BotFather 只會從現有工具清單挑工具；寫入、進階動作、個人資料等敏感工具只有你明講需要才會提議，預覽用紅框標示，仍受多 Bot 總開關與確認管制。「管理專家 → 🤖 多 Bot」多一張 BotFather 說明卡。',
+                'NovaResearch 的「配方對照」模式不再重複顯示「配方一覽」（每欄本身就是一個配方）。'
+            ] },
             { v: '2.6.180', date: '2026-11-30', notes: [
                 'NovaResearch 新分頁「任務」：把要做的事（例如「F3 做 DSC」）綁到專案、配方與測試方法，可指派、設狀態、優先度與到期日；實驗卡片按 🧪 就能建立送測任務。',
                 '新分頁「模板」：結果模板（測試方法要記錄的數值）與製程模板（押出、射出參數），內建 10 個；掛到專案後實驗自動多出這些欄位，結果欄位可一鍵加成最佳化目標。',

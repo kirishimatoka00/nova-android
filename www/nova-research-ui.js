@@ -1,10 +1,12 @@
-/* nova-research-ui.js — v1.4.0 (2026-11-30)
+/* nova-research-ui.js — v1.4.1 (2026-12-01)
  * NovaResearch（研發情報 × 實驗系統）手機版介面。引擎與儲存在 nova-research-core.js，雲端同步在 nova-datasync.js（檔名 NOVA_Research_Sync.json，與桌面互通）。
  * 入口：+選單「研發」鈕 → 全螢幕 #nrs-win（含安全區；Android 返回鍵先關抽屜、再關視窗）。
  * 手機版版面：頂列（返回／專案切換／同步／設定）＋橫向膠囊分頁（專案／情報／監看／材料／實驗／最佳化／報告）；內容一律單欄卡片；
  *   新增與編輯都用底部抽屜；實驗工作表改成「每筆實驗一張可編輯卡片」（輸入離開焦點即存檔）；觸控目標 ≥44px；桌面 hover 提示改成點一下展開。
  * 注入：NovaResearchUI.init({ llm({system,user,timeoutMs}), toast(msg,ms), saveNote({title,html}) })。沒有 llm 時情報摘要與報告生成按鈕會提示「模型尚未就緒」。
  * 版本紀錄
+ *   v1.4.1 2026-12-01  App v2.6.181：跟上桌面 nova-research.js v1.7.2：「配方對照」模式不再顯示「配方一覽」（每欄就是一個配方，內容重複）；卡片模式照舊顯示。
+ *                      配方對照的左側固定欄與區塊標題列一律用不透明底色（區塊列的固定格另外指定底色，捲動時資料不會透過去）。桌面的 hover 透色問題手機沒有。
  *   v1.4.0 2026-11-30  App v2.6.180：移植桌面 nova-research.js v1.7.0～v1.7.1（邏輯在 nova-research-lab.js v1.1.0；資料格式與桌面相同，同步互通）：
  *                      ① 新分頁「任務」：一件要做的事（綁專案、配方／實驗、資料模板、指派、狀態、優先度、到期日、地點），預設檢視 全部／未完成／未指派／指派給我／
  *                         我建立的／待審／本週到期／已逾期；實驗卡片按「🧪」直接建立送測任務；「工作表」按鈕跳到實驗並標示相關配方。
@@ -474,7 +476,7 @@
       '<div class="sm mut" style="margin-top:8px">每一筆是一次試做（一個批次）。「配方」填了成分會自動編號（成分完全一樣＝同一個配方）；同配方換機台或再做一批，按「⧉ 複製」配方號會保留。輸入離開欄位就自動存檔；填了輸出、狀態還是「規劃」會自動改成「完成」' + (p.autoDeduct !== false ? '，有填批量的會同時扣庫存' : '') + '。</div></div>';
     if (!fs.length) h += '<div class="card" style="color:var(--wn)">這個專案還沒定義因子，先到「專案」分頁新增。</div>';
     h += wsToolbarHtml(p);   // v1.4.0：工作表、模式、＋原料
-    h += recipeSummaryHtml(p);
+    if (S.view.wsMode !== 'cols') h += recipeSummaryHtml(p);   // v1.4.1：配方對照本身每欄一個配方，不重複顯示配方一覽
     var list = exps.filter(function (e) { return (!S.view.recFilter || (e.recipe || '') === S.view.recFilter) && (!S.view.sheet || (e.sheet || '') === S.view.sheet); });
     if (S.view.recFilter) h += '<div class="card row"><span class="chip on">只顯示配方 ' + esc(S.view.recFilter) + '</span><button class="btn sm" data-act="recfilter" data-id="">顯示全部</button></div>';
     if ((S.view.wsHi || []).length) h += '<div class="card row"><span class="chip on">任務相關：' + esc(S.view.wsHi.map(V().expName).filter(Boolean).join('、')) + '</span><button class="btn sm" data-act="wshioff">取消標示</button></div>';
@@ -1428,7 +1430,7 @@
     '.nrs-kv{display:inline-block;margin:0 10px 0 0}.nrs-lvc[data-cur]{border-color:var(--ac)}.nrs-seg{display:flex;border:1px solid var(--bd);border-radius:10px;overflow:hidden}.nrs-seg button{flex:1;min-height:40px;border:0;background:transparent;color:var(--t);font-size:13px}.nrs-seg button.on{background:var(--ac);color:#fff}' +
     '.nrs-sc{overflow:auto;-webkit-overflow-scrolling:touch}.nrs-ws{max-height:70vh;border:1px solid var(--bd);border-radius:10px;margin-top:8px}.nrs-wst{border-collapse:separate;border-spacing:0;font-size:12px;color:var(--t)}' +
     '.nrs-wst th,.nrs-wst td{border-bottom:1px solid var(--bd);border-right:1px solid var(--bd);padding:4px;vertical-align:top;min-width:104px;background:var(--b)}.nrs-wst th{position:sticky;top:0;z-index:2}' +
-    '.nrs-wst .stk{position:sticky;left:0;z-index:1;min-width:118px;max-width:140px;background:var(--c)}.nrs-wst th.stk{z-index:3}#nrs-win .nrs-wst .in{min-height:36px;padding:4px 6px;font-size:13px;margin:0 0 3px;border-radius:8px}.nrs-wsec td{background:var(--c2,rgba(148,163,184,.12))}' +
+    '.nrs-wst .stk{position:sticky;left:0;z-index:1;min-width:118px;max-width:140px;background:var(--c)}.nrs-wst th.stk{z-index:3}#nrs-win .nrs-wst .in{min-height:36px;padding:4px 6px;font-size:13px;margin:0 0 3px;border-radius:8px}.nrs-wsec td{background:var(--c2,#162036)}.nrs-wst .nrs-wsec .stk{background:var(--c2,#162036)}' +
     '.nrs-wa{display:flex;justify-content:space-between;font-size:15px}.nrs-wa b{padding:4px}.nrs-mdt{border-collapse:collapse;font-size:12px;margin:6px 0;color:var(--t)}.nrs-mdt th,.nrs-mdt td{border:1px solid var(--bd);padding:4px 6px;white-space:nowrap}.nrs-mdt th{background:var(--c2,rgba(148,163,184,.12))}' +
     '.nrs-mdh1{font-size:17px;font-weight:700;margin:8px 0 4px}.nrs-mdh2{font-size:15px;font-weight:700;margin:8px 0 4px}.nrs-mdh3,.nrs-mdh4{font-weight:700;margin:6px 0 2px}.nrs-mdq{border-left:3px solid var(--bd);padding-left:8px;color:var(--t2)}.nrs-mdl{padding-left:6px}' +
     '#nrs-sheet .nrs-multi label{display:flex;align-items:center;gap:8px;min-height:36px;font-size:13px}#nrs-sheet .nrs-multi input{width:20px;height:20px}#nrs-sheet .nrs-multi{max-height:220px;overflow-y:auto;border:1px solid var(--bd);border-radius:10px;padding:4px 8px;margin-top:4px}';
@@ -1604,5 +1606,5 @@
   W.addEventListener('nova-research-watch', function () { if (S.open) loadWatches().then(render).catch(function () { /* */ }); });
   function boot() { addEntry(); setInterval(addEntry, 3000); try { var C0 = W.NovaResearchCore; if (C0) C0.watch.start(); } catch (e) { /* */ } setTimeout(function () { try { var C2 = W.NovaResearchCore; if (C2 && C2.tools) C2.tools.syncMirror(); } catch (e) { /* */ } }, 8000); }
   if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', boot); else boot();
-  W.NovaResearchUI = { version: '1.4.0', init: function (h) { H = h || {}; var raw = H.llm; if (raw && !raw._nrs) { H.llm = function (o) { var m = researchModel(); return raw(m ? Object.assign({}, o, { model: m }) : o); }; H.llm._nrs = true; } }, open: open, close: close, _S: S };
+  W.NovaResearchUI = { version: '1.4.1', init: function (h) { H = h || {}; var raw = H.llm; if (raw && !raw._nrs) { H.llm = function (o) { var m = researchModel(); return raw(m ? Object.assign({}, o, { model: m }) : o); }; H.llm._nrs = true; } }, open: open, close: close, _S: S };
 })();
