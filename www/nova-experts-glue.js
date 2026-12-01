@@ -1,7 +1,10 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-experts-glue.js — NOVA Android 多專家協作／多專家會議／並行作業的「接線層」（跟 index.html 放同一個資料夾 www/）
-   版本：v1.11.0
+   版本：v1.11.1
    版本紀錄：
+   v1.11.1 - App v2.6.182：「▾ 收起面板」改成面板右上角的精簡圖示鈕（圓角方鈕＋向下箭頭，32×32，固定在右上角、與模式分段列同一列垂直置中）；
+            模式分段列右側預留空間、不換行（窄螢幕可橫向滑動，並自動把目前模式捲進畫面），不會跑到按鈕底下；按鈕列不再被「收起面板」撐開。
+            功能不變（收起面板、模式仍開著）。
    v1.11.0 - App v2.6.181：移植桌面 nova-app-main.js v1.42.0 的「BotFather」——多 Bot 模式內建、不能刪除、依需求產生 Bot 的 Bot：
             ① 在多 Bot 模式輸入「@BotFather 我要一個…的 Bot」：用派工模型（並行設定的「派工」模型，空＝預設模型）把需求轉成 Bot 設定
                （名稱、圖示、角色與做事方式、專業知識、模型、可上網、工具、可否交辦、長期記憶），從底部跳出可修改的預覽，按「✨ 建立 Bot」才新增
@@ -244,6 +247,10 @@ window.NovaExpertsGlue = (function () {
             'html.theme-light:root body #experts-mode-toggle-btn.nova-exp-on{color:#581c87 !important}' +
             '#nova-experts-bar button{cursor:pointer}' +
             'html:root body #nova-experts-bar{box-sizing:border-box;width:calc(100% - 40px);max-width:820px;margin:0 auto 4px auto !important}' +
+            'html:root body #nova-experts-bar{position:relative}' +   // v1.11.1：右上角收起鈕
+            'html:root body #nova-experts-bar .nova-exp-seg{max-width:calc(100% - 42px) !important;flex-wrap:nowrap}html:root body #nova-experts-bar .nova-exp-seg button{white-space:nowrap;flex:none}' +
+            'html:root body #nova-experts-bar button.nova-exp-collapse{position:absolute;top:7px;right:8px;width:32px;height:32px;min-height:32px !important;min-width:32px;padding:0 !important;margin:0;display:flex;align-items:center;justify-content:center;border-radius:9px;border:1px solid rgba(168,85,247,.45) !important;background:rgba(147,51,234,.14) !important;color:#c4b5fd !important;box-shadow:none}' +
+            'html:root body #nova-experts-bar button.nova-exp-collapse:active{background:rgba(147,51,234,.35) !important}' +
             'html:root body #nova-experts-bar .nova-exp-seg button{background:transparent !important;color:var(--nv-text,#e2e8f0) !important;box-shadow:none}' +
             'html:root body #nova-experts-bar .nova-exp-seg button.nova-exp-seg-on{background:#9333ea !important;color:#fff !important}' +
             'html:root body #nova-experts-modal .nova-exp-tabs button{background:var(--nv-card-2,#1e293b) !important;color:var(--nv-text,#e2e8f0) !important;border:1px solid var(--nv-line-strong,#334155) !important}' +
@@ -284,6 +291,7 @@ window.NovaExpertsGlue = (function () {
         });
         seg.className = 'nova-exp-seg';
         bar.appendChild(seg);
+        try { requestAnimationFrame(function () { const a = seg.querySelector('.nova-exp-seg-on'); if (a && seg.scrollWidth > seg.clientWidth && a.offsetLeft + a.offsetWidth > seg.scrollLeft + seg.clientWidth) seg.scrollLeft = a.offsetLeft + a.offsetWidth - seg.clientWidth; }); } catch (e) { /* ignore */ }   // v1.11.1：窄螢幕時把目前模式捲進來
         const info = mk('span', 'color:' + T.muted + ';flex:0 0 100%;order:99;min-width:0;font-size:11px;line-height:1.5;');   // v3.54.1：說明文字獨立放在按鈕列下方，不再撐寬
         if (sub === 'bots') {
             const ts = loadTSettings(); const act = activeTaskCount();
@@ -318,8 +326,11 @@ window.NovaExpertsGlue = (function () {
         const b3 = mk('button', 'padding:2px 9px;border-radius:7px;border:0;background:transparent;color:' + T.muted + ';', '關閉模式');
         b3.onclick = function () { closeMode(); };
         bar.appendChild(b3);
-        const b4 = small('▾ 收起面板', function () { collapsePanel(); }, 'margin-left:auto;font-weight:700;border-color:rgba(168,85,247,.55);');   // v1.10.0
-        b4.title = '收起面板（模式仍開著，點輸入區的「多專家」可再展開）';
+        const b4 = mk('button', '');   // v1.11.1：右上角精簡圖示鈕（樣式在 injectStyle 的 .nova-exp-collapse）
+        b4.className = 'nova-exp-collapse';
+        b4.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>';
+        b4.onclick = function () { collapsePanel(); };
+        b4.title = '收起面板（模式仍開著，點輸入區的「多專家」可再展開）'; b4.setAttribute('aria-label', '收起面板');
         bar.appendChild(b4);
     }
     function subLabel(m) { return m === 'meeting' ? '多專家會議' : m === 'tasks' ? '並行作業' : m === 'bots' ? '多 Bot' : '協作報告'; }
