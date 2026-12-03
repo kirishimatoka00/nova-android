@@ -1,10 +1,25 @@
 /* ═══════════════════════════════════════════════════════════
    NOVA Memory Core（AI 記憶的共用核心；桌面版與 nova-android 用同一份）
    ------------------------------------------------------------
-   目前版本：v1.0.0
-   最後更新：2026-11-11
+   目前版本：v1.1.0
+   最後更新：2026-12-02
 
    版本紀錄：
+   v1.1.0 - 記憶圖擴展檢索（Graph RAG 第一階段；搭配 python-engine/nova_memory.py v1.1.0；nova-app-main.js 不用改）：
+            ① 新的純函式 buildGraph(core, episodic)：用現有資料建記憶關聯圖（不呼叫模型、不新增欄位）——實體頁「目前事實」段的
+               [[實體]]（權重 1.0）、頁面裡提到其他實體名稱（3 個字以上、長名稱優先，0.6）、實體 source_refs／事實時間軸 ref 指向的
+               對話摘要（0.8）、對話摘要 entities 提到的實體（0.8）。
+            ② graphExpand(...)：以檢索命中的長期事實／對話摘要為起點，沿關聯最多走 2 層；每層 ×0.7×邊權重，樞紐節點（超過 8 條邊）
+               不論往外擴散或被走進去都按平方根打折，鄰居套用與排序相同的範圍／封存／久未使用／時間衰減係數；≥0.25 才入選，最多再帶 3 個長期事實＋
+               2 則對話摘要。AI 名字／角色那類「永遠帶入」的實體不當起點。config.graphHops=0 即關閉。公式與 sidecar 相同
+               （tools/tests/memory-graph-fixture.json 兩邊對過）。
+            ③ retrieve()：sidecar 版（v1.1.0 起）直接回傳 graph_core／graph_episodic；sidecar 還是舊版（沒有這兩個欄位）時不擴展，
+               行為與 v1.0.0 相同（不為了擴展多抓一次全部記憶）；沒有 sidecar 的本機儲存（手機版）就地計算。
+               回傳的 core／episodic 陣列尾端多了擴展帶出的記憶（帶 _graph:true、_via 路徑），所以大腦圖譜也會為它們放電；
+               另外多回 graph:{core, episodic}。
+            ④ formatContext(core, epi, opts, graph)：多一段「關聯記憶」，每筆標出關聯路徑（例如 專案A → 供應商X），
+               並註明是聯想帶出、不一定相關，用不到就忽略；佔總長上限的 35%，超過就截掉。
+            ⑤ nova-android App v2.6.183 換上這版（手機沒有 sidecar，走「本機儲存就地計算」那條路；nova-memory.js 不用改）。
    v1.0.0 - 新檔（桌面 index.html desktop-patch v3.124.0、nova-app-main.js v1.4.0、main.py v0.8.69；nova-android App v2.6.129）。
             把「什麼會被記住」和「怎麼被找回來」的邏輯集中到這一份，桌面（資料在 sidecar SQLite）與手機（IndexedDB）
             各接自己的儲存（store adapter），行為一致、同步格式一致。內容：
@@ -39,7 +54,7 @@
   if (typeof module === 'object' && module && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : this), function () {
   'use strict';
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
   var DAY = 86400000;
   var KINDS = ['identity', 'preference', 'procedure', 'project', 'decision', 'todo', 'fact'];
   var KIND_ZH = { identity: '身分', preference: '偏好', procedure: '做法', project: '專案', decision: '決定', todo: '待辦', fact: '事實' };
@@ -49,7 +64,8 @@
     decayRate: 0.8, decayDays: 30, staleDays: 180,
     budgetChars: 1800, pageExcerptChars: 420, pageExcerptMin: 0.72,
     msgHead: 700, msgTail: 300, transcriptMax: 12000, maxFacts: 6, maxFactsKept: 40,
-    digestAfterDays: 120, digestMinGroup: 3
+    digestAfterDays: 120, digestMinGroup: 3,
+    graphHops: 2, graphDecay: 0.7, graphMin: 0.25, graphMax: 3, graphEpiMax: 2, graphHub: 8, graphBudget: 0.35
   };
   var PERSONA_RX = /^你的|名字|稱呼|身分|角色|人設|persona/i;
 
@@ -311,6 +327,95 @@
   }
 
   /* ───────────── 重複實體偵測 ───────────── */
+  /* ───────────── v1.1.0 記憶關聯圖（與 nova_memory.py 的 build_graph／graph_expand 同公式） ───────────── */
+  var LINK_RX = /\[\[([^\[\]\n]{1,60})\]\]/g;
+  var EDGE = { link: 1.0, mention: 0.6, source: 0.8, epi: 0.8 };
+  function r4(v) { return Math.floor(v * 1e4 + 0.5) / 1e4; }
+  function cmpKey(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
+  function buildGraph(core, epi) {
+    var adj = {}, names = {}, epiIds = {};
+    (core || []).forEach(function (r) {
+      var ent = str(r && r.entity); if (!ent) return;
+      var al = Array.isArray(getX(r).aliases) ? getX(r).aliases : [];
+      [ent].concat(al.map(str)).forEach(function (nm) { var k = normEntity(nm); if (k && !Object.prototype.hasOwnProperty.call(names, k)) names[k] = ent; });
+    });
+    (epi || []).forEach(function (e) { if (e && e.id) epiIds[str(e.id)] = 1; });
+    function add(a, b, w) {
+      if (a === b) return;
+      var da = adj[a] || (adj[a] = {}), db = adj[b] || (adj[b] = {});
+      if (w > (da[b] || 0)) { da[b] = w; db[a] = w; }
+    }
+    var mkeys = Object.keys(names).filter(function (k) { return k.length >= 3; }).sort(function (a, b) { return b.length - a.length || cmpKey(a, b); });
+    (core || []).forEach(function (r) {
+      var ent = str(r && r.entity); if (!ent) return;
+      var me = 'e:' + ent, cur = currentSection(r.page_md) || str(r.fact), m;
+      LINK_RX.lastIndex = 0;
+      while ((m = LINK_RX.exec(cur))) { var t = names[normEntity(m[1])]; if (t) add(me, 'e:' + t, EDGE.link); }
+      var ncur = normEntity(cur);
+      if (ncur) mkeys.forEach(function (k) { if (ncur.indexOf(k) >= 0) { add(me, 'e:' + names[k], EDGE.mention); ncur = ncur.split(k).join('\u0000'); } });
+      var refs = (Array.isArray(r.source_refs) ? r.source_refs : []).filter(Boolean).map(str);
+      (Array.isArray(getX(r).facts) ? getX(r).facts : []).forEach(function (f) { if (f && f.ref) refs.push(str(f.ref)); });
+      refs.forEach(function (ref) { if (epiIds[ref]) add(me, 'p:' + ref, EDGE.source); });
+    });
+    (epi || []).forEach(function (e) {
+      var id = str(e && e.id); if (!id) return;
+      (Array.isArray(e.entities) ? e.entities : []).forEach(function (nm) { var t = names[normEntity(nm)]; if (t) add('p:' + id, 'e:' + t, EDGE.epi); });
+    });
+    return adj;
+  }
+  function nodeMult(row, isEpi, q, cfg, now) {
+    var x = getX(row), m = scopeMult(x.scope, q.scope);
+    if (isEpi) {
+      if (x.arch) m *= 0.5;
+      var ref = Math.max(num(row.created_at), num(row.last_used)), days = Math.max(0, (now - ref) / DAY);
+      m *= x.pinned ? 1 : Math.max(0.35, Math.pow(cfg.decayRate, days / cfg.decayDays));
+    } else {
+      var used = Math.max(num(row.last_updated), num(row.last_used));
+      if (!x.pinned && used && now - used > cfg.staleDays * DAY) m *= 0.85;
+    }
+    return m;
+  }
+  function graphExpand(core, epi, coreHits, epiHits, q, cfg, adj) {
+    cfg = Object.assign({}, DEFAULTS, cfg || {});
+    var hops = Math.floor(num(cfg.graphHops));
+    if (hops <= 0 || !((coreHits && coreHits.length) || (epiHits && epiHits.length))) return { core: [], episodic: [] };
+    adj = adj || buildGraph(core, epi);
+    var now = num(q && q.now) || Date.now(), rows = {};
+    (core || []).forEach(function (r) { if (r && r.entity) rows['e:' + str(r.entity)] = r; });
+    (epi || []).forEach(function (e) { if (e && e.id) rows['p:' + str(e.id)] = e; });
+    function label(id) { var r = rows[id] || {}; return id.charAt(0) === 'e' ? str(r.entity) : (str(r.topic) || '過去對話'); }
+    var seeds = {}, act = {}, via = {}, mults = {};
+    (coreHits || []).forEach(function (h) {
+      if (h.persona && num(h.score) < cfg.coreThreshold) return;
+      var k = 'e:' + str(h.row.entity); seeds[k] = Math.max(seeds[k] || 0, num(h.score));
+    });
+    (epiHits || []).forEach(function (h) { var k = 'p:' + str(h.row.id); seeds[k] = Math.max(seeds[k] || 0, num(h.score)); });
+    Object.keys(seeds).forEach(function (k) { via[k] = [label(k)]; });
+    var order = function (o) { return Object.keys(o).map(function (k) { return [k, o[k]]; }).sort(function (a, b) { return b[1] - a[1] || cmpKey(a[0], b[0]); }); };
+    var frontier = order(seeds);
+    for (var d = 0; d < hops && frontier.length; d++) {
+      var nxt = {};
+      frontier.forEach(function (fa) {
+        var nid = fa[0], a = fa[1], nb = adj[nid] || {}, ks = Object.keys(nb).sort(cmpKey), deg = ks.length;
+        var hub = deg ? Math.min(1, Math.sqrt(cfg.graphHub / deg)) : 1;
+        ks.forEach(function (m) {
+          if (Object.prototype.hasOwnProperty.call(seeds, m) || !rows[m]) return;
+          if (!(m in mults)) mults[m] = nodeMult(rows[m], m.charAt(0) === 'p', q || {}, cfg, now);
+          var dm = Object.keys(adj[m] || {}).length, hubTo = dm ? Math.min(1, Math.sqrt(cfg.graphHub / dm)) : 1;   // 走進樞紐也打折
+          var v = a * cfg.graphDecay * nb[m] * hub * hubTo * mults[m];
+          if (v > (act[m] || 0) + 1e-9) { act[m] = v; via[m] = via[nid].concat([label(m)]); nxt[m] = v; }
+        });
+      });
+      frontier = order(nxt);
+    }
+    var picked = order(act).filter(function (p) { return p[1] >= cfg.graphMin; });
+    var mk = function (p) { return { row: rows[p[0]], score: r4(p[1]), via: via[p[0]] }; };
+    return {
+      core: picked.filter(function (p) { return p[0].charAt(0) === 'e'; }).slice(0, cfg.graphMax).map(mk),
+      episodic: picked.filter(function (p) { return p[0].charAt(0) === 'p'; }).slice(0, cfg.graphEpiMax).map(mk)
+    };
+  }
+
   function lev1(a, b) {   // 編輯距離是否 ≤ 1
     if (a === b) return true;
     var la = a.length, lb = b.length;
@@ -717,7 +822,7 @@
       var prev = history.filter(function (m) { return m && m.text && str(m.text).trim() !== s; }).slice(-2).map(function (m) { return clip(str(m.text).replace(/\s+/g, ' '), 200); });
       return clip((prev.length ? prev.join(' ') + ' ' : '') + s, 800);
     }
-    function formatContext(coreHits, epiHits, opts) {
+    function formatContext(coreHits, epiHits, opts, graph) {
       opts = opts || {};
       var t = now(), parts = [], budget = num(opts.budgetChars) || cfg.budgetChars;
       if (coreHits.length) {
@@ -744,6 +849,18 @@
         }
         parts.push('[過去對話參考（背景資訊，供你理解脈絡用；括號是多久以前談的）：' + es.join('；') + ']');
       }
+      var gl = graph ? (graph.core || []).map(function (h) { return { h: h, e: false }; }).concat(opts.coreOnly ? [] : (graph.episodic || []).map(function (h) { return { h: h, e: true }; })) : [];
+      if (gl.length) {
+        var gs = [], gu = 0, gb = budget * num(cfg.graphBudget || 0.35);
+        for (var g = 0; g < gl.length; g++) {
+          var gh = gl[g].h, gr = gh.row, path = (Array.isArray(gh.via) ? gh.via : []).join(' → '), s3;
+          if (gl[g].e) { var ag2 = ageText(gr.created_at, t); s3 = path + (ag2 ? '（' + ag2 + '的對話）' : '') + '：' + clip(gr.summary, 200); }
+          else s3 = path + '：' + clip(gr.fact, 200) + (getX(gr).pinned ? '（使用者親口確認）' : '');
+          if (gu + s3.length > gb && gs.length) break;
+          gs.push(s3); gu += s3.length;
+        }
+        parts.push('[關聯記憶（不是直接命中，而是從上面的記憶沿著關聯找到的，箭頭是關聯路徑；可能不完全相關，跟這次問題無關就忽略，不要硬套）：' + gs.join('；') + ']');
+      }
       return parts.join('\n');
     }
     async function retrieve(text, opts) {
@@ -753,19 +870,25 @@
       var qv = null;
       if (typeof deps.embedQuery === 'function' && (!deps.hasEmbed || deps.hasEmbed())) { try { qv = await deps.embedQuery(query); } catch (e) { qv = null; } }
       var q = { text: query, vector: qv, model: embModel(), scope: str(opts.scope), now: now() };
-      var coreHits, epiHits;
+      var coreHits, epiHits, graph = { core: [], episodic: [] };
+      var gHit = function (r) { return { row: r, score: num(r._score), via: Array.isArray(r._via) ? r._via : [] }; };
       if (S.retrieve) {
         var d = await S.retrieve(Object.assign({}, q, { coreOnly: !!opts.coreOnly, cfg: cfg }));
         coreHits = (d.core || []).map(function (c) { return { row: c, score: num(c._score) }; });
         epiHits = (d.episodic || []).map(function (e) { return { row: e, score: num(e._score) }; });
+        if (d.graph) graph = { core: (d.graph_core || []).map(gHit), episodic: opts.coreOnly ? [] : (d.graph_episodic || []).map(gHit) };   // 舊版 sidecar 沒有這些欄位：不擴展
       } else {
         var rows = await S.coreAll({ vectors: true });
+        var eRows = await S.epiAll({ vectors: true });
         coreHits = rankCore(rows, q, cfg);
-        epiHits = opts.coreOnly ? [] : rankEpisodic(await S.epiAll({ vectors: true }), q, cfg);
+        epiHits = opts.coreOnly ? [] : rankEpisodic(eRows, q, cfg);
+        try { graph = graphExpand(rows, eRows, coreHits, epiHits, q, cfg); if (opts.coreOnly) graph.episodic = []; } catch (e) { warn('[記憶] 關聯擴展失敗（不影響一般檢索）：', e); }
         if (S.touch) { try { await S.touch(coreHits.map(function (h) { return h.row.entity; }), epiHits.map(function (h) { return h.row.id; }), q.now); } catch (e) { /* 用量統計而已 */ } }
       }
-      var context = formatContext(coreHits, epiHits, opts);
-      return { found: !!context, context: context, core: coreHits.map(function (h) { return h.row; }), episodic: epiHits.map(function (h) { return h.row; }), query: query };
+      var context = formatContext(coreHits, epiHits, opts, graph);
+      var tag = function (h) { return Object.assign({}, h.row, { _graph: true, _via: h.via, _score: h.score }); };
+      return { found: !!context, context: context, core: coreHits.map(function (h) { return h.row; }).concat(graph.core.map(tag)), episodic: epiHits.map(function (h) { return h.row; }).concat(graph.episodic.map(tag)),
+               graph: { core: graph.core.map(tag), episodic: graph.episodic.map(tag) }, query: query };
     }
 
     /* ── 健檢 ── */
@@ -907,7 +1030,7 @@
   return {
     VERSION: VERSION, KINDS: KINDS, KIND_ZH: KIND_ZH, DEFAULTS: DEFAULTS, create: create,
     normEntity: normEntity, tokens: tokens, keywordScore: keywordScore, cosine: cosine, parseJson: parseJson, ageText: ageText, detectSecret: detectSecret,
-    rankCore: rankCore, rankEpisodic: rankEpisodic, dupCandidates: dupCandidates, mergeX: mergeX, getX: getX, sync: SYNC,
+    rankCore: rankCore, rankEpisodic: rankEpisodic, buildGraph: buildGraph, graphExpand: graphExpand, dupCandidates: dupCandidates, mergeX: mergeX, getX: getX, sync: SYNC,
     currentSection: currentSection, supersededSection: supersededSection, buildPage: buildPage, extractPrompt: extractPrompt
   };
 });

@@ -1,4 +1,4 @@
-/* nova-notes-pro.js — v1.3.0 (2026-11-18)
+/* nova-notes-pro.js — v1.3.1 (2026-12-04)
  * 手機版筆記本對標桌面版：富文本編輯器（字體大小/文字色/螢光筆/表格儲存格色/框線色/字型統一）、
  * 標籤、雙向連結、AI 建議相關筆記（向量相似度）、貼圖 OCR（文字/表格，可選 Gemini/Grok 模型）、
  * 筆記關聯圖譜、標籤篩選、單篇/跨筆記 AI 分析模式（含 ###TAGS###/###RELATED### 解析）。
@@ -6,6 +6,7 @@
  * 載入位置：index.html 主腳本之後（同名函式以本檔為準）。
  *
  * 版本紀錄
+ *   v1.3.1 2026-12-04  App v2.6.183：3D 函式庫載入網址升為 ?v=3（配合大腦圖譜 v2.2.0 的神經元外觀，函式庫重新打包、多開放 THREE 元件）。筆記圖譜本身沒有改動。
  *   v1.3.0 2026-11-18  App v2.6.151：筆記貼圖辨識加 DeepSeek（對標桌面 nova-app-main.js v1.24.0 ⑤）：deepseek-ocr＝DeepSeek OCR 專用介面（版面＋表格，
  *                      按頁計費最便宜；HTML 表格自動轉 markdown，新增 _novaHtmlTablesToMd）、deepseek-flash＝V4.1 Flash 看圖（用同一段辨識提示詞）。選單在 index.html。
  *   v1.2.0 2026-10-26  App v2.6.99：筆記卡片對齊桌面 v3.80.8–13——匯出按鈕改 Word(.docx)／Markdown／HTML；按鈕只留圖示、合併同一排貼卡片底、預覽區吃剩餘空間（樣式與 _novaIconifyButtons 在 index.html）
@@ -1171,7 +1172,7 @@
         let _novaGraphInstance = null;   // v1.1.0：移植時漏宣告 → openNoteGraph 在建圖前就丟 ReferenceError，畫面整片空白（真正的空白原因）
         async function _novaLoadGraphLib() {
             if (window.NovaGraph3D) return;
-            await _novaLoadScriptOnce('./vendor/nova-graph3d.js?v=2');
+            await _novaLoadScriptOnce('./vendor/nova-graph3d.js?v=3');
             if (!window.NovaGraph3D) throw new Error('函式庫載入失敗：3D 圖譜模組沒有成功載入');
         }
         function _novaWebglOk() { try { var c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; } }

@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.41
-   最後更新：2026-12-01
+   目前版本：v1.5.42
+   最後更新：2026-12-04
 
    版本紀錄：
+   v1.5.42 - App v2.6.183：只改版本號與 NOVA_CHANGELOG（記憶核心換成 nova-memory-core.js v1.1.0〔記憶關聯檢索〕；大腦圖譜 nova-brain-graph.js 手機 v2.2.0〔對標桌面 v1.7.0〕；
+            3D 函式庫包 vendor/nova-graph3d.js v3；nova-notes-pro.js v1.3.1 改載 ?v=3）。
    v1.5.41 - App v2.6.182：只改版本號與 NOVA_CHANGELOG（多專家面板的「收起面板」改成右上角精簡圖示鈕，在 nova-experts-glue.js v1.11.1）。
    v1.5.40 - App v2.6.181：只改版本號與 NOVA_CHANGELOG（多 Bot 模式新增 BotFather，在 nova-experts-glue.js v1.11.0，對應桌面 nova-app-main.js v1.42.0；
             NovaResearch 配方對照跟上桌面 nova-research.js v1.7.2，在 nova-research-ui.js v1.4.1）。
@@ -221,10 +223,16 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.182';
+        const NOVA_APP_VERSION = '2.6.183';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.183', date: '2026-12-04', notes: [
+                'AI 記憶會「聯想」了：找記憶時除了直接相關的，還會沿著記憶之間的關聯多帶出幾筆（例如問專案時連帶想起相關的供應商），並標明是聯想來的、用不到就忽略（記憶核心 v1.1.0，跟桌面版同一份）。',
+                '大腦圖譜改成「人腦記憶神經元」外觀：發光的神經元、彎曲的軸突，相關記憶之間會放電；NOVA 用到某筆記憶時會看到信號從核心傳過去。左上角有即時統計。',
+                '大腦圖譜可以直接編輯或刪除每個節點（筆記標題與標籤、向量庫文件名稱、記憶實體、技能檔名、AI 思考、對話摘要），刪除都要再確認一次。',
+                '大腦圖譜新增 🔍 搜尋／取代：搜尋所有記憶與知識的內容，可一次把錯字或舊名稱全部換掉，換錯了可以一鍵復原。'
+            ] },
             { v: '2.6.182', date: '2026-12-01', notes: [
                 '多專家面板的「▾ 收起面板」改成右上角的精簡箭頭按鈕，跟模式切換列排在同一列，按鈕列更清爽；窄螢幕時模式切換列可左右滑動，會自動把目前模式顯示出來。'
             ] },

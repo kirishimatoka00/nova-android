@@ -2,10 +2,63 @@
    NOVA Brain Graph（手機版 v2.0.0；移植自桌面 v1.3.0，AI 大腦狀態組織圖）
    ------------------------------------------------------------
    版本紀錄：
+   手機 v2.2.0 (2026-12-04) - 對標桌面 v1.7.0（一次補上 v1.5.0～v1.7.0）：① 點圖上任一端點都能編輯或刪除——筆記（標題、標籤；刪除走原本的確認框）、向量庫文件（改名、刪除文件與段落）、
+            記憶實體（一句話事實＋完整頁面，儲存會重新向量化並觸發記憶同步；刪除記同步墓碑）、技能（改檔名、刪除）、AI 思考（標題、內容）；對話摘要沿用原本的「重新向量化成功才儲存」，
+            刪除改成按兩次確認。核心節點不可編輯；手機版沒有檔案卡，所以沒有檔案卡的編輯。② 「人腦記憶神經元」外觀：發光細胞體＋樹突、彎曲軸突、背景微光粒子；
+            相關記憶之間自動放電（電信號沿軸突傳遞，最多傳 3 層），NOVA 實際檢索到某個節點時從核心送出信號；左上角即時遙測（節點、連線、30 天活躍、待處理）。
+            節點超過 800 個或系統「減少動態效果」時自動改回簡化畫法、不放電。③ 🔍 搜尋／取代：搜尋每個節點的名稱與內容（可區分大小寫、正規表示式），結果列出前後文，
+            點一下飛到該節點、圖上只留命中的發亮；可「取代這筆」或「全部取代」（要按兩次確認），透過同一套編輯介面儲存，可「↶ 復原上一次取代」。
+            手機版：介面維持手機排版（標題列＋可橫滑的圖層列＋控制列；詳情、搜尋、待處理清單都改成底部或頂部滿寬面板；圖例預設收起），沒有實體鍵盤時用標題列的 🔍 開啟搜尋。
+            3D 函式庫重新打包成 vendor/nova-graph3d.js v3（three r186、3d-force-graph 1.80.3、three-spritetext 1.10.0，同樣是單一 three 實例），多開放神經元外觀需要的 three 元件。
    手機 v2.1.1 (2026-10-23) - 對標桌面 v1.4.0：編輯對話摘要改成「重新向量化成功才儲存」，並記錄編輯時間讓記憶同步把編輯帶到其他裝置（nova-memsync.js v1.1.0）。
    手機 v2.1.0 (2026-10-23) - ① 修正「AI 思考」（與檔案卡）圖層取消勾選後選項消失、無法再勾回來：圖層按鈕的顯示條件改看原始資料（有思考／檔案卡就顯示），不再看目前畫得出幾個節點；② 點「對話摘要」節點的詳情新增 ✏️ 編輯（主題、摘要內容、提到的實體）與 🗑 刪除；改完圖譜即時重畫（寫入／刪除由 index 膠水層的 episodicOps 負責）。
    手機 v2.0.0 (2026-10-17) - 整套移植桌面 v1.3.0：中心「你」＋AI 兩顆核心、五層同心殼層（依活躍度）、AI 思考節點、紅黃圈提醒、相似度門檻；介面改手機版（圖層標籤可橫滑、資訊改底部面板）。無 WebGL 時退回舊 2D 圖。
    以下為桌面版紀錄：
+   v1.7.0 - 新增「記憶內容搜尋／字串取代」（標題列「🔍 搜尋／取代」或在圖譜裡按 Ctrl+F；Esc 關閉）：
+            【搜尋】搜尋範圍是圖上每個節點的「名稱＋內容」：記憶實體的一句話事實與完整頁面、對話摘要的主題／摘要／相關實體、
+               AI 思考內容、檔案卡標題／比對詞／內文、技能名稱與說明、筆記標題／標籤／內文、向量庫文件名稱。
+               可勾「區分大小寫」「正規表示式」。結果清單顯示類型、名稱、命中次數與前後文（命中字串標亮），點一下飛到該節點；
+               圖上只留命中的節點發亮、其餘變暗，電信號也只在命中的節點之間跑。只搜目前有開的圖層（對話摘要圖層沒開就不會搜到）。
+            【取代】可「取代這筆」或「全部取代」（全部取代要按兩次確認，按鈕上會寫出要改幾處、幾個節點）。
+               透過原本的編輯介面儲存（D.edit[類型].save；對話摘要走 D.episodic.update，會重新向量化），所以跟在詳細面板手動改一樣安全。
+               取代完自動重新讀取並重跑搜尋；可按「↶ 復原上一次取代」把那一批改回原值。
+               不會改的部分（清單上會標「唯讀」）：筆記內文（請開啟筆記修改，這裡只改得到筆記標題／標籤）、技能檔名（改了等於改名，避免弄壞流程引用）、
+               向量庫文件內容（只有向量，沒有原文）。正規表示式模式下取代字串可用 $1、$2 引用群組；一般模式下 $ 照字面處理。
+   v1.6.1 - 改成「人腦記憶神經元」風格（依使用者回饋修改 v1.6.0）：
+            【拿掉】雷達掃描扇形、雷達刻度、殼層同心圓線與殼層名稱、底部極座標格線、選取時的鎖定框、連線上一直流動的光點、
+               「科技感效果」開關（nova_brain_fx 不再讀寫）。殼層佈局本身保留（節點仍依活躍度由內往外排），只是不再畫出圈線。
+            【神經元】每個節點＝一顆神經元：發光的細胞體＋細胞核＋向外分岔的樹突（末端有突觸小點），細胞體會輕微呼吸、樹突緩慢轉動；
+               顏色仍代表類型、亮度仍代表最近 30 天被用到的次數，灰暗的神經元不發光。核心「你／NOVA」是更大、樹突更多的神經元。
+               連線改成細的彎曲「軸突」（不畫箭頭），背景加上一層緩慢漂動的微光粒子。
+            【電信號】相關的記憶／知識之間會自動放電：最近常被用到的神經元比較常發出信號，信號是一顆帶尾巴的光點沿著軸突跑到相鄰的神經元，
+               抵達時對方閃一下，並有機會再往下一個相關節點傳（最多傳 3 層），看起來像一串被連帶喚起的記憶。
+               NOVA 實際檢索／用到某個節點時（NovaBrain.hit），會從核心送出一道信號到該節點，再從該節點往相關記憶擴散。
+               點選某個節點時，只有它和相鄰的節點會放電，其他變暗。只走「記憶之間」的連線，不走核心輻射線（輻射線只剩很淡的一層）。
+            【效能】同時最多 60 道信號；節點超過 800 個自動改回 v1.5.0 的球體畫法且不放電；系統「減少動態效果」時不放電、不轉動。
+   v1.6.0 - 科技感改版（只改這個檔；index.html、nova-app-main.js 不用換，沿用同一組 three／3d-force-graph／three-spritetext）：
+            【整體氛圍】深藍黑底＋景深霧氣（越遠越淡）＋底部極座標格線地板；閒置 6 秒後鏡頭緩慢繞場自轉，滑鼠一碰就停。
+               發光用「加成混合的光暈貼圖」做（每個節點與核心各一層），沒有用後處理泛光：3d-force-graph 內建自己那份 three.js，
+               跨執行個體掛 UnrealBloomPass 不保證穩定，光暈貼圖效果接近、零額外下載、也不會讓舊顯示卡掉幀。
+            【節點】改用形狀區分類型（色盲也分得出）：筆記＝八面體、記憶實體＝二十面體、向量庫文件＝立方體、技能＝四面體、檔案卡＝圓環、
+               對話摘要＝十二面體、AI 思考＝小八面體；半透明線框外殼＋亮色內核＋光暈，各自緩慢自轉。亮度仍＝最近 30 天被用到的次數、
+               灰暗節點不發光；紅／黃提醒圈與標籤照舊。核心「你／AI」＝線框二十面體＋三圈不同傾角的旋轉軌道環＋呼吸光暈。
+            【連線】連線上有流動光點：最近 30 天越常用，光點越多越快；沒在用的連線不流動。
+            【思考脈衝】圖譜開著時，NOVA 每次檢索記憶／知識庫、執行技能（NovaBrain.hit 被呼叫）都會從核心射出一顆光點到那個節點，
+               節點閃一下，左上角「最近活動」同步顯示。
+            【雷達殼層】殼層導引圈改成雷達樣式：刻度、殼層名稱用等寬字、一道慢慢掃過的掃描扇形。
+            【HUD 介面】標題列、圖例、詳細面板、待處理清單改成半透明玻璃面板＋折角線；左上角新增即時遙測（節點、連線、30 天活躍、待處理，數字跳動），
+               點選節點時節點外出現旋轉的鎖定框，其他不相關的節點與連線變暗，只留相鄰的；滑鼠移到節點上（沒有選取時）也會暫時高亮相鄰的。
+               白晝模式改成藍圖風格（淺藍底、深藍細線、不用加成發光）。
+            【效能與相容】標題列新增「科技感效果」開關（記在 nova_brain_fx）；節點超過 800 個自動改用簡化效果（不發光、不流動、不自轉），
+               系統「減少動態效果」時不自轉、不流動、不閃爍。關掉效果＝回到 v1.5.0 的球體畫法。資料、殼層佈局、編輯／刪除功能都沒變。
+            【誠實限制】在 Linux 的 Chromium（軟體 WebGL）用同版本 three 0.160／3d-force-graph 1.73.3／three-spritetext 1.8.2 實測過
+               開啟、點選、高亮、脈衝、切換效果、白晝模式、關閉不殘留動畫；沒有在你的 Windows＋顯示卡上實測幀率。
+   v1.5.0 - 點圖上任一端點都能編輯或刪除（原本只有對話摘要）：新增通用的「編輯／刪除」面板，由 index.html 在 init 時用 edit 參數提供每種節點的欄位與儲存／刪除函式——
+            筆記（標題、標籤；內容走「開啟筆記」）、向量庫文件（名稱）、記憶實體（事實＋完整頁面）、技能（檔名改名；內容走既有技能管理）、檔案卡（標題、比對詞、內文）、AI 思考（標題、內容）。
+            儲存或刪除後會重新讀取資料並重畫（節點位置可能重排）。核心節點（你／AI）不可編輯。沒提供 edit 的類型維持唯讀；對話摘要沿用 v1.4.0 的獨立編輯區。刪除一律要按兩次確認（筆記沿用它自己的確認框）。
+   v1.4.0 - ① 修正「AI 思考」選項取消勾選後整顆選項消失（變成再也勾不回來）：選項是否顯示改看「有沒有思考資料」，不再看目前畫面上有幾個節點；
+            ② 對話摘要節點點開後可直接編輯（主題、摘要內容、相關實體）與刪除：儲存會重新向量化並覆寫同一筆記錄，刪除要按兩次確認；
+            需要 index.html 在 init 時提供 episodic.update／episodic.remove，沒提供時維持唯讀。
    v1.3.0 - ① 拖曳核心時整張圖譜跟著移動：兩顆核心綁在一起平移，殼層目標位置與導引圈都以兩核心中點為圓心，放開後停在新位置；
             ② AI 核心改顯示「使用者幫 AI 取的名字」（讀長期記憶，如「你的名字：你的名字是小希…」→「小希」；有多筆互相矛盾時取最新更新的；
             找不到才顯示 NOVA）。
@@ -49,19 +102,22 @@
    ═══════════════════════════════════════════════════════════ */
 (function (root) {
   'use strict';
-  var VERSION = '2.0.0-mobile';
+  var VERSION = '2.2.0-mobile';   // 對標桌面 1.7.0
+  var FX_NODE_CAP = 800;   // v1.6.0：超過就自動簡化效果
+  var SIG_MAX = 60;        // v1.6.1：同時最多幾道電信號
   var DAY = 86400000;
+  function LIB() { return root.NovaGraph3D || {}; }   // 手機版：three／3d-force-graph／three-spritetext 都在 vendor/nova-graph3d.js 這一包裡
   var LS_HITS = 'nova_brain_hits';
   var SIM_NODE_CAP = 500;
 
-  function LIB() { return root.NovaGraph3D || {}; }
   var D = {
     collect: null,     // async (opts:{episodic:boolean}) => input（見 buildGraph）
     loadLib: null,     // async () => void（載入 three／3d-force-graph／three-spritetext）
     isLight: null,     // () => boolean
     mountEl: null,     // () => Element|null（圖譜要掛在哪；預設 #nova-main-content，找不到就全螢幕）
     escapeHtml: null, showToast: null,
-    open: {}           // { note(id), skill(name), card(name) }
+    open: {},          // { note(id), skill(name), card(name) }
+    edit: {}           // v1.5.0：{ <節點類型>: { fields(n,input)->[{id,label,value,rows?,hint?,readonly?}], save(n,vals), remove(n)->false 代表使用者取消, noDelete?, ownConfirm?, replaceBody? } }
   };
   function init(deps) { Object.keys(deps || {}).forEach(function (k) { D[k] = deps[k]; }); }
   function esc(s) {
@@ -92,6 +148,7 @@
       if (a.length > 40) a.splice(0, a.length - 40);
       if (!_flushTimer) _flushTimer = setTimeout(flushHits, 2000);
     } catch (e) { /* 不影響主流程 */ }
+    try { if (_ui && _ui.pulse) _ui.pulse(key); } catch (e) { /* v1.6.0 思考脈衝；不影響主流程 */ }
   }
   function hitMany(keys) { (keys || []).forEach(hit); }
   function count30(key, now) {
@@ -235,7 +292,7 @@
     var epiKey = Object.create(null);
     if (layers.episodic) (input.episodic || []).forEach(function (e) {
       var k = 'epi:' + e.id; epiKey[e.id] = k;
-      addNode({ key: k, type: 'episodic', name: e.topic || '(對話摘要)', ts: Number(e.createdAt) || 0, group: '', summary: e.summary || '', entities: (e.entities || []).slice(), ref: e.id, hits: 0 });
+      addNode({ key: k, type: 'episodic', name: e.topic || '(對話摘要)', ts: Number(e.createdAt) || 0, group: '', summary: e.summary || '', ref: e.id, hits: 0 });
     });
 
     var skillKey = Object.create(null);
@@ -378,9 +435,43 @@
   var _ui = null;   // 目前開著的圖譜 {el, graph, input, layers, ...}
   function fmtDate(ts) { return ts ? new Date(ts).toLocaleDateString('zh-TW') : '（無記錄）'; }
 
+  // v1.6.0：HUD 樣式（玻璃面板＋折角線＋等寬數字；白晝＝藍圖風格）
+  function injectHudStyle() {
+    if (typeof document === 'undefined' || document.getElementById('nbg-hud-style')) return;
+    var st = document.createElement('style'); st.id = 'nbg-hud-style';
+    st.textContent = [
+      '.nbg-root .nbg-hud{background:rgba(6,14,30,.72)!important;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border:1px solid rgba(34,211,238,.28)!important;box-shadow:inset 0 0 22px rgba(34,211,238,.07)}',
+      '.nbg-root .nbg-hud::before,.nbg-root .nbg-hud::after{content:"";position:absolute;width:12px;height:12px;border-color:#22d3ee;border-style:solid;pointer-events:none;opacity:.9}',
+      '.nbg-root .nbg-hud::before{top:-1px;left:-1px;border-width:2px 0 0 2px;border-top-left-radius:inherit}',
+      '.nbg-root .nbg-hud::after{bottom:-1px;right:-1px;border-width:0 2px 2px 0;border-bottom-right-radius:inherit}',
+      '.nbg-root .nbg-hud-bad{border-color:rgba(248,113,113,.45)!important}.nbg-root .nbg-hud-bad::before,.nbg-root .nbg-hud-bad::after{border-color:#f87171}',
+      '.nbg-root .nbg-headbar{background:linear-gradient(180deg,rgba(8,18,38,.96),rgba(3,7,18,.92))!important;border-bottom:1px solid rgba(34,211,238,.25)!important;box-shadow:0 1px 0 rgba(34,211,238,.08),0 6px 18px rgba(0,0,0,.35)}',
+      '.nbg-root .nbg-headbar button{background:rgba(34,211,238,.08)!important;border:1px solid rgba(34,211,238,.25)!important}',
+      '.nbg-root .nbg-title{letter-spacing:.5px;text-shadow:0 0 10px rgba(34,211,238,.45)}',
+      '.nbg-root .nbg-mono,.nbg-root .nbg-num{font-family:"JetBrains Mono","Cascadia Mono",Consolas,ui-monospace,monospace}',
+      '.nbg-tele-row{display:flex;gap:14px}.nbg-tele-cell{display:flex;flex-direction:column;min-width:52px}',
+      '.nbg-tele-cell b{font-size:1.15rem;font-weight:700;color:#e0f2fe;text-shadow:0 0 8px rgba(34,211,238,.55)}.nbg-tele-cell span{color:#67e8f9;opacity:.75;font-size:.66rem;letter-spacing:.5px}',
+      '.nbg-live{display:inline-block;width:7px;height:7px;border-radius:50%;background:#22d3ee;box-shadow:0 0 8px #22d3ee;margin-right:6px;animation:nbgBlink 1.6s ease-in-out infinite}',
+      '@keyframes nbgBlink{0%,100%{opacity:1}50%{opacity:.25}}',
+      '@media (prefers-reduced-motion:reduce){.nbg-live{animation:none}}',
+      '.nbg-root.nbg-light #nbg-legend.nbg-hud,.nbg-root.nbg-light #nbg-tele.nbg-hud{background:rgba(239,246,255,.86)!important;border-color:rgba(29,78,216,.35)!important;box-shadow:inset 0 0 18px rgba(29,78,216,.05)}',
+      '.nbg-root.nbg-light #nbg-legend.nbg-hud::before,.nbg-root.nbg-light #nbg-legend.nbg-hud::after,.nbg-root.nbg-light #nbg-tele.nbg-hud::before,.nbg-root.nbg-light #nbg-tele.nbg-hud::after{border-color:#1d4ed8}',
+      '.nbg-root.nbg-light #nbg-legend [style*="#e2e8f0"]{color:#0f2a5c!important}',
+      '.nbg-root.nbg-light .nbg-headbar{background:linear-gradient(180deg,#f8fbff,#e8f0fb)!important;border-bottom-color:rgba(29,78,216,.3)!important;box-shadow:0 1px 0 rgba(29,78,216,.08)}',
+      '.nbg-root.nbg-light .nbg-title{color:#0f2a5c!important;text-shadow:none}.nbg-root.nbg-light .nbg-headbar button{background:rgba(29,78,216,.06)!important;border-color:rgba(29,78,216,.25)!important;color:#1e3a8a!important}',
+      '.nbg-root.nbg-light .nbg-tele-cell b{color:#0f2a5c;text-shadow:none}.nbg-root.nbg-light .nbg-tele-cell span{color:#1d4ed8}.nbg-root.nbg-light .nbg-live{background:#1d4ed8;box-shadow:none}',
+      '.nbg-root.nbg-light #nbg-legend,.nbg-root.nbg-light #nbg-tele{color:#1e293b}',
+      '.nbg-root #nbg-tele .nbg-tele-row{gap:8px}.nbg-root #nbg-tele .nbg-tele-cell{min-width:38px}.nbg-root #nbg-tele .nbg-tele-cell b{font-size:.9rem}.nbg-root #nbg-tele .nbg-tele-cell span{font-size:.6rem}',   // 手機版：遙測縮小，不擋圖
+      '.nbg-root .scene-nav-info{display:none!important}'   // 手機版：不顯示滑鼠操作說明
+    ].join('\n');
+    document.head.appendChild(st);
+  }
+
   function close() {
     if (!_ui) return;
     try { if (_ui.resizeHandler) root.removeEventListener('resize', _ui.resizeHandler); } catch (e) { /* 忽略 */ }
+    try { if (_ui.raf) root.cancelAnimationFrame(_ui.raf); _ui.raf = 0; _ui.pulse = null; } catch (e) { /* 忽略 */ }
+    try { if (_ui.keyHandler) document.removeEventListener('keydown', _ui.keyHandler, true); } catch (e) { /* 忽略 */ }
     try { if (_ui.graph && _ui.graph._destructor) _ui.graph._destructor(); } catch (e) { /* 忽略 */ }
     if (_ui.el && _ui.el.parentNode) _ui.el.parentNode.removeChild(_ui.el);
     _ui = null;
@@ -389,13 +480,15 @@
   async function open() {
     if (_ui) close();
     if (!D.collect) { toast('大腦圖譜尚未就緒'); return; }
-    var mount = null;
+    var mount = (D.mountEl && D.mountEl()) || null;
     var el = document.createElement('div');
-    el.id = 'nbg-root';
-    el.style.cssText = 'position:fixed;inset:0;z-index:230;display:flex;flex-direction:column;background:#020617;color:#cbd5e1;font-size:0.8rem;padding-top:env(safe-area-inset-top,0);';
-    var BTN = 'padding:5px 10px;border-radius:8px;border:none;background:#1e293b;color:#cbd5e1;font-size:0.78rem;white-space:nowrap;';
-    el.innerHTML = '<div id="nbg-head" style="display:flex;align-items:center;gap:8px;padding:8px 12px;background:#0f172a;border-bottom:1px solid #1e293b;">'
-      + '<div style="font-weight:700;font-size:0.95rem;color:#fff;flex:1;">🧠 AI 大腦圖譜</div>'
+    el.style.cssText = (mount ? 'position:absolute;' : 'position:fixed;') + 'inset:0;z-index:230;display:flex;flex-direction:column;background:#020617;color:#cbd5e1;font-size:0.8rem;padding-top:env(safe-area-inset-top,0);';   // 手機版排版
+    injectHudStyle();
+    el.className = 'nbg-root' + ((D.isLight && D.isLight()) ? ' nbg-light' : '');
+    var BTN = 'padding:6px 10px;border-radius:8px;border:none;background:#1e293b;color:#cbd5e1;font-size:0.8rem;white-space:nowrap;';
+    el.innerHTML = '<div id="nbg-head" class="nbg-headbar" style="display:flex;align-items:center;gap:8px;padding:8px 12px;background:#0f172a;border-bottom:1px solid #1e293b;">'
+      + '<div class="nbg-title" style="font-weight:700;font-size:0.95rem;color:#fff;flex:1;">🧠 AI 大腦圖譜</div>'
+      + '<button id="nbg-findbtn" title="搜尋記憶內容、字串取代" style="' + BTN + 'color:#67e8f9;">🔍</button>'
       + '<button id="nbg-refresh" style="' + BTN + '">🔄</button>'
       + '<button id="nbg-close" style="' + BTN + '">✕ 關閉</button></div>'
       + '<div id="nbg-layers" style="display:flex;gap:6px;padding:6px 12px;overflow-x:auto;white-space:nowrap;background:#0f172a;"></div>'
@@ -406,16 +499,19 @@
       + '<button id="nbg-issues" style="' + BTN + 'color:#fca5a5;"></button>'
       + '<button id="nbg-legend-btn" style="' + BTN + '">圖例</button></div>'
       + '<div id="nbg-body" style="flex:1;position:relative;overflow:hidden;min-height:0;">'
-      + '<div id="nbg-canvas" style="position:absolute;inset:0;"></div>'
-      + '<div id="nbg-legend" style="display:none;position:absolute;left:8px;bottom:8px;right:8px;max-height:45%;overflow:auto;background:rgba(15,23,42,0.94);border:1px solid #1e293b;border-radius:10px;padding:8px 10px;font-size:0.72rem;line-height:1.6;"></div>'
-      + '<div id="nbg-detail" style="display:none;position:absolute;left:8px;right:8px;bottom:8px;max-height:52%;background:rgba(15,23,42,0.97);border:1px solid #334155;border-radius:12px;padding:10px 12px;overflow:auto;"></div>'
-      + '<div id="nbg-issuelist" style="display:none;position:absolute;left:8px;right:8px;top:8px;max-height:60%;background:rgba(15,23,42,0.97);border:1px solid #7f1d1d;border-radius:12px;padding:10px;overflow:auto;"></div>'
+      + '<div id="nbg-canvas" style="position:absolute;inset:0;touch-action:none;"></div>'
+      + '<div id="nbg-tele" class="nbg-hud nbg-mono" style="position:absolute;left:8px;top:8px;padding:6px 10px;font-size:0.66rem;pointer-events:none;transform-origin:top left;"></div>'
+      + '<div id="nbg-legend" class="nbg-hud" style="display:none;position:absolute;left:8px;bottom:8px;right:8px;max-height:45%;overflow:auto;background:rgba(15,23,42,0.94);border:1px solid #1e293b;border-radius:10px;padding:8px 10px;font-size:0.72rem;line-height:1.6;"></div>'
+      + '<div id="nbg-detail" class="nbg-hud" style="display:none;position:absolute;left:8px;right:8px;bottom:8px;max-height:58%;background:rgba(15,23,42,0.97);border:1px solid #334155;border-radius:12px;padding:10px 12px;overflow:auto;"></div>'
+      + '<div id="nbg-find" class="nbg-hud" style="display:none;position:absolute;left:8px;right:8px;top:8px;max-height:calc(100% - 16px);min-height:160px;background:rgba(15,23,42,0.97);border:1px solid #334155;border-radius:12px;padding:10px;overflow:hidden;flex-direction:column;z-index:3;"></div>'
+      + '<div id="nbg-issuelist" class="nbg-hud nbg-hud-bad" style="display:none;position:absolute;left:8px;right:8px;top:8px;max-height:60%;background:rgba(15,23,42,0.97);border:1px solid #7f1d1d;border-radius:12px;padding:10px;overflow:auto;"></div>'
       + '<div id="nbg-msg" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#64748b;text-align:center;padding:24px;pointer-events:none;"></div></div>';
-    document.body.appendChild(el);
+    (mount || document.body).appendChild(el);
     var $ = function (s) { return el.querySelector(s); };
-    var ui = _ui = { el: el, graph: null, input: null, layers: Object.assign({}, DEFAULT_LAYERS), sim: 0.65, labels: true, selected: null, episodicLoaded: false, data: null, shell: true };
+    var ui = _ui = { el: el, graph: null, input: null, layers: Object.assign({}, DEFAULT_LAYERS), sim: 0.65, labels: true, selected: null, episodicLoaded: false, data: null, shell: true,
+      hl: null, hover: null, lastAct: Date.now(), raf: 0, tele: {}, lastPulse: '' };
     $('#nbg-close').onclick = close;
-    $('#nbg-msg').textContent = '載入圖譜資料中…';
+    $('#nbg-msg').textContent = '載入圖譜函式庫與資料中…（第一次需要下載圖譜函式庫）';
     try {
       await (D.loadLib ? D.loadLib() : Promise.resolve());
       ui.input = await D.collect({ episodic: false });
@@ -425,13 +521,16 @@
     if (_ui !== ui) return;   // 載入中途被關掉
 
     var light = D.isLight ? !!D.isLight() : false;
-    var colors = light ? { bg: '#f8fafc', text: '#1e293b', label: 'rgba(248,250,252,0.8)' } : { bg: '#020617', text: '#f1f5f9', label: 'rgba(2,6,23,0.75)' };
+    var colors = light ? { bg: '#eef4fb', text: '#1e293b', label: 'rgba(238,244,251,0.82)', accent: '#1d4ed8', accentHex: 0x1d4ed8 }
+                       : { bg: '#030712', text: '#e0f2fe', label: 'rgba(3,7,18,0.72)', accent: '#22d3ee', accentHex: 0x22d3ee };
     el.style.background = colors.bg;
+    var reduced = false; try { reduced = !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { reduced = false; }
+    function fxOn() { return !!(ui.data && ui.data.nodes.length <= FX_NODE_CAP && LIB().THREE && LIB().THREE.Mesh); }   // 手機版：舊的 3D 函式庫包（v2）沒有 Mesh 時用簡化畫法
 
     function renderLayers() {
-      $('#nbg-layers').innerHTML = Object.keys(TYPE_META).filter(function (t) { return t !== 'core' && (t !== 'card' || (ui.data && ui.data.stats.nodes.card) || (ui.input && (ui.input.cards || []).length)) && (t !== 'thought' || (ui.input && (ui.input.thoughts || []).length) || (ui.data && ui.data.stats.nodes.thought)); }).map(function (t) {
+      $('#nbg-layers').innerHTML = Object.keys(TYPE_META).filter(function (t) { return t !== 'core' && (t !== 'thought' || ((ui.input && ui.input.thoughts && ui.input.thoughts.length) || (ui.data && ui.data.stats.nodes.thought))); }).map(function (t) {
         var n = ui.data ? (ui.data.stats.nodes[t] || 0) : 0;
-        return '<label style="flex:0 0 auto;display:flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;border:1px solid ' + TYPE_META[t].color + ';cursor:pointer;color:' + TYPE_META[t].color + ';">'
+        return '<label style="display:flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;border:1px solid ' + TYPE_META[t].color + ';cursor:pointer;color:' + TYPE_META[t].color + ';">'
           + '<input type="checkbox" data-layer="' + t + '"' + (ui.layers[t] ? ' checked' : '') + '>' + TYPE_META[t].label + (ui.layers[t] ? ' ' + n : '') + '</label>';
       }).join('');
       el.querySelectorAll('[data-layer]').forEach(function (cb) {
@@ -451,6 +550,7 @@
       var s = ui.data.stats;
       $('#nbg-legend').innerHTML = '<div style="color:#e2e8f0;font-weight:700;margin-bottom:2px;">圖例</div>'
         + (ui.shell ? '<div style="margin-bottom:3px;">中心＝<span style="color:#38bdf8;">你</span>＋<span style="color:#c084fc;">' + esc(((ui.data.nodes.find(function (x) { return x.key === CORE_AI; }) || {}).name) || 'NOVA') + '</span>；由內往外：' + SHELL_NAME.slice(0, 5).join(' → ') + '；同色同類型聚在同一扇區</div>' : '')
+        + (fxOn() ? '<div style="margin-bottom:3px;">每顆神經元＝一則記憶／知識，顏色＝類型；沿著軸突跑的光點＝電信號（相關記憶被連帶喚起）</div>' : (ui.data.nodes.length > FX_NODE_CAP ? '<div style="margin-bottom:3px;color:#fbbf24;">節點超過 ' + FX_NODE_CAP + ' 個，已改用簡化畫法（不放電）</div>' : ''))
         + '<div>亮度＝最近 30 天被用到的次數' + (s.hasHits ? '' : '（<span style="color:#fbbf24;">活躍度從這個版本起才開始累計，目前還沒有資料</span>）') + '</div>'
         + '<div>灰暗＝超過 90 天沒更新且最近沒被用到</div>'
         + '<div><span style="color:#f87171;">◯ 紅圈</span>＝需要處理　<span style="color:#fbbf24;">◯ 黃圈</span>＝提醒</div>'
@@ -468,13 +568,61 @@
       if (!n) return;
       if (ui.graph && n.x != null) {
         var r = 1 + 90 / Math.max(1, Math.hypot(n.x, n.y, n.z));
-        ui.graph.cameraPosition({ x: n.x * r, y: n.y * r, z: n.z * r }, n, 800);
+        bump(); ui.graph.cameraPosition({ x: n.x * r, y: n.y * r, z: n.z * r }, n, 800);
       }
       select(n);
     }
+    // ── v1.6.0：鄰居高亮、鎖定框、連線顏色、流動光點 ──
+    function lkKey(v) { return typeof v === 'object' && v ? v.key : v; }
+    function computeHl(key) {
+      var keys = {}, links = new Set(); keys[key] = 1;
+      ui.data.links.forEach(function (l) {
+        var a = lkKey(l.source), b = lkKey(l.target);
+        if (a === key || b === key) { keys[a] = keys[b] = 1; links.add(l); }
+      });
+      return { keys: keys, links: links };
+    }
+    function fadeCol(c, f) { return c.replace(/rgba\(([^,]+),([^,]+),([^,]+),([^)]+)\)/, function (m, r, g, b, a) { return 'rgba(' + r + ',' + g + ',' + b + ',' + (Number(a) * f).toFixed(3) + ')'; }); }
+    function linkCol(l) {
+      var c = KIND_META[l.kind].color;
+      if (fxOn()) c = l.kind === 'core' ? (light ? 'rgba(30,58,138,0.06)' : 'rgba(148,197,255,0.05)') : fadeCol(c, light ? 0.85 : 0.75);
+      if (ui.hl) c = ui.hl.links.has(l) ? fadeCol(c.replace(/,[\d.]+\)$/, ',1)'), 0.95) : fadeCol(c, 0.12);
+      return c;
+    }
+    function linkAct(l) {
+      var a = l.source && typeof l.source === 'object' ? l.source : null, b = l.target && typeof l.target === 'object' ? l.target : null;
+      return Math.max(a && a.type !== 'core' ? a.hits || 0 : 0, b && b.type !== 'core' ? b.hits || 0 : 0);
+    }
+    function linkParticles(l) {
+      return 0;   // v1.6.1：改用電信號，不再常駐流動光點
+      /* eslint-disable no-unreachable */
+      if (!fxOn() || reduced) return 0;
+      var act = linkAct(l); if (!act) return 0;
+      if (ui.hl && !ui.hl.links.has(l)) return 0;
+      return l.kind === 'core' ? 1 : Math.min(4, 1 + Math.floor(act / 2));
+    }
+    function linkPartCol(l) { return l.kind === 'core' ? colors.accent : KIND_META[l.kind].color.replace(/,[\d.]+\)$/, ',1)'); }
+    function refreshLinks() {
+      var g = ui.graph; if (!g) return;
+      g.linkColor(linkCol).linkDirectionalParticles(linkParticles).linkDirectionalParticleColor(linkPartCol);
+    }
+    function applyHighlight() {
+      Object.keys(ui.objs).forEach(function (k) {
+        var o = ui.objs[k]; if (!o || !o.userData || !o.userData.mats) return;
+        var f = !ui.hl || ui.hl.keys[k] ? 1 : 0.12;
+        o.userData.mats.forEach(function (m) { m.opacity = (m.userData.base != null ? m.userData.base : 1) * f; });
+      });
+      refreshLinks();
+    }
+    function setReticle(key) { ui.selKey = fxOn() ? key : null; }   // v1.6.1：選取＝細胞體光暈放大呼吸（取代鎖定框）
+    function clearSelection() {
+      ui.selected = null; ui.hl = ui.searchHl || null; setReticle(null); applyHighlight();
+    }
     function select(n) {
       ui.selected = n.key;
+      if (fxOn()) { ui.hl = computeHl(n.key); applyHighlight(); setReticle(n.key); }
       var box = $('#nbg-detail'); box.style.display = 'block';
+      try { var lg0 = $('#nbg-legend'); if (lg0) lg0.style.display = 'none'; var il0 = $('#nbg-issuelist'); if (il0) il0.style.display = 'none'; if (ui.find && ui.find.open) { $('#nbg-find').style.display = 'none'; ui.find.open = false; } } catch (e) { /* 手機版：面板不疊在一起 */ }
       var neigh = [];
       ui.data.links.forEach(function (l) {
         var s = typeof l.source === 'object' ? l.source.key : l.source, t = typeof l.target === 'object' ? l.target.key : l.target;
@@ -483,12 +631,37 @@
       });
       var body = '';
       if (n.type === 'entity') body = '<pre style="white-space:pre-wrap;background:#020617;border:1px solid #1e293b;border-radius:8px;padding:8px;max-height:240px;overflow:auto;margin:6px 0;">' + esc((n.page || n.fact || '').slice(0, 2000)) + '</pre>';
-      else if (n.type === 'episodic') body = '<div style="margin:6px 0;color:#cbd5e1;white-space:pre-wrap;line-height:1.6;">' + esc(n.summary || '') + '</div>' + ((n.entities && n.entities.length) ? '<div style="color:#94a3b8;">提到：' + esc(n.entities.join('、')) + '</div>' : '')
-        + (D.episodicOps ? '<div style="display:flex;gap:8px;margin:8px 0;"><button id="nbg-epi-edit" style="flex:1;padding:8px 12px;border-radius:8px;border:none;cursor:pointer;background:#0ea5e9;color:#fff;font-weight:700;">✏️ 編輯</button><button id="nbg-epi-del" style="flex:1;padding:8px 12px;border-radius:8px;border:none;cursor:pointer;background:#b91c1c;color:#fff;font-weight:700;">🗑 刪除</button></div>' : '');
+      else if (n.type === 'episodic') {
+        var epi = (ui.input.episodic || []).find(function (e) { return e.id === n.ref; }) || {}, canEdit = !!(D.episodic && D.episodic.update);
+        var fs = 'width:100%;box-sizing:border-box;background:#020617;color:#e2e8f0;border:1px solid #334155;border-radius:8px;padding:8px;font-size:15px;';
+        body = canEdit
+          ? '<div style="margin:8px 0 2px;color:#94a3b8;">主題</div><input id="nbg-ep-topic" style="' + fs + '" value="' + esc(epi.topic || '') + '">'
+            + '<div style="margin:8px 0 2px;color:#94a3b8;">摘要內容</div><textarea id="nbg-ep-sum" rows="9" style="' + fs + 'resize:vertical;line-height:1.55;">' + esc(epi.summary || n.summary || '') + '</textarea>'
+            + '<div style="margin:8px 0 2px;color:#94a3b8;">相關實體（用逗號分隔，會影響圖上的連線）</div><input id="nbg-ep-ents" style="' + fs + '" value="' + esc((epi.entities || []).join(', ')) + '">'
+            + '<div style="display:flex;gap:8px;margin:10px 0 4px;"><button id="nbg-ep-save" style="flex:1;padding:6px 10px;border-radius:8px;border:none;cursor:pointer;background:#0ea5e9;color:#fff;font-weight:700;">💾 儲存修改</button>'
+            + '<button id="nbg-ep-del" style="padding:6px 10px;border-radius:8px;border:none;cursor:pointer;background:#7f1d1d;color:#fecaca;">🗑 刪除</button></div><div id="nbg-ep-msg" style="min-height:1.2em;color:#94a3b8;font-size:0.72rem;"></div>'
+          : '<div style="margin:6px 0;color:#cbd5e1;">' + esc((n.summary || '').slice(0, 800)) + '</div>';
+      }
       else if (n.type === 'thought') body = '<div style="margin:6px 0;padding:8px;border-radius:8px;background:rgba(250,204,21,.12);border:1px solid rgba(250,204,21,.4);color:#fde68a;line-height:1.6;">' + esc(n.body || '') + '</div><div style="color:#94a3b8;">叢集：' + esc(n.group) + (n.adopted ? '　✅ 已採納為正式記憶' : '　（AI 推演，尚未採納）') + '</div>';
       else if (n.type === 'skill') body = '<div style="margin:6px 0;color:#cbd5e1;">' + esc(n.desc) + '</div>';
       else if (n.type === 'card') body = '<pre style="white-space:pre-wrap;background:#020617;border:1px solid #1e293b;border-radius:8px;padding:8px;max-height:200px;overflow:auto;margin:6px 0;">' + esc((n.body || '').slice(0, 1200)) + '</pre>';
       else if (n.type === 'note') body = '<div style="margin:6px 0;color:#94a3b8;">資料夾：' + esc(n.group) + (n.tags && n.tags.length ? '　標籤：' + esc(n.tags.join('、')) : '') + '<br>' + (n.indexed ? '✅ 已匯入向量庫' : '⚪ 尚未匯入向量庫（沒有語意相似連線）') + '</div>';
+      var ed = (n.type !== 'episodic' && n.type !== 'core' && D.edit && D.edit[n.type]) || null, edFields = null;
+      if (ed) { try { edFields = ed.fields(n, ui.input) || []; } catch (e) { edFields = null; } }
+      if (ed && edFields) {
+        var efs = 'width:100%;box-sizing:border-box;background:#020617;color:#e2e8f0;border:1px solid #334155;border-radius:8px;padding:8px;font-size:15px;';
+        if (ed.replaceBody) body = '';
+        body += '<div style="margin-top:8px;padding-top:6px;border-top:1px solid #1e293b;">'
+          + edFields.map(function (f) {
+              var lab = '<div style="margin:8px 0 2px;color:#94a3b8;">' + esc(f.label) + (f.hint ? ' <span style="color:#64748b;">（' + esc(f.hint) + '）</span>' : '') + '</div>';
+              if (f.rows && f.rows > 1) return lab + '<textarea data-edf="' + esc(f.id) + '" rows="' + f.rows + '" style="' + efs + 'resize:vertical;line-height:1.55;"' + (f.readonly ? ' readonly' : '') + '>' + esc(f.value || '') + '</textarea>';
+              return lab + '<input data-edf="' + esc(f.id) + '" style="' + efs + '" value="' + esc(f.value || '') + '"' + (f.readonly ? ' readonly' : '') + '>';
+            }).join('')
+          + '<div style="display:flex;gap:8px;margin:10px 0 4px;">'
+          + (edFields.some(function (f) { return !f.readonly; }) ? '<button id="nbg-ed-save" style="flex:1;padding:6px 10px;border-radius:8px;border:none;cursor:pointer;background:#0ea5e9;color:#fff;font-weight:700;">💾 儲存修改</button>' : '')
+          + (ed.noDelete ? '' : '<button id="nbg-ed-del" style="padding:6px 10px;border-radius:8px;border:none;cursor:pointer;background:#7f1d1d;color:#fecaca;">🗑 刪除</button>')
+          + '</div><div id="nbg-ed-msg" style="min-height:1.2em;color:#94a3b8;font-size:0.72rem;"></div></div>';
+      }
       var openBtn = (n.type === 'note' && D.open.note) || (n.type === 'skill' && D.open.skill) || (n.type === 'card' && D.open.card);
       box.innerHTML = '<div style="display:flex;gap:6px;align-items:flex-start;"><div style="flex:1;"><div style="color:' + TYPE_META[n.type].color + ';font-size:0.72rem;">' + TYPE_META[n.type].label + (n.partial ? '・半成品' : '') + '</div>'
         + '<div style="color:#f1f5f9;font-weight:700;font-size:0.95rem;word-break:break-all;">' + esc(n.name) + '</div></div>'
@@ -501,7 +674,7 @@
         + '<div style="color:#e2e8f0;font-weight:700;margin-top:6px;">相連的節點（' + neigh.length + '）</div>'
         + neigh.slice(0, 20).map(function (x, i) { return '<div data-nb="' + esc(x.n.key) + '" style="padding:3px 0;cursor:pointer;color:' + TYPE_META[x.n.type].color + ';">• ' + esc(x.n.name.slice(0, 36)) + ' <span style="color:#64748b;">（' + KIND_META[x.kind].label + '）</span></div>'; }).join('')
         + (neigh.length > 20 ? '<div style="color:#64748b;">…還有 ' + (neigh.length - 20) + ' 個</div>' : '');
-      box.querySelector('#nbg-dclose').onclick = function () { box.style.display = 'none'; ui.selected = null; };
+      box.querySelector('#nbg-dclose').onclick = function () { box.style.display = 'none'; clearSelection(); };
       var ob = box.querySelector('#nbg-open');
       if (ob) ob.onclick = function () {
         if (n.type === 'note') { close(); D.open.note(n.ref); }
@@ -509,44 +682,62 @@
         else if (n.type === 'skill') D.open.skill(n.ref);
       };
       box.querySelectorAll('[data-nb]').forEach(function (d) { d.onclick = function () { focus(d.getAttribute('data-nb')); }; });
-      var eb = box.querySelector('#nbg-epi-edit'); if (eb) eb.onclick = function () { editEpisodic(n); };
-      var db = box.querySelector('#nbg-epi-del'); if (db) db.onclick = function () { deleteEpisodic(n); };
-    }
-    // v2.1.0：對話摘要節點可直接編輯／刪除（點節點 → 詳情 → ✏️ 編輯／🗑 刪除）
-    function editEpisodic(n) {
-      var box = $('#nbg-detail'), inp = 'width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid #334155;background:#020617;color:#f1f5f9;font-size:14px;';
-      box.innerHTML = '<div style="color:' + TYPE_META.episodic.color + ';font-size:0.72rem;">編輯對話摘要</div>'
-        + '<div style="margin-top:6px;color:#94a3b8;">主題</div><input id="nbg-e-topic" style="' + inp + '" value="' + esc(n.name === '(對話摘要)' ? '' : n.name) + '">'
-        + '<div style="margin-top:8px;color:#94a3b8;">摘要內容</div><textarea id="nbg-e-sum" rows="7" style="' + inp + 'line-height:1.5;">' + esc(n.summary || '') + '</textarea>'
-        + '<div style="margin-top:8px;color:#94a3b8;">提到的實體（用逗號分隔，會連到同名的記憶實體）</div><input id="nbg-e-ents" style="' + inp + '" value="' + esc((n.entities || []).join('，')) + '">'
-        + '<div style="display:flex;gap:8px;margin-top:10px;"><button id="nbg-e-cancel" style="flex:1;padding:8px;border-radius:8px;border:none;background:#334155;color:#e2e8f0;cursor:pointer;">取消</button><button id="nbg-e-save" style="flex:2;padding:8px;border-radius:8px;border:none;background:#0ea5e9;color:#fff;font-weight:700;cursor:pointer;">儲存</button></div>';
-      box.querySelector('#nbg-e-cancel').onclick = function () { select(n); };
-      box.querySelector('#nbg-e-save').onclick = async function () {
-        var topic = box.querySelector('#nbg-e-topic').value.trim(), sum = box.querySelector('#nbg-e-sum').value.trim();
-        var ents = box.querySelector('#nbg-e-ents').value.split(/[,，、\n]/).map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 10);
-        if (!sum) { toast('摘要內容不能是空的'); return; }
-        var b = box.querySelector('#nbg-e-save'); b.disabled = true; b.textContent = '儲存中…';
-        try {
-          await D.episodicOps.update(n.ref, { topic: topic, summary: sum, entities: ents });
-          var it = (ui.input.episodic || []).find(function (x) { return String(x.id) === String(n.ref); });
-          if (it) { it.topic = topic; it.summary = sum; it.entities = ents; }
-          var key = n.key; rebuild(); toast('✅ 已儲存');
-          var nn = ui.data.nodes.find(function (x) { return x.key === key; }); if (nn) select(nn); else $('#nbg-detail').style.display = 'none';
-        } catch (e) { toast('❌ 儲存失敗：' + (e.message || e), 4000); b.disabled = false; b.textContent = '儲存'; }
-      };
-    }
-    async function deleteEpisodic(n) {
-      var ok = (typeof window.showConfirm === 'function') ? await window.showConfirm('確定刪除這筆對話摘要「' + (n.name || '').slice(0, 30) + '」？無法復原。') : true;
-      if (!ok) return;
-      try {
-        await D.episodicOps.remove(n.ref);
-        ui.input.episodic = (ui.input.episodic || []).filter(function (x) { return String(x.id) !== String(n.ref); });
-        $('#nbg-detail').style.display = 'none'; ui.selected = null; rebuild(); toast('已刪除');
-      } catch (e) { toast('❌ 刪除失敗：' + (e.message || e), 4000); }
+      var esv = box.querySelector('#nbg-ed-save'), edl = box.querySelector('#nbg-ed-del');
+      if (ed && (esv || edl)) {
+        var emsg = function (tx, bad) { var m = box.querySelector('#nbg-ed-msg'); if (m) { m.textContent = tx; m.style.color = bad ? '#fca5a5' : '#94a3b8'; } };
+        var lock = function (v) { if (esv) esv.disabled = v; if (edl) edl.disabled = v; };
+        var reload = async function (reselect) {
+          ui.input = await D.collect({ episodic: ui.layers.episodic }); ui.episodicLoaded = !!ui.layers.episodic; rebuild();
+          if (reselect) { var nn = ui.data.nodes.find(function (x) { return x.key === reselect; }); if (nn) select(nn); else { box.style.display = 'none'; ui.selected = null; } }
+        };
+        if (esv) esv.onclick = async function () {
+          var vals = {}; box.querySelectorAll('[data-edf]').forEach(function (e) { vals[e.getAttribute('data-edf')] = e.value; });
+          lock(true); emsg('儲存中…');
+          try { await ed.save(n, vals); toast('✅ 已儲存'); await reload(n.key); }
+          catch (er) { emsg('儲存失敗：' + (er && er.message || er), true); lock(false); }
+        };
+        if (edl) {
+          var armed2 = false;
+          edl.onclick = async function () {
+            if (!ed.ownConfirm && !armed2) { armed2 = true; edl.textContent = '⚠ 再按一次確認刪除'; setTimeout(function () { if (edl.isConnected) { armed2 = false; edl.textContent = '🗑 刪除'; } }, 4000); return; }
+            lock(true); emsg('刪除中…');
+            try {
+              var r = await ed.remove(n);
+              if (r === false) { emsg('已取消'); lock(false); armed2 = false; edl.textContent = '🗑 刪除'; return; }
+              box.style.display = 'none'; ui.selected = null; toast('🗑 已刪除'); await reload(null);
+            } catch (er) { emsg('刪除失敗：' + (er && er.message || er), true); lock(false); armed2 = false; edl.textContent = '🗑 刪除'; }
+          };
+        }
+      }
+      var sv = box.querySelector('#nbg-ep-save'), dl = box.querySelector('#nbg-ep-del');
+      if (sv && dl) {
+        var msg = function (t, bad) { var m = box.querySelector('#nbg-ep-msg'); if (m) { m.textContent = t; m.style.color = bad ? '#fca5a5' : '#94a3b8'; } };
+        sv.onclick = async function () {
+          var topic = box.querySelector('#nbg-ep-topic').value.trim(), sum = box.querySelector('#nbg-ep-sum').value.trim(), ents = box.querySelector('#nbg-ep-ents').value.split(/[,，、]/).map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 8);
+          if (!sum) { msg('摘要內容不能是空的（要清掉整則請按刪除）', true); return; }
+          sv.disabled = dl.disabled = true; msg('儲存中…（重新向量化）');
+          try {
+            await D.episodic.update(n.ref, { topic: topic, summary: sum, entities: ents });
+            var e0 = (ui.input.episodic || []).find(function (e) { return e.id === n.ref; }); if (e0) { e0.topic = topic; e0.summary = sum; e0.entities = ents; }
+            toast('✅ 已儲存這則對話摘要'); rebuild();
+          } catch (er) { msg('儲存失敗：' + (er && er.message || er), true); sv.disabled = dl.disabled = false; }
+        };
+        var armed = false;
+        dl.onclick = async function () {
+          if (!armed) { armed = true; dl.textContent = '⚠ 再按一次確認刪除'; setTimeout(function () { if (dl.isConnected) { armed = false; dl.textContent = '🗑 刪除'; } }, 4000); return; }
+          sv.disabled = dl.disabled = true; msg('刪除中…');
+          try {
+            await D.episodic.remove(n.ref);
+            ui.input.episodic = (ui.input.episodic || []).filter(function (e) { return e.id !== n.ref; });
+            box.style.display = 'none'; ui.selected = null; toast('🗑 已刪除這則對話摘要'); rebuild();
+          } catch (er) { msg('刪除失敗：' + (er && er.message || er), true); sv.disabled = dl.disabled = false; armed = false; dl.textContent = '🗑 刪除'; }
+        };
+      }
     }
     function renderIssueList() {
       var box = $('#nbg-issuelist');
       if (box.style.display === 'block') { box.style.display = 'none'; return; }
+      if (ui.find && ui.find.open) toggleFind(false);
       var s = ui.data.stats;
       box.innerHTML = '<div style="color:#fca5a5;font-weight:700;margin-bottom:6px;">需要注意的項目（點一下飛到該節點）</div>'
         + (s.issues.length ? s.issues.map(function (i) {
@@ -588,7 +779,75 @@
       var sp = new T.Sprite(new T.SpriteMaterial({ map: glowTex[hex], transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
       sp.renderOrder = 2; return sp;
     }
+    // ── v1.6.0：科技感節點（形狀＝類型；線框外殼＋亮色內核＋光暈） ──
+    var geoCache = {};
+    function unitGeo(type) {
+      var T = LIB().THREE;
+      if (!geoCache[type]) {
+        geoCache[type] = type === 'note' ? new T.OctahedronGeometry(1, 0) : type === 'entity' ? new T.IcosahedronGeometry(1, 0) : type === 'doc' ? new T.BoxGeometry(1.35, 1.35, 1.35)
+          : type === 'skill' ? new T.TetrahedronGeometry(1.15, 0) : type === 'card' ? new T.TorusGeometry(0.85, 0.28, 6, 14) : type === 'episodic' ? new T.DodecahedronGeometry(1, 0)
+          : type === 'thought' ? new T.OctahedronGeometry(0.8, 0) : type === 'sphere' ? new T.SphereGeometry(1, 16, 12) : type === 'ico1' ? new T.IcosahedronGeometry(1, 1) : new T.IcosahedronGeometry(1, 0);
+      }
+      return geoCache[type];
+    }
+    // v1.6.1：樹突幾何（固定亂數種子，同一節點每次長得一樣；幾種變體共用）
+    var dendCache = {}, dotTexC = null;
+    function dotTex() {   // 圓形柔邊點（避免 Points 畫成方塊）
+      if (dotTexC) return dotTexC;
+      var T = LIB().THREE, c = document.createElement('canvas'); c.width = c.height = 32; var g = c.getContext('2d'); if (!g) return null;
+      var gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.75)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 32, 32); dotTexC = new T.CanvasTexture(c); return dotTexC;
+    }
+    function rng(seed) { return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+    function dendGeo(variant, count) {
+      var key = variant + '_' + count; if (dendCache[key]) return dendCache[key];
+      var T = LIB().THREE, R = rng(variant * 7919 + count), segs = [], tips = [];
+      var rv = function () { var u = R() * 2 - 1, th = R() * Math.PI * 2, q = Math.sqrt(1 - u * u); return new T.Vector3(q * Math.cos(th), u, q * Math.sin(th)); };
+      var grow = function (from, dir, len, depth) {
+        var mid = from.clone().add(dir.clone().multiplyScalar(len * 0.5)).add(rv().multiplyScalar(len * 0.12));
+        var end = from.clone().add(dir.clone().multiplyScalar(len));
+        segs.push(from, mid, mid, end);
+        if (depth >= 2) { tips.push(end); return; }
+        var kids = depth === 0 ? 2 : (R() < 0.6 ? 2 : 1);
+        for (var k = 0; k < kids; k++) grow(end, dir.clone().add(rv().multiplyScalar(0.75)).normalize(), len * (0.55 + R() * 0.2), depth + 1);
+      };
+      for (var i = 0; i < count; i++) { var d = rv(); grow(d.clone(), d, 1.3 + R() * 1.1, 0); }
+      dendCache[key] = { lines: new T.BufferGeometry().setFromPoints(segs), tips: new T.BufferGeometry().setFromPoints(tips) };
+      return dendCache[key];
+    }
+    function fxNodeObject(n) {
+      var T = LIB().THREE, group = new T.Group(), hex = nodeHex(n), r = Math.cbrt(n.val) * 4, a = nodeAlpha(n, ui.data.stats.hasHits), h = hashStr(n.key), isCore = n.type === 'core';
+      var add = light ? T.NormalBlending : T.AdditiveBlending, ud = { mats: [], spin: (0.04 + (h % 100) / 1500) * (h & 1 ? 1 : -1), ph: (h % 628) / 100 };
+      var reg = function (m) { m.userData.base = m.opacity; ud.mats.push(m); return m; };
+      var sr = r * (isCore ? 0.62 : 0.55);
+      // 樹突＋突觸末端
+      var dg = dendGeo(isCore ? 100 + (h % 3) : h % 7, isCore ? 14 : 5 + (h % 3));
+      var dend = new T.Group();
+      dend.add(new T.LineSegments(dg.lines, reg(new T.LineBasicMaterial({ color: hex, transparent: true, opacity: Math.max(0.12, a * (light ? 0.8 : 0.6)), depthWrite: false, blending: add }))));
+      dend.add(new T.Points(dg.tips, reg(new T.PointsMaterial({ map: dotTex(), color: hex, size: isCore ? 3 : 2, transparent: true, opacity: Math.max(0.15, a * 0.9), depthWrite: false, blending: add }))));
+      dend.scale.setScalar(sr); dend.rotation.set(h % 7, (h >>> 3) % 7, 0); group.add(dend); ud.dend = dend;
+      // 細胞體＋細胞核
+      var soma = new T.Mesh(unitGeo('sphere'), reg(new T.MeshBasicMaterial({ color: hex, transparent: true, opacity: Math.max(0.2, a * 0.9) })));
+      soma.scale.setScalar(sr); group.add(soma); ud.soma = soma; ud.somaBase = sr;
+      if (!light) { var nuc = new T.Mesh(unitGeo('sphere'), reg(new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: n.dim ? 0.08 : 0.35 + 0.4 * a, depthWrite: false, blending: add }))); nuc.scale.setScalar(sr * 0.42); group.add(nuc); }
+      if (!n.dim || isCore) {
+        var gl = glowSprite(hex);
+        if (gl) { if (light) gl.material.blending = T.NormalBlending; var gsz = isCore ? r * 4.2 : r * (2.6 + 2.2 * a); gl.scale.set(gsz, gsz, 1); gl.material.opacity = isCore ? 0.9 : (light ? 0.25 : 0.3 + 0.5 * a); reg(gl.material); group.add(gl); ud.glow = gl; ud.glowBase = gsz; }
+      }
+      if (n.issue) {
+        var sp = ringSprite(n.issue.level);
+        if (sp) { var sz = r * 2 * 1.45 * (64 / 54); sp.scale.set(sz, sz, 1); reg(sp.material); group.add(sp); }
+      }
+      if (typeof LIB().SpriteText === 'function' && (isCore || ui.labels)) {
+        var t = new (LIB().SpriteText)(isCore ? n.name : (n.name.length > 18 ? n.name.slice(0, 17) + '…' : n.name));
+        if (isCore) { t.textHeight = 6; t.fontWeight = '700'; } else { t.textHeight = 2.2; t.backgroundColor = colors.label; t.padding = 1; t.borderRadius = 2; }
+        t.color = colors.text; t.position.set(0, -(isCore ? r * 1.9 + 4 : r * (n.issue ? 1.55 : 1.2) + 3.5), 0); reg(t.material); group.add(t);
+      }
+      group.userData = ud; ui.objs[n.key] = group;
+      return group;
+    }
     function nodeObject(n) {
+      if (fxOn() && LIB().THREE) return fxNodeObject(n);
       var group = null, T = LIB().THREE;
       if (!T) return false;
       group = new T.Group();
@@ -606,7 +865,7 @@
       }
       if (ui.labels && typeof LIB().SpriteText === 'function') {
         var t = new (LIB().SpriteText)(n.name.length > 18 ? n.name.slice(0, 17) + '…' : n.name);
-        t.textHeight = 3.4; t.color = colors.text; t.backgroundColor = colors.label; t.padding = 1; t.borderRadius = 2;
+        t.textHeight = 2.2; t.color = colors.text; t.backgroundColor = colors.label; t.padding = 1; t.borderRadius = 2;
         t.position.set(0, -(Math.cbrt(n.val) * 4 * (n.issue ? 1.55 : 1) + 3.5), 0);
         group.add(t);
       }
@@ -616,27 +875,11 @@
     function clearGuides() {
       if (ui.guides) { try { ui.graph.scene().remove(ui.guides); ui.guides.traverse(function (o) { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); } catch (e) { /* 忽略 */ } ui.guides = null; }
     }
-    function drawGuides() {
-      clearGuides();
-      var T = LIB().THREE; if (!T || !ui.graph || !ui.graph.scene) return;
-      var grp = new T.Group(), lineHex = light ? 0x475569 : 0x94a3b8;
-      var used = {}; ui.data.nodes.forEach(function (n) { if (n.band >= 0) used[n.band] = 1; });
-      for (var b = 0; b < SHELL_R.length; b++) {
-        if (!used[b]) continue;
-        var R = SHELL_R[b], pts = [];
-        for (var i = 0; i <= 120; i++) { var a = i / 120 * Math.PI * 2; pts.push(new T.Vector3(Math.cos(a) * R, 0, Math.sin(a) * R)); }
-        var ring = new T.LineLoop(new T.BufferGeometry().setFromPoints(pts), new T.LineBasicMaterial({ color: lineHex, transparent: true, opacity: b === 5 ? 0.22 : 0.13, depthWrite: false }));
-        grp.add(ring);
-        if (typeof LIB().SpriteText === 'function') {
-          var lb = new (LIB().SpriteText)(SHELL_NAME[b]); lb.textHeight = 4; lb.color = light ? 'rgba(71,85,105,0.7)' : 'rgba(148,163,184,0.7)'; lb.position.set(R * 0.7071, 0, R * 0.7071); grp.add(lb);
-        }
-      }
-      ui.graph.scene().add(grp); ui.guides = grp;
-    }
+    function drawGuides() { clearGuides(); }   // v1.6.1：不再畫殼層同心圓／雷達（殼層佈局照舊）
     function tiltCamera() {
       if (!ui.graph || !ui.shell) return;
       var mr = 0; ui.data.nodes.forEach(function (n) { if (n.band >= 0) mr = Math.max(mr, SHELL_R[n.band]); });
-      try { ui.graph.cameraPosition({ x: 0, y: mr * 0.9, z: mr * 1.55 }, { x: 0, y: 0, z: 0 }, 900); } catch (e) { /* 忽略 */ }
+      try { ui.graph.cameraPosition(fxOn() ? { x: 0, y: mr * 0.55, z: mr * 1.75 } : { x: 0, y: mr * 1.25, z: mr * 2.5 }, { x: 0, y: 0, z: 0 }, 900); } catch (e) { /* 忽略 */ }
     }
     function reheat(g) { setTimeout(function () { if (_ui === ui && ui.graph === g) { try { g.d3ReheatSimulation(); } catch (e) { /* 忽略 */ } } }, 120); }   // graphData 要等下一個畫面才會建好 layout，太早重啟會讓函式庫讀到 undefined
     // 殼層圓心＝兩顆核心的中點（拖曳核心時整張圖跟著走）
@@ -683,6 +926,330 @@
       var ch = g.d3Force('charge'); if (ch && ch.strength) ch.strength(-14);
       drawGuides(); reheat(g); if (!ui.tilted) { ui.tilted = true; setTimeout(function () { if (_ui === ui) tiltCamera(); }, 700); }
     }
+    // ── v1.6.0：遙測、動畫迴圈、思考脈衝 ──
+    function teleTargets() {
+      var d = ui.data || { nodes: [], links: [], stats: { issues: [] } };
+      return { n: d.nodes.length, l: d.links.length, a: d.nodes.filter(function (x) { return x.hits > 0 && x.type !== 'core'; }).length, i: (d.stats.issues || []).length };
+    }
+    function renderTele(snap) {
+      var box = $('#nbg-tele'); if (!box) return;
+      var tg = teleTargets(), cur = ui.tele.cur || { n: 0, l: 0, a: 0, i: 0 };
+      if (snap || reduced) cur = Object.assign({}, tg);
+      ui.tele.cur = cur; ui.tele.tg = tg;
+      var cell = function (v, lb) { return '<div class="nbg-tele-cell"><b class="nbg-num">' + Math.round(v) + '</b><span>' + lb + '</span></div>'; };
+      var last = ui.lastPulse ? esc(ui.lastPulse.name) + ' · ' + new Date(ui.lastPulse.t).toLocaleTimeString() : '待命中';
+      box.innerHTML = '<div style="margin-bottom:5px;color:' + (light ? '#1d4ed8' : '#67e8f9') + ';letter-spacing:1px;"><span class="nbg-live"></span>LIVE · NEURAL MAP' + (fxOn() ? '' : ' · 簡化模式（節點 &gt; ' + FX_NODE_CAP + '）') + '</div>'
+        + '<div class="nbg-tele-row">' + cell(cur.n, '節點') + cell(cur.l, '連線') + cell(cur.a, '30天活躍') + cell(cur.i, '待處理') + '</div>'
+        + '<div style="margin-top:5px;opacity:.8;max-width:300px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">最近活動：' + last + '</div>';
+    }
+    function teleStep() {
+      var cur = ui.tele.cur, tg = ui.tele.tg; if (!cur || !tg) return;
+      var moved = false;
+      ['n', 'l', 'a', 'i'].forEach(function (k) { var d = tg[k] - cur[k]; if (Math.abs(d) > 0.5) { cur[k] += d * 0.12; moved = true; } else cur[k] = tg[k]; });
+      if (moved || ui.tele.dirty) { ui.tele.dirty = false; renderTele(false); ui.tele.cur = cur; }
+    }
+    function bump() { ui.lastAct = Date.now(); }
+    // ── v1.6.1：電信號 ──
+    var sigs = [];
+    function nodeOf(v) { return typeof v === 'object' && v ? v : ui.byKey[v]; }
+    function killSig(sg) { sg.sps.forEach(function (sp) { try { if (sp.parent) sp.parent.remove(sp); sp.material.dispose(); } catch (e) { /* 忽略 */ } }); }
+    function clearSigs() { sigs.forEach(killSig); sigs = []; }
+    function spawnSig(l, fromKey, depth, force) {
+      if (!ui.graph || sigs.length >= SIG_MAX || reduced) return;
+      var a = nodeOf(l.source), b = nodeOf(l.target); if (!a || !b || a.x == null || b.x == null) return;
+      var rev = a.key !== fromKey, from = rev ? b : a, to = rev ? a : b, T = LIB().THREE;
+      if (ui.hl && !(ui.hl.keys[from.key] && ui.hl.keys[to.key])) return;
+      var col = from.type === 'core' ? colors.accent : nodeHex(from), sps = [];
+      [[15, 1], [10, 0.55], [7, 0.32], [5, 0.16]].forEach(function (q) {
+        var sp = glowSprite(col); if (!sp) return;
+        sp.material = sp.material.clone(); sp.material.opacity = q[1]; if (light) sp.material.blending = T.NormalBlending;
+        sp.scale.set(q[0], q[0], 1); sp.renderOrder = 6; ui.graph.scene().add(sp); sps.push(sp);
+      });
+      var dist = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+      sigs.push({ l: l, from: from, to: to, rev: rev, u: 0, dur: Math.max(0.35, Math.min(1.4, dist / 140)), depth: depth, force: !!force, sps: sps });
+    }
+    function sigPos(sg, u, out) {
+      u = Math.max(0, Math.min(1, u)); var c = sg.l.__curve, uu = sg.rev ? 1 - u : u;
+      if (c && c.getPoint) { var p = c.getPoint(uu); out.set(p.x, p.y, p.z); return; }
+      var a = sg.rev ? sg.to : sg.from, b = sg.rev ? sg.from : sg.to;
+      out.set(a.x + (b.x - a.x) * uu, a.y + (b.y - a.y) * uu, a.z + (b.z - a.z) * uu);
+    }
+    function relayFrom(node, viaLink, depth, force) {
+      var list = (ui.adj[node.key] || []).filter(function (l) { return l !== viaLink; });
+      if (!list.length) return;
+      var n = force ? Math.min(3, list.length) : (Math.random() < 0.55 ? 1 : 2);
+      for (var i = 0; i < n && list.length; i++) spawnSig(list.splice(Math.floor(Math.random() * list.length), 1)[0], node.key, depth, false);
+    }
+    function stepSigs(dt) {
+      var T = LIB().THREE, v = new T.Vector3();
+      for (var i = sigs.length - 1; i >= 0; i--) {
+        var sg = sigs[i]; sg.u += dt / sg.dur;
+        sg.sps.forEach(function (sp, j) { sigPos(sg, sg.u - j * 0.045, v); sp.position.copy(v); });
+        if (sg.u >= 1 + 3 * 0.045) {
+          killSig(sg); sigs.splice(i, 1);
+          ui.flash[sg.to.key] = Date.now();
+          if (sg.to.type !== 'core' && sg.depth < 3 && (sg.force || Math.random() < 0.5)) relayFrom(sg.to, sg.l, sg.depth + 1, sg.force && sg.depth === 0);
+        }
+      }
+    }
+    function fireSpontaneous() {
+      var pool = ui.seeds; if (!pool || !pool.total) return;
+      var seed = null;
+      if (ui.selKey && ui.adj[ui.selKey] && ui.adj[ui.selKey].length && Math.random() < 0.6) seed = ui.byKey[ui.selKey];
+      else { var x = Math.random() * pool.total; for (var i = 0; i < pool.list.length; i++) { x -= pool.list[i].w; if (x <= 0) { seed = pool.list[i].n; break; } } }
+      if (!seed) return;
+      if (ui.hl && !ui.hl.keys[seed.key]) return;
+      ui.flash[seed.key] = Date.now();
+      relayFrom(seed, null, 0, false);
+    }
+    function loop(ts) {
+      if (_ui !== ui) return;
+      ui.raf = root.requestAnimationFrame(loop);
+      var dt = Math.min(0.05, ui._lt ? (ts - ui._lt) / 1000 : 0.016); ui._lt = ts;
+      teleStep();
+      if (!fxOn() || !ui.graph || (typeof document !== 'undefined' && document.hidden)) return;
+      var t = ts / 1000, now = Date.now();
+      if (reduced) return;
+      Object.keys(ui.objs).forEach(function (k) {
+        var o = ui.objs[k], u = o && o.userData; if (!u || !u.mats) return;
+        if (u.dend) u.dend.rotation.y += u.spin * dt;
+        var fl = ui.flash[k], boost = 0;
+        if (fl) { var p = (now - fl) / 700; if (p >= 1) delete ui.flash[k]; else boost = Math.sin(p * Math.PI); }
+        var sel = ui.selKey === k ? 0.6 + 0.25 * Math.sin(t * 3) : 0;
+        if (u.soma) u.soma.scale.setScalar(u.somaBase * (1 + 0.05 * Math.sin(t * 1.6 + u.ph) + boost * 0.45));
+        if (u.glow) { var s = u.glowBase * (1 + 0.06 * Math.sin(t * 1.6 + u.ph) + boost * 1.3 + sel); u.glow.scale.set(s, s, 1); }
+      });
+      if (ui.dust) ui.dust.rotation.y += 0.012 * dt;
+      stepSigs(dt);
+      ui.nextFire = (ui.nextFire || 0) - dt;
+      if (ui.nextFire <= 0) { fireSpontaneous(); ui.nextFire = (ui.selKey ? 0.35 : 0.55) + Math.random() * 0.8; }
+      if (now - ui.lastAct > 6000) {   // 閒置自轉
+        try {
+          var cam = ui.graph.cameraPosition(), c = shellCenter(), dx = cam.x - c.x, dz = cam.z - c.z, a = 0.06 * dt, ca = Math.cos(a), sa = Math.sin(a);
+          ui.graph.cameraPosition({ x: c.x + dx * ca - dz * sa, y: cam.y, z: c.z + dx * sa + dz * ca }, c);
+        } catch (e) { /* 忽略 */ }
+      }
+    }
+    ui.objs = {}; ui.flash = {}; ui.adj = {}; ui.byKey = {};
+    ui.pulse = function (key) {
+      if (_ui !== ui || !ui.data) return;
+      var n = ui.byKey[key]; if (!n) return;
+      ui.lastPulse = { name: TYPE_META[n.type].label + '：' + n.name, t: Date.now() }; ui.tele.dirty = true;
+      if (!fxOn() || !ui.graph) return;
+      ui.flash[key] = Date.now();
+      if (reduced) return;
+      var lk = ui.data.links.find(function (l) { return l.kind === 'core' && lkKey(l.target) === key; });
+      if (lk) spawnSig(lk, lkKey(lk.source), 0, true); else relayFrom(n, null, 1, true);
+    };
+    function makeDust() {
+      var T = LIB().THREE; if (!T || !ui.graph) return;
+      if (ui.dust) { try { ui.graph.scene().remove(ui.dust); ui.dust.geometry.dispose(); ui.dust.material.dispose(); } catch (e) { /* 忽略 */ } ui.dust = null; }
+      if (!fxOn()) return;
+      var R = rng(7), pts = [];
+      for (var i = 0; i < 600; i++) { var u = R() * 2 - 1, th = R() * Math.PI * 2, q = Math.sqrt(1 - u * u), rr = 60 + Math.cbrt(R()) * 460; pts.push(new T.Vector3(q * Math.cos(th) * rr, u * rr * 0.7, q * Math.sin(th) * rr)); }
+      ui.dust = new T.Points(new T.BufferGeometry().setFromPoints(pts), new T.PointsMaterial({ map: dotTex(), color: light ? 0x1e3a8a : 0x7dd3fc, size: 2, transparent: true, opacity: light ? 0.22 : 0.32, depthWrite: false, blending: light ? T.NormalBlending : T.AdditiveBlending }));
+      ui.graph.scene().add(ui.dust);
+    }
+    function applyFx() {
+      var g = ui.graph; if (!g) return;
+      var on = fxOn(), T = LIB().THREE;
+      clearSigs();
+      ui.byKey = {}; ui.adj = {};
+      ui.data.nodes.forEach(function (n) { ui.byKey[n.key] = n; });
+      ui.data.links.forEach(function (l) {
+        if (l.kind === 'core') return;
+        var a = lkKey(l.source), b = lkKey(l.target);
+        (ui.adj[a] || (ui.adj[a] = [])).push(l); (ui.adj[b] || (ui.adj[b] = [])).push(l);
+      });
+      var list = [], total = 0;
+      ui.data.nodes.forEach(function (n) { if (n.type === 'core' || !ui.adj[n.key]) return; var w = n.dim ? 0.05 : 0.3 + Math.min(n.hits || 0, 8); list.push({ n: n, w: w }); total += w; });
+      ui.seeds = { list: list, total: total };
+      try { g.scene().fog = (on && T && T.FogExp2) ? new T.FogExp2(colors.bg, light ? 0.0008 : 0.0011) : null; } catch (e) { /* 忽略 */ }
+      if (!on) { ui.hl = null; setReticle(null); }
+      ui.objs = {};
+      g.nodeThreeObjectExtend(function () { return !fxOn(); }).nodeThreeObject(nodeObject);
+      refreshLinks();
+      makeDust();
+      if (ui.shell) drawGuides(); else clearGuides();
+      if (ui.selected && on) { var sn = ui.byKey[ui.selected]; if (sn) { ui.hl = computeHl(sn.key); setTimeout(function () { if (_ui === ui) { applyHighlight(); setReticle(ui.selected); } }, 0); } }
+      renderTele(false); renderLegend();
+    }
+    // ═════ v1.7.0：記憶內容搜尋／字串取代 ═════
+    ui.find = { open: false, q: '', rep: '', cs: false, re: false, hits: [], undo: null, busy: false };
+    function rawNote(n) { return (ui.input.notes || []).find(function (x) { return String(x.id) === String(n.ref); }) || {}; }
+    function stripHtml(h) { return String(h || '').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'); }
+    function epiOf(n) { return (ui.input.episodic || []).find(function (e) { return e.id === n.ref; }) || {}; }
+    // 每個節點可搜尋的文字段落：[{label, text, edit:欄位id|null}]
+    function searchParts(n) {
+      var P = function (label, text, edit) { return { label: label, text: String(text == null ? '' : text), edit: edit || null }; };
+      switch (n.type) {
+        case 'entity': return [P('名稱', n.name), P('一句話事實', n.fact, 'fact'), P('完整頁面', n.page, 'page')];
+        case 'episodic': var e = epiOf(n); return [P('主題', e.topic || n.name, 'topic'), P('摘要', e.summary || n.summary, 'summary'), P('相關實體', (e.entities || []).join(', '))];
+        case 'thought': return [P('標題', n.name, 'title'), P('AI 思考內容', n.body, 'text')];
+        case 'card': var c = (ui.input.cards || []).find(function (x) { return x.name === n.ref; }) || {}; return [P('標題', c.title || n.name, 'title'), P('比對詞', (c.match || []).join(', '), 'match'), P('內文', c.body || n.body, 'body')];
+        case 'skill': return [P('技能檔名', n.ref || n.name), P('說明', n.desc, 'desc')];
+        case 'note': var x = rawNote(n); return [P('標題', x.title || n.name, 'title'), P('標籤', (x.tags || n.tags || []).join(', '), 'tags'), P('內文', stripHtml(x.content || x.body || x.text || ''))];
+        case 'doc': return [P('文件名稱', n.name, 'name')];
+        default: return [P('名稱', n.name)];
+      }
+    }
+    function makeRe() {
+      var f = ui.find; if (!f.q) return null;
+      try { return new RegExp(f.re ? f.q : f.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g' + (f.cs ? '' : 'i')); } catch (e) { return { error: e.message }; }
+    }
+    function countIn(re, t) { re.lastIndex = 0; var c = 0, m; while ((m = re.exec(t))) { c++; if (m[0] === '') re.lastIndex++; if (c > 9999) break; } return c; }
+    function replIn(re, t) { re.lastIndex = 0; var r = ui.find.rep; return ui.find.re ? t.replace(re, r) : t.replace(re, function () { return r; }); }
+    function snippet(re, t) {
+      re.lastIndex = 0; var m = re.exec(t); if (!m) return '';
+      var a = Math.max(0, m.index - 28), b = Math.min(t.length, m.index + m[0].length + 40);
+      return (a > 0 ? '…' : '') + esc(t.slice(a, m.index).replace(/\s+/g, ' ')) + '<mark style="background:#facc15;color:#0f172a;border-radius:2px;padding:0 1px;">' + esc(m[0]) + '</mark>' + esc(t.slice(m.index + m[0].length, b).replace(/\s+/g, ' ')) + (b < t.length ? '…' : '');
+    }
+    function canEditField(n, fid) {
+      if (!fid) return false;
+      if (n.type === 'episodic') return !!(D.episodic && D.episodic.update);
+      return !!(D.edit && D.edit[n.type] && D.edit[n.type].save);
+    }
+    function runSearch() {
+      var f = ui.find, re = makeRe(); f.hits = []; f.err = '';
+      if (re && re.error) { f.err = '正規表示式有誤：' + re.error; re = null; }
+      if (re) {
+        ui.data.nodes.forEach(function (n) {
+          if (n.type === 'core') return;
+          var parts = searchParts(n), tot = 0, ed = 0, ro = 0, snip = '', where = [];
+          parts.forEach(function (pt) {
+            var c = countIn(re, pt.text); if (!c) return;
+            tot += c; where.push(pt.label); if (canEditField(n, pt.edit)) ed += c; else ro += c;
+            if (!snip) snip = '<span style="color:#64748b;">' + esc(pt.label) + '：</span>' + snippet(re, pt.text);
+          });
+          if (tot) f.hits.push({ n: n, tot: tot, ed: ed, ro: ro, snip: snip, where: where });
+        });
+        f.hits.sort(function (a, b) { return b.tot - a.tot; });
+      }
+      var keys = {}; f.hits.forEach(function (h) { keys[h.n.key] = 1; });
+      ui.searchHl = f.hits.length ? { keys: keys, links: new Set() } : null;
+      if (!ui.selected) { ui.hl = ui.searchHl; applyHighlight(); }
+      renderFind();
+    }
+    function renderFind(msg) {
+      var box = $('#nbg-find'), f = ui.find; if (!box) return;
+      var inp = 'width:100%;box-sizing:border-box;background:#020617;color:#e2e8f0;border:1px solid #334155;border-radius:8px;padding:8px;font-size:15px;';
+      var btn = function (id, label, bg, dis) { return '<button id="' + id + '"' + (dis ? ' disabled' : '') + ' style="padding:5px 10px;border-radius:8px;border:none;cursor:' + (dis ? 'default' : 'pointer') + ';background:' + bg + ';color:#fff;font-weight:700;opacity:' + (dis ? 0.45 : 1) + ';white-space:nowrap;">' + label + '</button>'; };
+      var nEd = 0, nNodes = 0, nRo = 0; f.hits.forEach(function (h) { nEd += h.ed; nRo += h.ro; if (h.ed) nNodes++; });
+      if (!box._built) {
+        box._built = true;
+        box.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;"><b style="color:#e2e8f0;">🔍 記憶內容搜尋／取代</b><button id="nbg-fx-close" style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:1rem;">✕</button></div>'
+          + '<input id="nbg-fq" placeholder="搜尋名稱與內容…" style="' + inp + '">'
+          + '<div style="display:flex;gap:6px;margin-top:6px;"><input id="nbg-fr" placeholder="取代為…（留空＝刪除命中字串）" style="' + inp + 'flex:1;"></div>'
+          + '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:6px 0;color:#94a3b8;font-size:0.75rem;">'
+          + '<label style="display:flex;gap:4px;align-items:center;"><input id="nbg-fcs" type="checkbox">區分大小寫</label>'
+          + '<label style="display:flex;gap:4px;align-items:center;"><input id="nbg-fre" type="checkbox">正規表示式</label></div>'
+          + '<div id="nbg-fbar" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;"></div>'
+          + '<div id="nbg-fmsg" style="min-height:1.1em;font-size:0.72rem;margin:4px 0;color:#94a3b8;"></div>'
+          + '<div id="nbg-flist" style="overflow:auto;flex:1;min-height:60px;"></div>';
+        var q = box.querySelector('#nbg-fq'), r = box.querySelector('#nbg-fr');
+        q.value = f.q; r.value = f.rep;
+        q.oninput = function () { clearTimeout(f._t); f._t = setTimeout(function () { f.q = q.value; f.armed = false; runSearch(); }, 200); };
+        r.oninput = function () { f.rep = r.value; f.armed = false; renderFind(); };
+        box.querySelector('#nbg-fcs').onchange = function (e) { f.cs = e.target.checked; f.armed = false; runSearch(); };
+        box.querySelector('#nbg-fre').onchange = function (e) { f.re = e.target.checked; f.armed = false; runSearch(); };
+        box.querySelector('#nbg-fx-close').onclick = function () { toggleFind(false); };
+        q.onkeydown = r.onkeydown = function (e) { if (e.key === 'Escape') { e.stopPropagation(); toggleFind(false); } };
+      }
+      box.querySelector('#nbg-fbar').innerHTML = btn('nbg-fall', f.armed ? '⚠ 再按一次：取代 ' + nEd + ' 處／' + nNodes + ' 個節點' : '全部取代（' + nEd + ' 處）', f.armed ? '#b91c1c' : '#0ea5e9', f.busy || !nEd)
+        + (f.undo ? btn('nbg-fundo', '↶ 復原上一次取代（' + f.undo.length + ' 個節點）', '#475569', f.busy) : '');
+      var m = box.querySelector('#nbg-fmsg');
+      m.style.color = f.err ? '#fca5a5' : '#94a3b8';
+      m.innerHTML = msg || f.err || (!f.q ? '輸入關鍵字開始搜尋' + (ui.layers.episodic ? '' : '（對話摘要圖層沒開，不會搜到對話摘要）')
+        : f.hits.length ? '找到 ' + f.hits.length + ' 個節點、共 ' + (nEd + nRo) + ' 處' + (nRo ? '（其中 ' + nRo + ' 處在唯讀欄位，取代不會改到）' : '') : '沒有找到');
+      var list = box.querySelector('#nbg-flist');
+      list.innerHTML = f.hits.slice(0, 200).map(function (h, i) {
+        var n = h.n, col = TYPE_META[n.type].color;
+        return '<div data-fi="' + i + '" style="padding:6px 4px;border-top:1px solid #1e293b;cursor:pointer;">'
+          + '<div style="display:flex;align-items:center;gap:6px;"><span style="color:' + col + ';font-size:0.7rem;white-space:nowrap;">' + esc(TYPE_META[n.type].label) + '</span>'
+          + '<b style="color:#e2e8f0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(n.name.slice(0, 40)) + '</b>'
+          + '<span style="color:#94a3b8;font-size:0.7rem;white-space:nowrap;">' + h.tot + ' 處' + (h.ro ? '・唯讀 ' + h.ro : '') + '</span>'
+          + (h.ed && !f.busy ? '<button data-fr1="' + i + '" style="padding:2px 8px;border-radius:6px;border:none;cursor:pointer;background:#0369a1;color:#fff;font-size:0.7rem;">取代這筆</button>' : '') + '</div>'
+          + '<div style="color:#cbd5e1;font-size:0.74rem;line-height:1.5;margin-top:2px;word-break:break-all;">' + h.snip + '</div>'
+          + (h.ro && n.type === 'note' ? '<div style="color:#64748b;font-size:0.68rem;">筆記內文請按節點詳細面板的「開啟筆記」修改</div>' : '')
+          + '</div>';
+      }).join('') + (f.hits.length > 200 ? '<div style="color:#64748b;padding:6px 4px;">…只列前 200 筆（全部取代仍會處理全部 ' + f.hits.length + ' 筆）</div>' : '');
+      list.querySelectorAll('[data-fi]').forEach(function (d) { d.onclick = function () { var h = f.hits[+d.getAttribute('data-fi')]; if (h) focus(h.n.key); }; });
+      list.querySelectorAll('[data-fr1]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); var h = f.hits[+b.getAttribute('data-fr1')]; if (h) doReplace([h]); }; });
+      var all = box.querySelector('#nbg-fall');
+      if (all) all.onclick = function () {
+        if (!f.armed) { f.armed = true; renderFind(); setTimeout(function () { if (f.armed) { f.armed = false; if (f.open) renderFind(); } }, 5000); return; }
+        f.armed = false; doReplace(f.hits.filter(function (h) { return h.ed; }));
+      };
+      var ub = box.querySelector('#nbg-fundo'); if (ub) ub.onclick = doUndo;
+    }
+    // 取代一個節點：回傳 { orig } 供復原；沒改到回傳 null
+    async function replaceNode(n, re) {
+      if (n.type === 'episodic') {
+        var e = epiOf(n), topic = e.topic || '', sum = e.summary || '';
+        var nt = replIn(re, topic), ns = replIn(re, sum);
+        if (nt === topic && ns === sum) return null;
+        if (!ns.trim()) throw new Error('取代後摘要會變成空的，已略過');
+        await D.episodic.update(n.ref, { topic: nt, summary: ns, entities: e.entities || [] });
+        return { kind: 'epi', ref: n.ref, key: n.key, orig: { topic: topic, summary: sum, entities: e.entities || [] } };
+      }
+      var ed = D.edit[n.type], fields = ed.fields(n, ui.input) || [], vals = {}, orig = {}, changed = false;
+      var allowed = {}; searchParts(n).forEach(function (pt) { if (pt.edit) allowed[pt.edit] = 1; });
+      fields.forEach(function (fd) {
+        var v = String(fd.value == null ? '' : fd.value); orig[fd.id] = v; vals[fd.id] = v;
+        if (fd.readonly || !allowed[fd.id]) return;
+        var nv = replIn(re, v); if (nv !== v) { vals[fd.id] = nv; changed = true; }
+      });
+      if (!changed) return null;
+      await ed.save(n, vals);
+      return { kind: 'edit', type: n.type, key: n.key, orig: orig };
+    }
+    async function reloadAll() {
+      ui.input = await D.collect({ episodic: ui.layers.episodic }); ui.episodicLoaded = !!ui.layers.episodic; rebuild();
+    }
+    async function doReplace(hits) {
+      var f = ui.find, re = makeRe(); if (!re || re.error || !hits.length || f.busy) return;
+      f.busy = true; renderFind('取代中…');
+      var undo = [], fails = [];
+      for (var i = 0; i < hits.length; i++) {
+        try { var u = await replaceNode(hits[i].n, re); if (u) undo.push(u); }
+        catch (e) { fails.push(hits[i].n.name + '：' + (e && e.message || e)); }
+        if (i % 5 === 4) renderFind('取代中…（' + (i + 1) + '/' + hits.length + '）');
+      }
+      if (undo.length) f.undo = undo;
+      f.busy = false;
+      try { await reloadAll(); } catch (e) { fails.push('重新讀取失敗：' + (e && e.message || e)); }
+      toast(undo.length ? '✅ 已取代 ' + undo.length + ' 個節點' : '沒有任何內容被改到');
+      renderFind((undo.length ? '✅ 已取代 ' + undo.length + ' 個節點' : '沒有任何內容被改到') + (fails.length ? '<br><span style="color:#fca5a5;">失敗 ' + fails.length + ' 個：' + esc(fails.slice(0, 3).join('；')) + '</span>' : ''));
+    }
+    async function doUndo() {
+      var f = ui.find; if (!f.undo || f.busy) return;
+      f.busy = true; renderFind('復原中…');
+      var ok = 0, fails = [];
+      for (var i = 0; i < f.undo.length; i++) {
+        var u = f.undo[i];
+        try {
+          if (u.kind === 'epi') await D.episodic.update(u.ref, u.orig);
+          else { var n = ui.data.nodes.find(function (x) { return x.key === u.key; }) || { key: u.key, type: u.type, ref: u.key.slice(u.key.indexOf(':') + 1) }; await D.edit[u.type].save(n, u.orig); }
+          ok++;
+        } catch (e) { fails.push(u.key + '：' + (e && e.message || e)); }
+      }
+      f.undo = fails.length ? f.undo : null; f.busy = false;
+      try { await reloadAll(); } catch (e) { /* 忽略 */ }
+      renderFind('↶ 已復原 ' + ok + ' 個節點' + (fails.length ? '<br><span style="color:#fca5a5;">失敗：' + esc(fails.slice(0, 3).join('；')) + '</span>' : ''));
+    }
+    function toggleFind(on) {
+      var box = $('#nbg-find'), f = ui.find; if (!box) return;
+      f.open = on == null ? !f.open : !!on;
+      box.style.display = f.open ? 'flex' : 'none';
+      var lg = $('#nbg-legend'); if (lg && f.open) lg.style.display = 'none';   // 手機版：圖例由「圖例」鈕開關，關掉搜尋不自動打開
+      if (f.open) {
+        var il = $('#nbg-issuelist'); if (il) il.style.display = 'none';
+        renderFind(); if (f.q) runSearch();
+        var q = box.querySelector('#nbg-fq'); if (q) { q.focus(); q.select(); }
+      } else {
+        ui.searchHl = null; if (!ui.selected) { ui.hl = null; applyHighlight(); }
+      }
+    }
     function rebuild() {
       ui.data = buildGraph(ui.input, { layers: ui.layers, simThreshold: ui.sim });
       renderLayers(); renderLegend();
@@ -698,30 +1265,49 @@
           .nodeColor(function (n) { return rgba(nodeHex(n), nodeAlpha(n, ui.data.stats.hasHits)); })
           .nodeOpacity(1)
           .linkColor(function (l) { return KIND_META[l.kind].color; })
-          .linkWidth(function (l) { return KIND_META[l.kind].width; })
-          .linkDirectionalArrowLength(function (l) { return KIND_META[l.kind].arrow ? 3 : 0; })
+          .linkWidth(function (l) { return fxOn() ? (l.kind === 'core' ? 0 : 0.7) : KIND_META[l.kind].width; })
+          .linkCurvature(function (l) { return fxOn() && l.kind !== 'core' ? 0.22 : 0; })
+          .linkCurveRotation(function (l) { return (hashStr(lkKey(l.source) + '|' + lkKey(l.target)) % 628) / 100; })
+          .linkDirectionalArrowLength(function (l) { return !fxOn() && KIND_META[l.kind].arrow ? 3 : 0; })
           .linkDirectionalArrowRelPos(1)
-          .nodeThreeObject(nodeObject).nodeThreeObjectExtend(true)
+          .nodeThreeObject(nodeObject).nodeThreeObjectExtend(function () { return !fxOn(); })
+          .linkDirectionalParticles(linkParticles).linkDirectionalParticleColor(linkPartCol).linkDirectionalParticleWidth(1.8)
+          .linkDirectionalParticleSpeed(function (l) { return 0.004 + 0.002 * Math.min(4, linkAct(l)); })
+          .onNodeHover(function (n) { if (!fxOn() || ui.selected) return; ui.hl = n ? computeHl(n.key) : (ui.searchHl || null); applyHighlight(); cv.style.cursor = n ? 'pointer' : ''; })
           .cooldownTime(7000)
           .onNodeDrag(onCoreDrag)
           .onEngineTick(moveGuides)
           .onNodeClick(function (n) { focus(n.key); })
-          .onBackgroundClick(function () { $('#nbg-detail').style.display = 'none'; });
+          .onBackgroundClick(function () { $('#nbg-detail').style.display = 'none'; clearSelection(); });
         var fit = function () { if (ui.graph) ui.graph.width(cv.clientWidth).height(cv.clientHeight); };
         ui.resizeHandler = fit; root.addEventListener('resize', fit); fit();
+        ['pointerdown', 'wheel', 'keydown', 'touchstart'].forEach(function (ev) { cv.addEventListener(ev, bump, { passive: true }); });
+        cv.addEventListener('pointermove', function (e) { if (e.buttons) bump(); }, { passive: true });
+        ui.raf = root.requestAnimationFrame(loop);
       }
+      ui.objs = {}; ui.hl = null; ui.selKey = null;
       ui.graph.graphData({ nodes: ui.data.nodes, links: ui.data.links });
+      applyFx();
       applyShell();
+      ui.searchHl = null;
+      if (ui.find && ui.find.open && ui.find.q) runSearch();
       if (ui.selected) { var sn = ui.data.nodes.find(function (x) { return x.key === ui.selected; }); if (sn) select(sn); else $('#nbg-detail').style.display = 'none'; }
     }
     $('#nbg-sim').oninput = function (e) {
       $('#nbg-simv').textContent = Number(e.target.value).toFixed(2);
       clearTimeout(ui._simT); ui._simT = setTimeout(function () { ui.sim = Number(e.target.value); rebuild(); }, 150);
     };
-    $('#nbg-labels').onchange = function (e) { ui.labels = e.target.checked; if (ui.graph) ui.graph.nodeThreeObject(nodeObject); };
+    $('#nbg-labels').onchange = function (e) { ui.labels = e.target.checked; if (ui.graph) { ui.objs = {}; ui.graph.nodeThreeObject(nodeObject); if (ui.hl) setTimeout(function () { applyHighlight(); setReticle(ui.selected); }, 0); } };
     $('#nbg-shell').onchange = function (e) { ui.shell = e.target.checked; renderLegend(); applyShell(); };
     $('#nbg-issues').onclick = renderIssueList;
-    $('#nbg-legend-btn').onclick = function () { var l = $('#nbg-legend'); l.style.display = l.style.display === 'block' ? 'none' : 'block'; };
+    $('#nbg-findbtn').onclick = function () { toggleFind(); };
+    $('#nbg-legend-btn').onclick = function () { var l = $('#nbg-legend'); l.style.display = l.style.display === 'block' ? 'none' : 'block'; };   // 手機版：圖例預設收起
+    ui.keyHandler = function (e) {
+      if (_ui !== ui) return;
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); toggleFind(true); }
+      else if (e.key === 'Escape' && ui.find.open) toggleFind(false);
+    };
+    document.addEventListener('keydown', ui.keyHandler, true);
     $('#nbg-refresh').onclick = async function () {
       $('#nbg-msg').textContent = '重新讀取中…';
       try { ui.input = await D.collect({ episodic: ui.layers.episodic }); ui.episodicLoaded = !!ui.layers.episodic; } catch (e) { toast('讀取失敗：' + (e.message || e)); }
@@ -737,7 +1323,6 @@
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.NovaBrain;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));
-
 /* ── 手機版接線層與舊 2D 備援（v2.0.0）── */
 (function () {
   'use strict';
@@ -972,9 +1557,8 @@
   function use3D() { try { return localStorage.getItem('nova_brain_3d') !== '0'; } catch (e) { return true; } }
   function webglOk() { try { var c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; } }
   async function ensure3D() {
-    if (W.NovaGraph3D && W.NovaGraph3D.THREE) return true;
-    if (W.NovaGraph3D && !W.NovaGraph3D.THREE) return !!W.NovaGraph3D; // 其他頁面先載入了舊版：仍可用（無光暈／圈圈）
-    await new Promise(function (res, rej) { var sc = document.createElement('script'); sc.src = './vendor/nova-graph3d.js?v=2'; sc.onload = res; sc.onerror = function () { rej(new Error('3D 模組載入失敗')); }; document.head.appendChild(sc); });
+    if (W.NovaGraph3D && (W.NovaGraph3D.version || 0) >= 3) return true;   // v2.2.0：神經元外觀需要 v3 的函式庫包；舊包已載入時再載一次 v3 覆蓋（舊的圖譜實例不受影響）
+    await new Promise(function (res, rej) { var sc = document.createElement('script'); sc.src = './vendor/nova-graph3d.js?v=3'; sc.onload = res; sc.onerror = function () { rej(new Error('3D 模組載入失敗')); }; document.head.appendChild(sc); });
     return !!W.NovaGraph3D;
   }
   W.novaBrainToggle3D = function () { try { localStorage.setItem('nova_brain_3d', use3D() ? '0' : '1'); } catch (e) {} W.openBrainGraph(); };
@@ -997,6 +1581,121 @@
     try { out.thoughts = W.NovaThoughts ? W.NovaThoughts.list() : []; } catch (e) {}
     return out;
   }
+  /* v2.2.0：圖上每種節點的編輯／刪除（對標桌面 nova-app-main.js v3.120.0 的 edit；手機版資料都在本機 IndexedDB／localStorage） */
+  function tombstone(id) { try { W.appState.deletedIds[String(id)] = Date.now(); localStorage.setItem('nova_deleted_ids', JSON.stringify(W.appState.deletedIds)); } catch (e) {} }
+  function memChanged() { try { if (W.NovaMemSync && W.NovaMemSync.touch) W.NovaMemSync.touch(); } catch (e) {} try { W.dispatchEvent(new Event('nova-memory-changed')); } catch (e) {} }
+  async function embedText(title, text) {
+    if (typeof W.novaKbEmbedDocumentBatch !== 'function' || !(W.appState && appState.keys && appState.keys.gemini)) return null;
+    try { var v = await Promise.race([W.novaKbEmbedDocumentBatch(['task: search result | title: ' + title + ' | text: ' + text]), new Promise(function (_, rej) { setTimeout(function () { rej(new Error('向量化逾時')); }, 15000); })]); return (v && v[0]) || null; } catch (e) { return null; }
+  }
+  var EDIT = {
+    note: {
+      fields: function (n) {
+        var x = ((W.appState && appState.notes) || []).find(function (a) { return String(a.id) === String(n.ref); }) || {};
+        return [{ id: 'title', label: '標題', value: x.title || n.name || '' }, { id: 'tags', label: '標籤', value: (x.tags || []).join(', '), hint: '用逗號分隔；筆記內容請按下方「開啟筆記」編輯' }];
+      },
+      save: async function (n, v) {
+        var x = ((W.appState && appState.notes) || []).find(function (a) { return String(a.id) === String(n.ref); });
+        if (!x) throw new Error('找不到這則筆記（可能已被刪除，請按 🔄 重新讀取）');
+        x.title = String(v.title || '').trim() || '未命名筆記';
+        x.tags = String(v.tags || '').split(/[,，、]/).map(function (t) { return t.trim(); }).filter(Boolean);
+        if (typeof W.saveToDB === 'function') W.saveToDB('notes', x); else if (typeof saveToDB === 'function') saveToDB('notes', x);
+        try { if (typeof W.renderNotes === 'function') W.renderNotes(); } catch (e) {}
+        try { if (typeof W.scheduleEmergencyBackup === 'function') W.scheduleEmergencyBackup(); } catch (e) {}
+      },
+      ownConfirm: true,   // deleteNote 自己會跳確認框
+      remove: async function (n) {
+        if (typeof W.deleteNote !== 'function') throw new Error('筆記模組尚未就緒');
+        await W.deleteNote(n.ref);
+        if (((W.appState && appState.notes) || []).some(function (a) { return String(a.id) === String(n.ref); })) return false;   // 按了取消
+      }
+    },
+    doc: {
+      fields: function (n) { return [{ id: 'name', label: '文件名稱', value: n.name || '', hint: '只改顯示名稱，不影響已向量化的內容' }]; },
+      save: async function (n, v) {
+        var name = String(v.name || '').trim(); if (!name) throw new Error('名稱不能是空的');
+        var d = (await W.novaKbGetAllDocs()).find(function (x) { return String(x.id) === String(n.ref); });
+        if (!d) throw new Error('找不到這份文件（可能已被刪除，請按 🔄 重新讀取）');
+        d.name = name; d._syncTs = Date.now(); await W.novaKbPut('documents', d);
+      },
+      remove: async function (n) {
+        var db = await W.novaKbOpenDb();
+        await new Promise(function (resolve, reject) {
+          var tx = db.transaction(['documents', 'chunks'], 'readwrite');
+          tx.objectStore('documents').delete(n.ref);
+          var cur = tx.objectStore('chunks').index('docId').openCursor(IDBKeyRange.only(n.ref));
+          cur.onsuccess = function (e) { var c = e.target.result; if (c) { c.delete(); c.continue(); } };
+          tx.oncomplete = function () { resolve(); }; tx.onerror = function (e) { reject(e.target.error); };
+        });
+        tombstone(n.ref);   // 跨裝置同步：別台不會再把它推回來
+      }
+    },
+    entity: {
+      replaceBody: true,
+      fields: function (n) {
+        return [{ id: 'fact', label: '一句話事實', value: n.fact || '', rows: 3 }, { id: 'page', label: '完整頁面（Markdown）', value: n.page || '', rows: 10, hint: '清空＝維持原本頁面不動' }];
+      },
+      save: async function (n, v) {
+        var M = W.NovaMemory; if (!M || !M._getOne) throw new Error('記憶模組尚未就緒');
+        var r = await M._getOne('core', n.ref); if (!r) throw new Error('找不到這個記憶實體（可能已被刪除，請按 🔄 重新讀取）');
+        var fact = String(v.fact || '').trim(), page = String(v.page || '').trim();
+        if (!fact && !page) throw new Error('事實與頁面不能同時是空的（要清掉整筆請按刪除）');
+        if (fact && fact !== r.fact) { var vec = await embedText(r.entity, fact); if (vec) { r.vector = vec; try { r.embModel = (typeof NOVA_KB_EMBED_MODEL !== 'undefined' && NOVA_KB_EMBED_MODEL) || r.embModel || ''; } catch (e) {} } }   // 沒有金鑰或失敗：保留舊向量
+        if (fact) r.fact = fact;
+        if (page) r.pageMd = page;
+        r.lastUpdated = Date.now();
+        await M._put('core', r); memChanged();
+      },
+      remove: async function (n) {
+        var M = W.NovaMemory; if (!M || !M._del) throw new Error('記憶模組尚未就緒');
+        await M._del('core', n.ref);
+        try { if (W.NovaMemSync && W.NovaMemSync.markCoreDeleted) W.NovaMemSync.markCoreDeleted(n.ref); } catch (e) {}
+        memChanged();
+      }
+    },
+    skill: {
+      fields: function (n) { return [{ id: 'name', label: '技能檔名（可改名）', value: n.ref || '', hint: '僅英文字母／數字／底線，不能以數字開頭' }, { id: 'desc', label: '說明（唯讀；內容請到技能管理修改）', value: n.desc || '', rows: 3, readonly: true }]; },
+      save: async function (n, v) {
+        var nn = String(v.name || '').trim(); if (!nn || nn === n.ref) return;
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(nn)) throw new Error('檔名只能用英文字母、數字、底線，不能以數字開頭');
+        if (!W.NovaSkills || !W.NovaSkills.renameSkill) throw new Error('技能模組沒有載入');
+        await W.NovaSkills.renameSkill(n.ref, nn);
+      },
+      remove: async function (n) { if (!W.NovaSkills || !W.NovaSkills.deleteSkill) throw new Error('技能模組沒有載入'); await W.NovaSkills.deleteSkill(n.ref); }
+    },
+    thought: {
+      replaceBody: true,
+      fields: function (n) { return [{ id: 'title', label: '標題', value: n.name || '' }, { id: 'text', label: 'AI 思考內容', value: n.body || '', rows: 8, hint: n.adopted ? '已採納的長期事實不會跟著改，請到實體節點修改' : '' }]; },
+      save: async function (n, v) {
+        var T = W.NovaThoughts && W.NovaThoughts._t; if (!T) throw new Error('AI 思考模組沒有載入');
+        var o = T.load(), t = o.thoughts.find(function (x) { return x.id === n.ref; }); if (!t) throw new Error('找不到這則 AI 思考（可能已被刪除）');
+        var title = String(v.title || '').trim(), text = String(v.text || '').trim(); if (!title || !text) throw new Error('標題與內容都不能是空的');
+        t.title = title; t.text = text; T.save(o);
+      },
+      remove: async function (n) { var T = W.NovaThoughts && W.NovaThoughts._t; if (!T) throw new Error('AI 思考模組沒有載入'); var o = T.load(); o.thoughts = o.thoughts.filter(function (x) { return x.id !== n.ref; }); T.save(o); }
+    }
+  };
+  var EPI_OPS = {   // v2.1.0：對話摘要編輯／刪除（主記憶；跟「設定→記憶」的刪除一樣會標記雲端同步）
+      update: async function (id, f) {   // 對標桌面 v3.79.2：編輯＝重新向量化後同 id 覆寫；向量化失敗就不儲存
+        var M = W.NovaMemory; if (!M || !M._getOne) throw new Error('記憶模組尚未就緒');
+        var r = await M._getOne('episodic', id); if (!r) throw new Error('找不到這則對話摘要（可能已被刪除，請按「重新讀取」）');
+        var topic = String(f.topic || '').trim(), summary = String(f.summary || '').trim();
+        if (!summary) throw new Error('摘要內容不能是空的');
+        if (typeof W.novaKbEmbedDocumentBatch !== 'function' || !(W.appState && appState.keys && appState.keys.gemini)) throw new Error('需要 Gemini 金鑰才能重新向量化，這次沒有儲存');
+        var vec = await Promise.race([W.novaKbEmbedDocumentBatch(['task: search result | title: ' + (topic || '對話摘要') + ' | text: ' + summary]), new Promise(function (_, rej) { setTimeout(function () { rej(new Error('向量化逾時')); }, 15000); })]);
+        if (!vec || !vec[0]) throw new Error('向量化失敗，這次沒有儲存');
+        r.topic = topic; r.summary = summary; r.entities = Array.isArray(f.entities) ? f.entities.slice(0, 8) : (r.entities || []); r.vector = vec[0];
+        await M._put('episodic', r);
+        try { if (W.NovaMemSync && W.NovaMemSync.markEpisodicEdited) W.NovaMemSync.markEpisodicEdited(id); else if (W.NovaMemSync && W.NovaMemSync.touch) W.NovaMemSync.touch(); } catch (e) {}
+        try { W.dispatchEvent(new Event('nova-memory-changed')); } catch (e) {}
+      },
+      remove: async function (id) {
+        var M = W.NovaMemory; if (!M || !M._del) throw new Error('記憶模組尚未就緒');
+        await M._del('episodic', id);
+        try { if (W.NovaMemSync && W.NovaMemSync.markEpisodicDeleted) W.NovaMemSync.markEpisodicDeleted(id); } catch (e) {}
+        try { W.dispatchEvent(new Event('nova-memory-changed')); } catch (e) {}
+      }
+  };
   function initBrain() {
     if (!W.NovaBrain) return;
     W.NovaBrain.init({
@@ -1005,27 +1704,9 @@
       loadLib: ensure3D,
       isLight: function () { return document.documentElement.classList.contains('theme-light'); },
       collect: collectForBrain,
-      episodicOps: {   // v2.1.0：對話摘要編輯／刪除（主記憶；跟「設定→記憶」的刪除一樣會標記雲端同步）
-        update: async function (id, f) {   // 對標桌面 v3.79.2：編輯＝重新向量化後同 id 覆寫；向量化失敗就不儲存
-          var M = W.NovaMemory; if (!M || !M._getOne) throw new Error('記憶模組尚未就緒');
-          var r = await M._getOne('episodic', id); if (!r) throw new Error('找不到這則對話摘要（可能已被刪除，請按「重新讀取」）');
-          var topic = String(f.topic || '').trim(), summary = String(f.summary || '').trim();
-          if (!summary) throw new Error('摘要內容不能是空的');
-          if (typeof W.novaKbEmbedDocumentBatch !== 'function' || !(W.appState && appState.keys && appState.keys.gemini)) throw new Error('需要 Gemini 金鑰才能重新向量化，這次沒有儲存');
-          var vec = await Promise.race([W.novaKbEmbedDocumentBatch(['task: search result | title: ' + (topic || '對話摘要') + ' | text: ' + summary]), new Promise(function (_, rej) { setTimeout(function () { rej(new Error('向量化逾時')); }, 15000); })]);
-          if (!vec || !vec[0]) throw new Error('向量化失敗，這次沒有儲存');
-          r.topic = topic; r.summary = summary; r.entities = Array.isArray(f.entities) ? f.entities.slice(0, 8) : (r.entities || []); r.vector = vec[0];
-          await M._put('episodic', r);
-          try { if (W.NovaMemSync && W.NovaMemSync.markEpisodicEdited) W.NovaMemSync.markEpisodicEdited(id); else if (W.NovaMemSync && W.NovaMemSync.touch) W.NovaMemSync.touch(); } catch (e) {}
-          try { W.dispatchEvent(new Event('nova-memory-changed')); } catch (e) {}
-        },
-        remove: async function (id) {
-          var M = W.NovaMemory; if (!M || !M._del) throw new Error('記憶模組尚未就緒');
-          await M._del('episodic', id);
-          try { if (W.NovaMemSync && W.NovaMemSync.markEpisodicDeleted) W.NovaMemSync.markEpisodicDeleted(id); } catch (e) {}
-          try { W.dispatchEvent(new Event('nova-memory-changed')); } catch (e) {}
-        }
-      },
+      episodic: EPI_OPS,      // v2.2.0：桌面 v1.4.0 起的名稱（同一組 update／remove）
+      episodicOps: EPI_OPS,   // 舊名稱，保留相容
+      edit: EDIT,             // v2.2.0：其他節點的編輯／刪除
       open: {
         note: function (id) { if (W.openNoteEdit) W.openNoteEdit(String(id)); },
         skill: function (name) {
