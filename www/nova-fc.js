@@ -1,10 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
-   NOVA FC v1.1.0 — 前端 Function Calling 迴圈＋工具註冊表＋Context Caching
+   NOVA FC v1.1.1 — 前端 Function Calling 迴圈＋工具註冊表＋Context Caching
    ------------------------------------------------------------
    給 NOVA Android 用（手機沒有 sidecar，整個迴圈在 WebView 裡跑）。對外只露出 window.NovaFC（Node 下是 module.exports）；
    不碰 DOM、不碰 appState，所有外部依賴（fetch、金鑰、確認視窗）都由呼叫端注入，可用 node 直接測試。
 
    版本紀錄：
+     v1.1.1 (2026-12-09) - App v2.6.184：Context Caching 遇到 gemini-4-neon 也直接略過（比照 Carbon，只靠隱式快取；對標桌面 nova-app-main.js v1.53.0）。
      v1.1.0 (2026-11-27) - App v2.6.162：工具呼叫跑滿 maxRounds 輪（預設 6）還沒有最終答案時，不再直接丟錯「超過 6 輪…強制停止」，
         改成多送一次「不能呼叫工具」的請求（Gemini 用 toolConfig.functionCallingConfig.mode:'NONE'；OpenAI 相容 tool_choice:'none'），請模型依目前已取得的工具結果直接回答、
         並說明還缺什麼資料。這一次也失敗才丟原本的錯誤。回傳值多 forcedFinal:true。
@@ -142,7 +143,7 @@
     var now = Date.now();
     var emit = function (e) { if (o.onEvent) { try { o.onEvent(e); } catch (x) {} } };
     if (cacheBlocked[o.model] && cacheBlocked[o.model] > now) return null;
-    if (/^gemini-4-(carbon|hydrogen)/.test(String(o.model || ''))) { emit({ type: 'cache_skipped', reason: o.model + ' 不支援顯式快取（只有隱式快取）' }); return null; }   // v1.0.1
+    if (/^gemini-4-(carbon|hydrogen|neon)/.test(String(o.model || ''))) { emit({ type: 'cache_skipped', reason: o.model + ' 不支援顯式快取（只有隱式快取）' }); return null; }   // v1.0.1
     var body = {
       model: 'models/' + o.model,
       contents: o.contents,

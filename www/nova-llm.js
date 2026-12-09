@@ -1,7 +1,9 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-llm.js — NOVA Android 的「模型呼叫輔助層」（跟 index.html 放同一個資料夾 www/）
-   版本：v1.1.0
+   版本：v1.1.1
    版本紀錄：
+   v1.1.1 - App v2.6.184（對標桌面 nova-app-main.js v1.53.0）：_novaDrThinkingConfig 的 gemini-4-neon 比照 Carbon／Hydrogen 只送 thinkingLevel（minimal 升成 LOW）；
+            _novaDrResolveGeminiModel 把已下架的 gemini-4-argon 換成 gemini-4-neon。
    v1.1.0 - App v2.6.151（對標桌面 nova-app-main.js v1.24.0「DeepSeek 導入各功能的模型選單」）：_novaCallModel 遇到 deepseek- 開頭（也接受 deepseek: 前綴）
             改走 NovaDeepSeek.chat（nova-deepseek.js v1.1.0；search／json／images／thinking 一併轉過去，回傳多 sources）；_novaDrTextModelOptions 多 'deepseek'
             （從 DeepSeek 子模型選單取 V4 Pro／V4.1 Flash，同樣尊重「啟用的模型」過濾）。
@@ -36,7 +38,7 @@
         if (name.indexOf('image') !== -1 || name.indexOf('imagen') !== -1 || name.indexOf('lite') !== -1) return null;
         var isPro = name.indexOf('pro') !== -1;
         var lvl = ['minimal', 'low', 'medium', 'high'].indexOf(level) !== -1 ? level : 'low';
-        if (/^gemini-4-(carbon|hydrogen)/.test(name)) return { thinkingLevel: lvl === 'minimal' ? 'LOW' : lvl.toUpperCase() };   // v1.0.2
+        if (/^gemini-4-(carbon|hydrogen|neon)/.test(name)) return { thinkingLevel: lvl === 'minimal' ? 'LOW' : lvl.toUpperCase() };   // v1.0.2（v1.1.1：Neon 同）
         if (/^gemini-3/.test(name)) {
             if (lvl === 'minimal' && (isPro || /^gemini-3\.8/.test(name))) return { thinkingLevel: 'LOW' };
             return { thinkingLevel: lvl.toUpperCase() };
@@ -55,6 +57,7 @@
         if (n === 'gemini-3.7-flash') return 'gemini-3.8-flash';
         if (n === 'gemini-2.5-pro') return 'gemini-3.1-pro-preview';
         if (n === 'gemini-2.5-flash') return 'gemini-3.6-flash';
+        if (n === 'gemini-4-argon') return 'gemini-4-neon';   // v1.1.1：Argon 已下架
         return bad ? (fallback || W.NOVA_GEMINI_MODEL_DEFAULT || 'gemini-3.6-flash') : n;
     });
     def('_novaDrResolveGptModel', function (name) {

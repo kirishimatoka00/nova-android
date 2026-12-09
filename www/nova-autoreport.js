@@ -1,7 +1,9 @@
 /* ═════════════════════════════════════════════════════════════════
    nova-autoreport.js — 自主任務的「結束處理」：token 用量統計、提示詞明確快取、完成／失敗時跳回 NOVA（跟 index.html 放同一個資料夾 www/）
-   版本：v1.1.0
+   版本：v1.2.1
    版本紀錄：
+   v1.2.1 - App v2.6.184（對標桌面 nova-auto-plan.js v1.4.1）：明確快取遇到 gemini-4-neon 也略過（比照 Carbon）；價格表加入 Neon（$3／$15／快取 $0.15）。
+            （順手把檔頭「版本」改成實際的最新版，原本停在 v1.1.0。）
    v1.2.0 - App v2.6.130（對標桌面 nova-auto-plan.js v1.0.1／v1.0.2）。① 明確快取遇到 gemini-4-carbon／gemini-4-hydrogen 直接略過並在對話區說明一次
             （它們只有隱式快取）；② 價格表加入 Carbon（$2／$10／快取 $0.10，2026-12-01 起加倍）與 Hydrogen（$1.50／$7.50／快取 $0.075，標準價），
             各模型的調價日可以不同（原本固定 2027-01-01），用量摘要的價格說明改成通用文字。
@@ -64,7 +66,8 @@
         'gemini-3.7-flash': { inp: 0.75, out: 3.75, cached: 0.075 },
         'gemini-3.6-flash': { inp: 0.75, out: 3.75, cached: 0.075 },
         'gemini-4-carbon': { inp: 2, out: 10, cached: 0.10, doubleFrom: Date.UTC(2026, 11, 1) },   // v1.2.0
-        'gemini-4-hydrogen': { inp: 1.5, out: 7.5, cached: 0.075, standardNow: true }              // v1.2.0：標準價，沒有公布調價
+        'gemini-4-hydrogen': { inp: 1.5, out: 7.5, cached: 0.075, standardNow: true },             // v1.2.0：標準價，沒有公布調價
+        'gemini-4-neon': { inp: 3, out: 15, cached: 0.15, standardNow: true }                       // v1.2.1（快取價取自第三方價格表，同桌面）
     };
     var STORAGE_USD_PER_M_HOUR = 4.50;   // 明確快取儲存費（官方價格頁的數字，只用於估算）
     function priceOf(model, now) {
@@ -215,7 +218,7 @@
             var prefix = ctx.prefix, full = ctx.full;
             if (!prefix || prefix.length < CACHE_MIN_CHARS) { noteOnce('short', 'ℹ️ 固定規則前綴只有 ' + (prefix ? prefix.length : 0) + ' 字元（不足 ' + CACHE_MIN_CHARS + '），這次任務不使用提示詞快取。'); return null; }
             if (!ctx.key || /image|imagen/i.test(String(ctx.model || ''))) return null;
-            if (/^gemini-4-(carbon|hydrogen)/i.test(String(ctx.model || ''))) { noteOnce('no_explicit', 'ℹ️ ' + ctx.model + ' 不支援明確快取（只有自動的隱式快取），這次任務不建立快取。'); return null; }   // v1.2.0
+            if (/^gemini-4-(carbon|hydrogen|neon)/i.test(String(ctx.model || ''))) { noteOnce('no_explicit', 'ℹ️ ' + ctx.model + ' 不支援明確快取（只有自動的隱式快取），這次任務不建立快取。'); return null; }   // v1.2.0
             if (payload.systemInstruction || payload.tools || payload.toolConfig || payload.cachedContent) return null;
             if (full.indexOf(prefix) !== 0 || full.length === prefix.length) return null;
             var entry = await getOrCreate(ctx.model, prefix, ctx.key);

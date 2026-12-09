@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!--
-  ═══ presentation_generator v45（Android；2026-11-18，App v2.6.151）═══
+  ═══ presentation_generator v46（Android；2026-12-09，App v2.6.184）═══
+  v46：模型清單異動（對標桌面 v57）：四個文字模型下拉新增 gemini-4-neon（Gemini 4 Neon）、移除已下架的 gemini-4-argon。
+       之前存的 Argon 由主程式啟動時的設定搬移改成 Neon；本頁的 Gemini 呼叫走 nova-interactions.js v1.0.1，遇到 Argon 也會自動改用 Neon。
   v45：DeepSeek 導入簡報生成（對標桌面 v56）：首選文字模型、排版 LLM 加 DeepSeek V4 Pro／V4.1 Flash，審查模型加 V4.1 Flash（看圖；V4 Pro 不能看圖所以不列）。
        金鑰讀共用的 nova_key_deepseek。新增 isDeepSeekModel()／callDeepSeekText()（手機沒有 sidecar，直連 api.deepseek.com）；大綱要求 JSON 時用 json_object。
        大綱／HTML 生成／排版／callTextLLM／審查與開始前的金鑰檢查都加了 DeepSeek 分支；選 DeepSeek 失敗時跟 Grok／OpenAI 一樣自動降級到 Gemini。
@@ -41,7 +43,7 @@
 
     <!-- Tailwind：CDN 為主（有網路），vendor/tailwind.css 為離線備援 -->
     <link rel="stylesheet" href="./vendor/tailwind.css">
-    <script src="./nova-interactions.js?v=1.0.0"></script>
+    <script src="./nova-interactions.js?v=1.0.1"></script>
     <script src="https://cdn.tailwindcss.com" onerror="console.warn('[NOVA] Tailwind CDN 載入失敗，使用本地 CSS')"></script>
     <script src="./vendor/phosphor-loader.js"></script>
     <script src="./vendor/pptxgen.bundle.js"></script>
@@ -202,7 +204,7 @@
                             <optgroup label="── Gemini 系列 ──">
                                 <option value="gemini-4-hydrogen">Gemini 4 Hydrogen</option>
                                 <option value="gemini-4-carbon">Gemini 4 Carbon</option>
-                                <option value="gemini-4-argon">Gemini 4 Argon</option>
+                                <option value="gemini-4-neon">Gemini 4 Neon</option>
                                 <option value="gemini-3.8-flash">Gemini 3.8 Flash (最新旗艦)</option>
                                 <option value="gemini-3.6-flash">Gemini 3.6 Flash</option>
                                 <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option>
@@ -269,7 +271,7 @@
                             <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro Preview（最佳排版）</option>
                             <option value="gemini-4-hydrogen">Gemini 4 Hydrogen</option>
                             <option value="gemini-4-carbon">Gemini 4 Carbon</option>
-                            <option value="gemini-4-argon">Gemini 4 Argon</option>
+                            <option value="gemini-4-neon">Gemini 4 Neon</option>
                             <option value="gemini-3.8-flash">Gemini 3.8 Flash（快速）</option>
                             <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite（極速）</option>
                             <option value="grok-latest">Grok Latest</option>
@@ -382,7 +384,7 @@
                                     <option value="gemini-3.6-flash">Gemini 3.6 Flash（快速）</option>
                                     <option value="gemini-4-hydrogen">Gemini 4 Hydrogen</option>
                                     <option value="gemini-4-carbon">Gemini 4 Carbon</option>
-                                    <option value="gemini-4-argon">Gemini 4 Argon</option>
+                                    <option value="gemini-4-neon">Gemini 4 Neon</option>
                                     <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro Preview（最高品質）</option>
                                 </select>
                             </div>
@@ -488,7 +490,7 @@
                                     <option value="grok-latest">Grok Latest</option>
                                     <option value="gemini-4-hydrogen">Gemini 4 Hydrogen</option>
                                     <option value="gemini-4-carbon">Gemini 4 Carbon</option>
-                                    <option value="gemini-4-argon">Gemini 4 Argon</option>
+                                    <option value="gemini-4-neon">Gemini 4 Neon</option>
                                     <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
                                     <option value="gpt-6-luna">GPT-6 Luna（支援看圖）</option>
                                     <option value="gpt-6.1-sol">GPT-6.1 Sol（支援看圖）</option>

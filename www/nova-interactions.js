@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-interactions.js（Android）— 把 Gemini generateContent 請求自動改走 Interactions API
-   目前版本：v1.0.0
-   最後更新：2026-11-15
+   目前版本：v1.0.1
+   最後更新：2026-12-09
 
    版本紀錄：
+   v1.0.1 - App v2.6.184（對標桌面 v1.0.1）：gemini-4-neon 比照 Carbon／Hydrogen 沒有 MINIMAL 思考等級（minimal 升成 low）。
+            另外 gemini-4-argon 已下架：沒有 novaMapRetiredModel 的頁面（簡報產生器、知識庫頁）也直接改用 gemini-4-neon。
    v1.0.0 - App v2.6.134：移植桌面 nova-interactions.js v1.0.0（desktop-patch v3.130.0）。轉換核心（請求／回應互轉、續寫、退回舊介面、
             連續 3 次 404 改走舊介面 30 分鐘、store:false、思考簽章與工具呼叫 id 配對）逐字相同，用桌面的 interactions.test.cjs 與 ix_fixtures.json 驗證過。
             與桌面版的差異：① 手機沒有 Python 引擎（sidecar），拿掉 /llm/api_mode 同步；手機的 Gemini 呼叫全部由前端直接送出，所以全部都會經過這層。
@@ -29,7 +31,7 @@
   /* ───────── 轉換：generateContent 請求 → Interactions 請求 ───────── */
   function Skip(reason) { this.skip = true; this.reason = reason; }
   function pick(o) { for (var i = 1; i < arguments.length; i++) { if (o && o[arguments[i]] !== undefined) return o[arguments[i]]; } return undefined; }
-  var NO_MINIMAL = /pro|gemini-4-(carbon|hydrogen)/;
+  var NO_MINIMAL = /pro|gemini-4-(carbon|hydrogen|neon)/;   // v1.0.1：Neon 同
   function levelFrom(tc, model) {
     if (!tc) return null;
     var lv = pick(tc, 'thinkingLevel', 'thinking_level');
@@ -299,6 +301,7 @@
       if (!m || getMode() !== 'interactions' || !init || String(init.method || 'GET').toUpperCase() !== 'POST' || typeof init.body !== 'string') return origFetch(input, init);
       var model = decodeURIComponent(m[2]).replace(/^models\//, '');
       if (root.novaMapRetiredModel) { try { model = root.novaMapRetiredModel(model); } catch (e) { /* */ } }
+      else if (model === 'gemini-4-argon') model = 'gemini-4-neon';   // v1.0.1：Argon 已下架
       var bp = bypass[model];
       if (bp && bp.until > Date.now()) { stats.legacy++; return origFetch(input, init); }
       var r;

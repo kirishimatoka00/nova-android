@@ -1,9 +1,17 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.42
-   最後更新：2026-12-04
+   目前版本：v1.5.43
+   最後更新：2026-12-09
 
    版本紀錄：
+   v1.5.43 - App v2.6.184：
+            ① Gemini 4 Argon 已下架，換成 Gemini 4 Neon（對標桌面 v1.53.0）：_novaMigrateGeminiId 多 argon → neon，並設為 window.novaMapRetiredModel；
+               啟動時把 localStorage 裡所有還存著 gemini-4-argon 的設定換成 gemini-4-neon（主聊天、研究、專家、AI 思考、簡報產生器…），目前選著 Argon 的主聊天改成 Neon；
+               全域 fetch 防護：還帶著 Argon 的 Gemini 請求直接改打 Neon，Neon 比照 Carbon 拿掉 temperature／topP／topK、thinkingBudget 換算成 thinkingLevel、MINIMAL→LOW；
+               斜線指令新增 /g4n，/g4a 改導向 Neon；主聊天 Carbon／Neon 找不到模型（404）時退回 3.1 Pro，沒有免費額度時錯誤訊息說明要付費方案的金鑰。
+            ② AI 可以讀寫筆記（對標桌面 v1.63.0／v1.64.0；搭配新檔 nova-notes-tools.js v1.1.0-android.1）：window._novaNotesBridge（放在 deleteNote 後面）；
+               工具迴圈註冊「筆記」來源（九個工具；改到原有內容的由 NovaNotesTools 自己跳確認，不走通用確認；寫入類依序執行）；
+               訊息提到筆記／記事本／備忘錄時自動走工具迴圈（不用開「一般對話自動使用工具」）。多 Bot 的部分在 nova-experts-glue.js v1.11.2。
    v1.5.42 - App v2.6.183：只改版本號與 NOVA_CHANGELOG（記憶核心換成 nova-memory-core.js v1.1.0〔記憶關聯檢索〕；大腦圖譜 nova-brain-graph.js 手機 v2.2.0〔對標桌面 v1.7.0〕；
             3D 函式庫包 vendor/nova-graph3d.js v3；nova-notes-pro.js v1.3.1 改載 ?v=3）。
    v1.5.41 - App v2.6.182：只改版本號與 NOVA_CHANGELOG（多專家面板的「收起面板」改成右上角精簡圖示鈕，在 nova-experts-glue.js v1.11.1）。
@@ -223,10 +231,15 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.183';
+        const NOVA_APP_VERSION = '2.6.184';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.184', date: '2026-12-09', notes: [
+                'Gemini 4 Argon 已下架，模型清單改成 Gemini 4 Neon（沒有免費額度，需要付費方案的金鑰）；之前選 Argon 的地方會自動改用 Neon。斜線指令新增 /g4n，/g4a 也會切到 Neon。',
+                'AI 可以讀寫你的筆記：在聊天裡提到「筆記」，AI 能搜尋、讀全文、新增筆記或加內容；要改到原有內容（取代文字、改標題／標籤、整篇改寫）都會先讓你確認，改完 15 秒內可以按「↶ 復原」。不提供刪除。',
+                '多 Bot 也能用筆記：在 Bot 設定勾「筆記」群組就能讀；寫入筆記在「寫入動作」群組，高風險的修改每次都會問你。'
+            ] },
             { v: '2.6.183', date: '2026-12-04', notes: [
                 'AI 記憶會「聯想」了：找記憶時除了直接相關的，還會沿著記憶之間的關聯多帶出幾筆（例如問專案時連帶想起相關的供應商），並標明是聯想來的、用不到就忽略（記憶核心 v1.1.0，跟桌面版同一份）。',
                 '大腦圖譜改成「人腦記憶神經元」外觀：發光的神經元、彎曲的軸突，相關記憶之間會放電；NOVA 用到某筆記憶時會看到信號從核心傳過去。左上角有即時統計。',
@@ -8622,9 +8635,18 @@ msg.files : (msg.file ? [msg.file] : []);
         window.setModel = function(val) { appState.currentModel = val; updateModelUI(); };
         // ★ v2.6.19：已被官方自動轉址／桌面版移除的舊型號 → 現行替代型號（與桌面版 v3.54.3／v3.56.0 一致）
         window._novaMigrateGeminiId = function (m) {
-            const MAP = { 'gemini-3.5-flash': 'gemini-3.6-flash', 'gemini-3.7-flash': 'gemini-3.8-flash', 'gemini-3.1-flash-image': 'gemini-nano-banana-2.1', 'gemini-2.5-pro': 'gemini-3.1-pro-preview', 'gemini-2.5-flash': 'gemini-3.6-flash' };   // 2.5 Pro／Flash 已從列表移除（v2.6.123）
+            const MAP = { 'gemini-3.5-flash': 'gemini-3.6-flash', 'gemini-3.7-flash': 'gemini-3.8-flash', 'gemini-3.1-flash-image': 'gemini-nano-banana-2.1', 'gemini-2.5-pro': 'gemini-3.1-pro-preview', 'gemini-2.5-flash': 'gemini-3.6-flash', 'gemini-4-argon': 'gemini-4-neon' };   // 2.5 Pro／Flash 已從列表移除（v2.6.123）；v1.5.43：Argon 已下架 → Neon
             return MAP[m] || m;
         };
+        window.novaMapRetiredModel = window.novaMapRetiredModel || window._novaMigrateGeminiId;   // v1.5.43：給 nova-interactions.js 等共用（同桌面 index.html 的 novaMapRetiredModel）
+        // v1.5.43：Gemini 4 Argon 已下架——把各功能存在 localStorage 的舊選擇（主聊天、研究、專家、AI 思考、簡報產生器…）一次換成 Neon
+        (function () {
+            try {
+                const keys = []; for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+                keys.forEach(function (k) { const v = localStorage.getItem(k); if (v && v.length < 2000000 && v.indexOf('gemini-4-argon') !== -1) localStorage.setItem(k, v.split('gemini-4-argon').join('gemini-4-neon')); });
+            } catch (e) { console.warn('[NOVA] Argon → Neon 設定搬移略過', e); }
+            try { if (appState.geminiModel === 'gemini-4-argon') { appState.geminiModel = 'gemini-4-neon'; const sel = document.getElementById('gemini-sub-model-select'); if (sel) sel.value = 'gemini-4-neon'; } } catch (e) {}
+        })();
         window.setGeminiModel = function(val) { appState.geminiModel = window._novaMigrateGeminiId(val); };
         window.setGrokModel = function(val) { appState.grokModel = val; };
         window.setGptModel = function(val) { appState.gptModel = val; try { localStorage.setItem('nova_gpt_model', val); } catch (e) {} };
@@ -8786,7 +8808,8 @@ msg.files : (msg.file ? [msg.file] : []);
             '/gat':   { model: 'gemini', geminiModel: 'gemini-multi',           label: 'Gemini 智慧切換 (Auto)' },
             '/g4h':   { model: 'gemini', geminiModel: 'gemini-4-hydrogen',      label: 'Gemini 4 Hydrogen' },   // v2.6.130
             '/g4c':   { model: 'gemini', geminiModel: 'gemini-4-carbon',        label: 'Gemini 4 Carbon' },     // v2.6.130
-            '/g4a':   { model: 'gemini', geminiModel: 'gemini-4-argon',         label: 'Gemini 4 Argon' },
+            '/g4a':   { model: 'gemini', geminiModel: 'gemini-4-neon',          label: 'Gemini 4 Neon（Argon 已移除）' },   // v1.5.43：Argon 已下架，舊指令導向 Neon
+            '/g4n':   { model: 'gemini', geminiModel: 'gemini-4-neon',          label: 'Gemini 4 Neon' },                  // v1.5.43
             '/g3f':   { model: 'gemini', geminiModel: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview' },
             '/g3.8f': { model: 'gemini', geminiModel: 'gemini-3.8-flash',       label: 'Gemini 3.8 Flash' },
             '/g3.6f': { model: 'gemini', geminiModel: 'gemini-3.6-flash',       label: 'Gemini 3.6 Flash' },
@@ -8819,7 +8842,7 @@ msg.files : (msg.file ? [msg.file] : []);
             { c: '/g3f',  d: '切換：Gemini 3 Flash Preview' },
             { c: '/g4h',  d: '切換：Gemini 4 Hydrogen' },
             { c: '/g4c',  d: '切換：Gemini 4 Carbon（沒有免費額度）' },
-            { c: '/g4a',  d: '切換：Gemini 4 Argon' },
+            { c: '/g4n',  d: '切換：Gemini 4 Neon（沒有免費額度）' },
             { c: '/g3.1p', d: '切換：Gemini 3.1 Pro Preview' },
             { c: '/gk',   d: '切換：Grok 智慧切換' },
             { c: '/gpt',  d: '切換：OpenAI GPT-6 Luna' },
@@ -8955,6 +8978,15 @@ msg.files : (msg.file ? [msg.file] : []);
         }
         window.novaFcMcpConnect = _fcMcpEnsure;
         window.novaFcRegistry = window.NovaFC.createRegistry();
+        // ★ v1.5.43：AI 讀寫筆記（nova-notes-tools.js；對標桌面 v1.63.0）。改到原有內容的工具由 NovaNotesTools 自己跳確認（內容更完整），不走工具迴圈的通用確認
+        window.novaFcRegistry.register({ id: 'notes', label: '筆記', list: async function () {
+            const NT = window.NovaNotesTools; if (!NT || !NT.ready()) return [];
+            return NT.declarations().filter(function (d) { return !(window.novaFcCfg && window.novaFcCfg.isOff && window.novaFcCfg.isOff('notes:' + d.name)); }).map(function (d) {
+                const ro = NT.isReadOnly(d.name);
+                return { name: d.name, label: NT.label(d.name), description: d.description, parameters: d.parameters || { type: 'object', properties: {} }, readOnly: ro, serial: !ro,
+                    run: async function (args) { const r = await NT.execute(d.name, args || {}, { model: (appState.currentModel === 'grok' ? appState.grokModel : appState.geminiModel) || appState.currentModel }); return (r && r.success === false ? '❌ ' : '') + String((r && r.text) || ''); } };
+            });
+        } });
         // ① 內建工具
         window.novaFcRegistry.register({ id: 'builtin', label: '內建', list: async function () {
             const out = [
@@ -9281,9 +9313,10 @@ msg.files : (msg.file ? [msg.file] : []);
                 const _tvHit = !!(window.NovaTravelCore && window.NovaTravelCore.looksLikeTravel(text) && !window.novaFcCfg.isOff('builtin:travel_nearby'));   // v1.4.7：TravelAgent
                 const _trHit = !!(window.NovaTransit && window.NovaTransit.hasKeys() && window.NovaTransit.looksLikeTransit(text));
                 const _soHit = !!(window.NovaSocial && window.NovaSocial.wantsAuto(text) && !window.novaFcCfg.isOff('builtin:social_recent'));   // v1.5.15：社群近況研究
+                const _ntHit = !!(window.NovaNotesTools && window.NovaNotesTools.ready() && window.NovaNotesTools.wanted(text));   // v1.5.43：提到筆記 → 走工具迴圈（讀寫筆記）
                 let _rsHit = false;   // v1.5.37：NovaResearch——提到配方／批號／庫存等，而且手機上有研發專案時才走工具迴圈
                 try { const RC = window.NovaResearchCore; if (RC && RC.tools && RC.tools.looksLike(text) && RC.tools.names.some(function (n) { return RC.tools.enabled(n) && !window.novaFcCfg.isOff('builtin:' + n); })) _rsHit = (await RC.store.list('project')).length > 0; } catch (e) { _rsHit = false; }
-                if (hasFile || (!_tvHit && !_trHit && !_soHit && !_rsHit)) return false;
+                if (hasFile || (!_tvHit && !_trHit && !_soHit && !_rsHit && !_ntHit)) return false;
                 if (appState.currentModel !== 'gemini' && appState.currentModel !== 'grok') return false;
                 if (appState.translateMode !== 'off' || appState.isLiveMode) return false;
                 return true;
@@ -9404,8 +9437,10 @@ msg.files : (msg.file ? [msg.file] : []);
             const _origFetch = window.fetch;
             window.fetch = function (input, init) {
                 try {
-                    const url = typeof input === 'string' ? input : ((input && input.url) || '');
-                    if (init && typeof init.body === 'string' && /generativelanguage\.googleapis\.com\/[^?]*\/models\/(gemini-3\.8|gemini-4-carbon|gemini-4-hydrogen)[^\/:?]*:/i.test(url)) {
+                    let url = typeof input === 'string' ? input : ((input && input.url) || '');
+                    // v1.5.43：Argon 已下架——任何還帶著舊名稱的請求（例如還沒重新選過的專家、工作流節點）直接改打 Neon
+                    if (typeof input === 'string' && /generativelanguage\.googleapis\.com\/[^?]*\/models\/gemini-4-argon[:?]/.test(input)) { input = input.replace('/models/gemini-4-argon', '/models/gemini-4-neon'); url = input; }
+                    if (init && typeof init.body === 'string' && /generativelanguage\.googleapis\.com\/[^?]*\/models\/(gemini-3\.8|gemini-4-carbon|gemini-4-hydrogen|gemini-4-neon)[^\/:?]*:/i.test(url)) {   // v1.5.43：Neon 比照 Carbon
                         const j = JSON.parse(init.body);
                         const gc = j && j.generationConfig;
                         let changed = false;
@@ -9415,7 +9450,7 @@ msg.files : (msg.file ? [msg.file] : []);
                         // v2.6.130：4 Carbon／Hydrogen 只收 thinkingLevel LOW／MEDIUM／HIGH（／XHIGH），送 thinkingBudget 或 MINIMAL 會 HTTP 400——
                         //   在這一層統一換算（budget ≤1024→LOW、≤4096→MEDIUM、其餘 HIGH；MINIMAL→LOW），不用逐處改呼叫端。
                         const tc = gc && gc.thinkingConfig;
-                        if (tc && /gemini-4-(carbon|hydrogen)/i.test(url)) {
+                        if (tc && /gemini-4-(carbon|hydrogen|neon)/i.test(url)) {
                             if (tc.thinkingBudget !== undefined) { const b = +tc.thinkingBudget; delete tc.thinkingBudget; if (!tc.thinkingLevel) tc.thinkingLevel = (b >= 0 && b <= 1024) ? 'LOW' : (b > 0 && b <= 4096) ? 'MEDIUM' : 'HIGH'; changed = true; }
                             if (String(tc.thinkingLevel || '').toUpperCase() === 'MINIMAL') { tc.thinkingLevel = 'LOW'; changed = true; }
                         }
@@ -10152,6 +10187,28 @@ msg.files : (msg.file ? [msg.file] : []);
                 deleteAudioBlob(id); revokeAudioBlobUrl(id);
                 renderNotes(); 
             }
+        };
+
+        // ★ v1.5.43：給 nova-notes-tools.js（AI 讀寫筆記的工具）用的橋接（對標桌面 nova-app-main.js v1.63.0）——saveToDB／renderNotes 這些函式在這個作用域
+        window._novaNotesBridge = {
+            notes: function () { return appState.notes; },   // 同一個陣列：新增筆記時直接 unshift
+            save: function (n) { saveToDB('notes', n); },     // saveToDB 會更新同步時間戳記 _syncTs
+            render: function () { return renderNotes(); },
+            backup: function () { if (typeof scheduleEmergencyBackup === 'function') scheduleEmergencyBackup(); },
+            folders: function () { return (appState.noteFolders || []).slice(); },
+            addFolder: function (name) {
+                name = String(name || '').trim();
+                if (!name || (appState.noteFolders || []).indexOf(name) >= 0) return;
+                appState.noteFolders.push(name);
+                if (typeof saveFolders === 'function') saveFolders(); else localStorage.setItem('nova_folders', JSON.stringify(appState.noteFolders));
+                if (typeof renderFolderTabs === 'function') { try { renderFolderTabs(); } catch (e) { /* */ } }
+            },
+            editingId: function () {
+                const m = document.getElementById('note-edit-modal'), idEl = document.getElementById('edit-note-id');
+                if (!m || m.classList.contains('hidden') || !idEl) return '';
+                return String(idEl.value || '');
+            },
+            locked: function () { return false; }   // 手機沒有本機加密（NovaLocalVault）
         };
 
         // ★ 通用文字檔匯出（Word/.doc、HTML 等）：Android WebView 對 <a download> 支援不穩定，
@@ -18302,10 +18359,10 @@ if (appState.pendingAnalyzeContextId) {
                     // 🔄 一般 LLM model 404 fallback（明確排除 image model，避免誤觸發）
                     if (!res.ok && data.error && data.error.code === 404 &&
                         !isGeminiImageModel &&
-                        (selectedModelName.includes('preview') || selectedModelName.includes('3.'))) {
+                        (selectedModelName.includes('preview') || selectedModelName.includes('3.') || /^gemini-4-(carbon|neon)/.test(selectedModelName))) {   // v1.5.43：Carbon／Neon 找不到也退回
                         console.warn(`[Auto-Fallback] Model ${selectedModelName} not found, retrying with 2.5 series.`);
                         let fallbackModel = 'gemini-3.6-flash';
-                        if (selectedModelName.includes('pro') && selectedModelName !== 'gemini-3.1-pro-preview') fallbackModel = 'gemini-3.1-pro-preview';
+                        if ((selectedModelName.includes('pro') && selectedModelName !== 'gemini-3.1-pro-preview') || /^gemini-4-(carbon|neon)/.test(selectedModelName)) fallbackModel = 'gemini-3.1-pro-preview';
                         selectedModelName = fallbackModel;
                         apiVersion = 'v1beta';
                         payload.generationConfig.responseModalities = undefined;
@@ -18315,6 +18372,9 @@ if (appState.pendingAnalyzeContextId) {
                         isAutoRouted = true;
                     }
 
+                    if (!res.ok && /^gemini-4-(carbon|neon)/.test(selectedModelName) && /free|quota|limit: ?0|billing|permission/i.test(String(data.error?.message || ''))) {   // v1.5.43（同桌面 v1.53.0）
+                        throw new Error(`${data.error?.message || res.status}（${/neon/.test(selectedModelName) ? 'Gemini 4 Neon' : 'Gemini 4 Carbon'} 沒有免費額度，需要已啟用付費方案的 Gemini 金鑰）`);
+                    }
                     if (!res.ok) throw new Error(`${data.error?.message || res.status}`);
 
                     let currentCandidate = data.candidates?.[0]; if (!currentCandidate) return "⚠️ API 未回傳內容，請檢查設定。";

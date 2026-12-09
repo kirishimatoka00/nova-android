@@ -1,7 +1,11 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-experts-glue.js — NOVA Android 多專家協作／多專家會議／並行作業的「接線層」（跟 index.html 放同一個資料夾 www/）
-   版本：v1.11.1
+   版本：v1.11.2
    版本紀錄：
+   v1.11.2 - App v2.6.184：多 Bot 可以讀寫 NOVA 筆記（對標桌面 nova-app-main.js v1.64.0；搭配 nova-notes-tools.js v1.1.0-android.1、nova-bots.js v1.3.4-android.1）：
+            ① deps.notesTool：Bot 的讀筆記工具（notes_search／notes_list／notes_folders／notes_read）交給 NovaNotesTools.execute。
+            ② botWrite 收到 notes_ 開頭的寫入工具時改交給 NovaNotesTools，帶 preApproved:true——Bot 的寫入把關（寫入總開關、哨兵、高風險確認、
+               沒人在場送「待批准」）已經處理過，筆記工具不再跳第二次確認；批准後接續也走同一條路。
    v1.11.1 - App v2.6.182：「▾ 收起面板」改成面板右上角的精簡圖示鈕（圓角方鈕＋向下箭頭，32×32，固定在右上角、與模式分段列同一列垂直置中）；
             模式分段列右側預留空間、不換行（窄螢幕可橫向滑動，並自動把目前模式捲進畫面），不會跑到按鈕底下；按鈕列不再被「收起面板」撐開。
             功能不變（收起面板、模式仍開著）。
@@ -1795,6 +1799,11 @@ window.NovaExpertsGlue = (function () {
     // ── 寫入動作（手機版只開放 Drive；Gmail 寫入需要 gmail.modify 之類授權，手機版沒有）──
     async function botWrite(name, a) {
         a = a || {};
+        if (/^notes_/.test(name)) {   // v1.11.2：筆記寫入——Bot 的把關已經做過，不再讓筆記工具跳第二次確認
+            if (!window.NovaNotesTools) return { success: false, text: '筆記工具模組（nova-notes-tools.js）沒有載入。' };
+            const nr = await window.NovaNotesTools.execute(name, a, { preApproved: true, model: 'bot' });
+            return { success: nr.success !== false, text: String(nr.text || '') };
+        }
         try {
             if (name === 'file_write') {
                 const r = await termuxFile('write', a); if (!r.success) return r;
@@ -2001,6 +2010,10 @@ window.NovaExpertsGlue = (function () {
             onTaskUpdate: function () { refreshBoard(); },
             onTaskSpawn: function () { persistBatches(); refreshBoard(); },
             onTaskDone: function (t) { onTaskFinished(batch, t); },
+            notesTool: async function (name, a) {   // v1.11.2：Bot 讀筆記
+                if (!window.NovaNotesTools) return { success: false, text: '筆記工具模組（nova-notes-tools.js）沒有載入。' };
+                return await window.NovaNotesTools.execute(name, a || {}, { model: 'bot' });
+            },
             callWrite: botWrite, confirmAction: botConfirmAction, callExt: botCallExt, callPower: botCallPower, mcpInfo: botMcpInfo,
             onWrite: function (w) { if (w.ok) addMessage('✍️ **' + ((w.bot && w.bot.displayName) || 'Bot') + '** 已執行「' + w.label + '」' + (w.risk === 'high' ? '（已經你確認）' : '') + '：' + String(w.text || '').replace(/\s+/g, ' ').slice(0, 200), 'system', null, [], null, null, sid); }
         };

@@ -1,7 +1,8 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-dr-glue.js — NOVA Android「Pro 深度研究」接線層（跟 index.html 放同一個資料夾 www/）
-   版本：v1.2.0
+   版本：v1.2.1
    版本紀錄：
+   v1.2.1 - App v2.6.184（對標桌面 nova-app-main.js v1.53.0）：模型能力標籤新增 gemini-4-neon（「旗艦」：新一代推理旗艦，沒有免費額度，介於 Hydrogen 與 Carbon 之間）。
    v1.2.0 - App v2.6.151（對標桌面 nova-app-main.js v1.24.0 ③「多 AI 深度協同研究控制台」）：Pro 引擎的規劃／撰稿／審稿、專案經理／研究員／審查委員、
             讀取池與搜尋池的下拉加 DeepSeek 組（有金鑰才算可用；能力標籤：V4 Pro 旗艦推理、V4.1 Flash 均衡便宜）；主模型選 DeepSeek 時預設帶 DeepSeek。
             新增 callDeepSeek（NovaDeepSeek.chat）：callGemini 遇到 deepseek- 轉過去；搜尋用 DeepSeek 內建聯網工具，附件 PDF／圖片走 OCR（Flash 直接看圖）。
@@ -349,6 +350,7 @@
             if (/multi|image|imagen|nano-banana|tts|live|audio|embedding|veo|robotics|computer/i.test(v)) return none;
             var old = /^gemini-2\./.test(v) ? '舊代・' : '';
             if (/^gemini-4-carbon/.test(v)) return mkc('旗艦', '前沿旗艦・長時間思考｜規劃・撰稿・審稿', ['plan', 'write', 'critic'], 3, '1M', '沒有免費額度；思考時間長、單價最高');   // v1.1.1
+            if (/^gemini-4-neon/.test(v)) return mkc('旗艦', '新一代推理旗艦｜規劃・撰稿・審稿・寫程式', ['plan', 'write', 'critic'], 3, '1M', '沒有免費額度；介於 Hydrogen 與 Carbon 之間，推理深、速度比 Carbon 快');   // v1.2.1
             if (/^gemini-4-hydrogen/.test(v)) return mkc('均衡', '快速・新一代｜規劃・讀取・搜尋・撰稿', ['plan', 'read', 'search', 'write', 'critic'], 2, '1M', '比 3.8 Flash 快、品質更好；有免費額度');   // v1.1.1
             if (/pro/.test(v)) return mkc('旗艦', old + '旗艦推理｜規劃・撰稿・審稿', ['plan', 'write', 'critic'], 3, '1M', 'Google 搜尋接地；長文品質與推理最強，額度與成本最高');
             if (/lite/.test(v)) return mkc('輕量', old + '輕量低成本｜讀取・搜尋', ['read', 'search'], 1, '1M', '最快最便宜，適合大量逐頁抽取事實');
