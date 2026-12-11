@@ -1,9 +1,15 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.43
-   最後更新：2026-12-09
+   目前版本：v1.5.44
+   最後更新：2026-12-11
 
    版本紀錄：
+   v1.5.44 - App v2.6.185：每日提醒＋「📮 NOVA 通知」對話（對標桌面 v1.69.0；搭配新檔 nova-notify.js v1.0.0-android.1、nova-digest.js v1.0.0-android.1）：
+            ① window._novaSchedMsg（放在 window.addMessage 前面）：checkReminders 裡 AI 排程任務（技能範本重播、聯網查詢、一般、圖片）的訊息
+               改寫進通知對話（addMessage 第 7 個參數 sessionId），並補未讀數；結果、❌／⚠️ 訊息跳手機通知。設定關掉 routeSched 就照舊寫在目前的對話。
+            ② AI 自主模式的排程任務仍在目前的對話執行，另外在通知對話留一行「已啟動」提示（正在看通知對話時不留）。
+            ③ 對外 window.genMsgId（nova-notify.js 寫訊息用）。
+            ④ 對話列表：通知對話永遠排第一、改用鈴鐺圖示並顯示紅色未讀數；loadChatSession 打開通知對話時清除未讀。
    v1.5.43 - App v2.6.184：
             ① Gemini 4 Argon 已下架，換成 Gemini 4 Neon（對標桌面 v1.53.0）：_novaMigrateGeminiId 多 argon → neon，並設為 window.novaMapRetiredModel；
                啟動時把 localStorage 裡所有還存著 gemini-4-argon 的設定換成 gemini-4-neon（主聊天、研究、專家、AI 思考、簡報產生器…），目前選著 Argon 的主聊天改成 Neon；
@@ -231,10 +237,14 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.184';
+        const NOVA_APP_VERSION = '2.6.185';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.185', date: '2026-12-11', notes: [
+                '新增「☀️ 每日提醒」：到設定 → AI 自主任務 分頁最下方開啟，每天定時把 Gmail 收到的信、寄出後對方還沒回的信、你在信裡答應要做的事，以及排程管理的未完成事項整理成一則提醒並跳手機通知。只提醒、不動信箱。（App 要開著才會到點提醒；錯過時間打開 App 後 6 小時內會補上。Outlook 目前不支援）',
+                '新增「📮 NOVA 通知」對話：每日提醒、AI 排程任務的結果、主動研究的新發現都集中在這裡，永遠排在對話列表最上面，未讀數會顯示紅色數字；點手機通知直接打開這個對話。不想讓排程任務結果放進來，可以在同一張設定卡片關掉。'
+            ] },
             { v: '2.6.184', date: '2026-12-09', notes: [
                 'Gemini 4 Argon 已下架，模型清單改成 Gemini 4 Neon（沒有免費額度，需要付費方案的金鑰）；之前選 Argon 的地方會自動改用 Neon。斜線指令新增 /g4n，/g4a 也會切到 Neon。',
                 'AI 可以讀寫你的筆記：在聊天裡提到「筆記」，AI 能搜尋、讀全文、新增筆記或加內容；要改到原有內容（取代文字、改標題／標籤、整篇改寫）都會先讓你確認，改完 15 秒內可以按「↶ 復原」。不提供刪除。',
@@ -2868,6 +2878,7 @@ return html;
     if (window.novaPrivateGate && !window._novaGateOK) { var _gsid = String(sessionId); if (window.NovaPrivate && NovaPrivate.isPrivate(_gsid) && window.NovaPrivateLock && (!NovaPrivateLock.unlocked() || (NovaPrivateLock.isChatLocked && NovaPrivateLock.isChatLocked(_gsid) && _gsid !== String(appState.currentSessionId)))) { novaPrivateGate(_gsid).then(function (ok) { if (ok) { window._novaGateOK = true; try { window.loadChatSession(sessionId); } finally { window._novaGateOK = false; } } }); return; } }   // v2.6.63：私密對話需先解鎖；v1.5.24：個別上鎖的私密對話每次進入都要輸入密碼
     appState.currentSessionId = String(sessionId);
     localStorage.setItem('nova_current_session', appState.currentSessionId);
+    try { if (window.NovaNotify && NovaNotify.isNotifySid(appState.currentSessionId)) setTimeout(function () { NovaNotify.markRead(); }, 0); } catch (e) { /* v1.5.44 */ }
     
     appState.pendingAnalyzeContextId = null;
     appState.pendingAnalyzeType = '';
@@ -6241,6 +6252,7 @@ localStorage.setItem('nova_drive_url', data.drive); const el = document.getEleme
             _msgIdCounter = now > _msgIdCounter ? now : _msgIdCounter + 1;
             return _msgIdCounter;
         }
+        window.genMsgId = genMsgId;   // v1.5.44：給 nova-notify.js 用（訊息 id 不重複）
 
         // ★ NOVA: sendPrompt — 供 Canvas 執行按鈕呼叫
         // ★ 若文字包含程式碼區塊（```lang ... ```），直接送入 Canvas 執行，不經過 AI
@@ -6277,6 +6289,13 @@ localStorage.setItem('nova_drive_url', data.drive); const el = document.getEleme
             setTimeout(function() { handleSendMessage(); }, 50);
         };
 
+        // v1.5.44：AI 排程任務的訊息改寫進「📮 NOVA 通知」對話（nova-notify.js；設定裡可關掉，關掉就照舊寫在目前的對話）
+        window._novaSchedMsg = function(text, sender, model, sources, files) {
+            let sid = null;
+            try { if (window.NovaNotify && window.NovaNotify.routeSched()) sid = window.NovaNotify.ensure(); } catch (e) { sid = null; }
+            window.addMessage(text, sender, model ?? null, sources || [], files ?? null, null, sid);
+            if (sid) { try { window.NovaNotify.noteExternal(sid, text, sender, sender === 'ai' || /^(❌|⚠️)/.test(String(text || ''))); } catch (e) { /* */ } }
+        };
         window.addMessage = function(text, sender, model = null, sources = [], files = null, actionData = null, sessionId = null) {   // v2.6.23：第 7 個參數 sessionId（多專家／並行作業背景任務要貼回指定對話）
             if (!sessionId && !appState.currentSessionId) {
                 appState.currentSessionId = Date.now().toString();
@@ -12390,8 +12409,8 @@ msg.text === "請詳細描述畫面中的內容。" || msg.text === `[夾帶檔�
             // 點對話名稱載入，點按鈕不載入
             return `<div class="flex items-center rounded-xl mb-0.5 overflow-hidden ${isActive ? 'nova-chat-item-active' : 'nova-chat-item'}" style="background:${isActive ? 'rgba(71,85,105,0.35)' : 'transparent'};">
                 <div class="flex items-center gap-2 min-w-0 p-2.5 cursor-pointer" style="flex:1;overflow:hidden;background:transparent;" onclick="loadChatSession('${sid}')">
-                    <i class="ph-bold ${(window.NovaPrivate && NovaPrivate.isPrivate(sid)) ? ((window.NovaPrivateLock && NovaPrivateLock.isChatLocked && NovaPrivateLock.isChatLocked(sid)) ? 'ph-lock-simple' : 'ph-ghost') : 'ph-chat-circle'} text-base" style="flex-shrink:0;color:${isActive ? '#475569' : '#94a3b8'};"></i>
-                    <span style="font-size:0.875rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:${isActive ? '600' : '400'};color:${isActive ? '#e2e8f0' : '#94a3b8'};">${escapeHtml(title)}</span>
+                    ${(window.NovaNotify && NovaNotify.isNotifySid(sid)) ? '<i class="ph-fill ph-bell-ringing text-base" style="flex-shrink:0;color:#0ea5e9;"></i>' : ''}<i class="ph-bold ${(window.NovaNotify && NovaNotify.isNotifySid(sid)) ? 'hidden' : ''} ${(window.NovaPrivate && NovaPrivate.isPrivate(sid)) ? ((window.NovaPrivateLock && NovaPrivateLock.isChatLocked && NovaPrivateLock.isChatLocked(sid)) ? 'ph-lock-simple' : 'ph-ghost') : 'ph-chat-circle'} text-base" style="flex-shrink:0;color:${isActive ? '#475569' : '#94a3b8'};"></i>
+                    <span style="font-size:0.875rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:${isActive ? '600' : '400'};color:${isActive ? '#e2e8f0' : '#94a3b8'};">${escapeHtml(title)}</span>${window.NovaNotify ? NovaNotify.badgeHtml(sid) : ''}
                 </div>
                 <div style="display:flex;align-items:center;flex-shrink:0;background:transparent;">
                     <button onclick="openChatItemMenu('${sid}', event)" style="padding:8px;color:#64748b;background:transparent;" title="更多操作"><i class="ph-bold ph-dots-three-vertical" style="font-size:1.1rem;"></i></button>
@@ -12414,7 +12433,10 @@ msg.text === "請詳細描述畫面中的內容。" || msg.text === `[夾帶檔�
             
             if (!appState.pinnedSessions) appState.pinnedSessions = JSON.parse(localStorage.getItem('nova_pinned_sessions') || '[]');
             
+            const _nnSid = (window.NovaNotify && NovaNotify.sid()) || '';   // v1.5.44：「📮 NOVA 通知」永遠排第一
             const sessionIds = Object.keys(groups).sort((a,b) => {
+                if (_nnSid && a === _nnSid) return -1;
+                if (_nnSid && b === _nnSid) return 1;
                 const isPinnedA = appState.pinnedSessions.includes(a);
                 const isPinnedB = appState.pinnedSessions.includes(b);
                 if (isPinnedA && !isPinnedB) return -1;
@@ -19690,40 +19712,41 @@ if (t.repeatInterval && t.repeatInterval > 0) { t.alertTime += t.repeatInterval;
 
                         // 判斷任務類型：技能範本重播 / 自動化任務 vs 一般鬧鐘（v2.6.39：對標桌面版，新增 replay 與 autonomous）
                         if (t.taskType === 'replay' && t.replayFile) {
-                            addMessage(`🔁 [排程任務觸發] 正在執行技能範本：${t.replayFile}…`, 'system');
+                            window._novaSchedMsg(`🔁 [排程任務觸發] 正在執行技能範本：${t.replayFile}…`, 'system');
                             try {
                                 if (!window.NovaSkills || typeof NovaSkills.run !== 'function') {
-                                    addMessage('⚠️ 技能系統尚未就緒，無法執行技能範本', 'system');
+                                    window._novaSchedMsg('⚠️ 技能系統尚未就緒，無法執行技能範本', 'system');
                                 } else if (!NovaSkills.get(t.replayFile)) {
-                                    addMessage('❌ 找不到名為「' + t.replayFile + '」的技能範本，可能已被刪除或改名——請重新建立這個排程任務。', 'system');
+                                    window._novaSchedMsg('❌ 找不到名為「' + t.replayFile + '」的技能範本，可能已被刪除或改名——請重新建立這個排程任務。', 'system');
                                 } else {
                                     const loopCount = Math.max(1, parseInt(t.replayLoopCount) || 1);
                                     for (let li = 0; li < loopCount; li++) {
-                                        if (loopCount > 1) addMessage(`🔁 開始第 ${li + 1}/${loopCount} 輪執行...`, 'system');
+                                        if (loopCount > 1) window._novaSchedMsg(`🔁 開始第 ${li + 1}/${loopCount} 輪執行...`, 'system');
                                         const r = await NovaSkills.run(t.replayFile, {});
-                                        if (r && r.ok === false) { addMessage(`⚠️ 第 ${li + 1} 輪執行失敗，已停止後續循環`, 'system'); break; }
+                                        if (r && r.ok === false) { window._novaSchedMsg(`⚠️ 第 ${li + 1} 輪執行失敗，已停止後續循環`, 'system'); break; }
                                         if (r && r.started === 'autonomous') break;   // 自主模式是背景執行，不重複觸發
                                         if (r && r.prompt) {   // 一般（prompt）技能：交給對話模型
                                             const sres = await fetchAIResponse(r.prompt, appState.currentModel, { enableSearch: false });
                                             const stxt = typeof sres === 'string' ? sres : (sres.text || '');
-                                            addMessage(stxt ? `📊 **排程技能範本結果 [${t.replayFile}]**\n\n${stxt}` : `⚠️ 排程技能範本 [${t.replayFile}] 失敗：無法取得有效回覆。`, stxt ? 'ai' : 'system', appState.currentModel, (sres && sres.sources) || [], (sres && sres.file) || null);
+                                            window._novaSchedMsg(stxt ? `📊 **排程技能範本結果 [${t.replayFile}]**\n\n${stxt}` : `⚠️ 排程技能範本 [${t.replayFile}] 失敗：無法取得有效回覆。`, stxt ? 'ai' : 'system', appState.currentModel, (sres && sres.sources) || [], (sres && sres.file) || null);
                                         }
                                     }
                                 }
-                            } catch (e) { addMessage('❌ 執行技能範本失敗：' + (e.message || e), 'system'); }
+                            } catch (e) { window._novaSchedMsg('❌ 執行技能範本失敗：' + (e.message || e), 'system'); }
                         } else if ((t.isAutoTask && t.taskQuery) || (t.isAutoSearch && t.searchQuery)) {
                             const query = t.taskQuery || t.searchQuery;
                             const taskType = t.taskType || 'general'; // 'image' | 'search' | 'general' | 'autonomous'
-                            if (taskType !== 'autonomous') addMessage(`🔄 [排程任務觸發] 正在為您執行：${query}…`, 'system');
+                            if (taskType !== 'autonomous') window._novaSchedMsg(`🔄 [排程任務觸發] 正在為您執行：${query}…`, 'system');
                             try {
                                 if (taskType === 'autonomous') {
                                     addMessage(`🤖 [排程任務觸發] 啟動 AI 自主任務：${query}`, 'system');
+                                    if (window.NovaNotify && window.NovaNotify.routeSched() && !window.NovaNotify.isNotifySid(appState.currentSessionId)) { try { window._novaSchedMsg(`🤖 排程任務「${query}」已在目前的對話啟動自主模式（AI 自主任務會在你正在看的對話裡一步步執行）。`, 'system'); } catch (e) { /* */ } }   // v1.5.44
                                     if (window.novaAutoTask && typeof window.novaAutoTask.run === 'function') window.novaAutoTask.run(query);
                                     else addMessage('⚠️ 自主任務引擎尚未載入，這次排程未執行。', 'system');
                                 } else if (taskType === 'image') {
                                     // ── 生成圖片：依序嘗試正確的圖像 API ─────────────────────
                                     // 順序：Grok Image Pro → Grok Image → Gemini 2.5 Flash-Image → Gemini 3.1 Flash-Image
-                                    addMessage(`🎨 排程任務「${query}」：呼叫 AI 圖像生成…`, 'system');
+                                    window._novaSchedMsg(`🎨 排程任務「${query}」：呼叫 AI 圖像生成…`, 'system');
                                     const GROK_PROXY = 'https://grokcaller.kirishimatoka00.workers.dev/';
                                     const GROK_IMG_API = 'https://api.x.ai/v1/images/generations';
                                     let imgDataUrl = null;
@@ -19787,10 +19810,10 @@ if (t.repeatInterval && t.repeatInterval > 0) { t.alertTime += t.repeatInterval;
 
                                     if (imgDataUrl) {
                                         const imgFileObj = { category: 'image', data: imgDataUrl, name: `schedule_image_${Date.now()}.png` };
-                                        addMessage(`🖼️ **排程圖片生成完成 [${query}]**`, 'ai', 'gemini', [], imgFileObj);
+                                        window._novaSchedMsg(`🖼️ **排程圖片生成完成 [${query}]**`, 'ai', 'gemini', [], imgFileObj);
                                         if(appState.autoTTS) speakText(`排程圖片任務完成：${query}`);
                                     } else {
-                                        addMessage(`⚠️ 排程圖片任務 [${query}] 失敗：所有圖像 API（Grok Image Pro / Grok Image / Gemini 2.5 Flash-Image / Gemini 3.1 Flash-Image）均無法回傳圖片，請確認 API Key 設定。`, 'system');
+                                        window._novaSchedMsg(`⚠️ 排程圖片任務 [${query}] 失敗：所有圖像 API（Grok Image Pro / Grok Image / Gemini 2.5 Flash-Image / Gemini 3.1 Flash-Image）均無法回傳圖片，請確認 API Key 設定。`, 'system');
                                     }
 
                                 } else if (taskType === 'search') {
@@ -19799,10 +19822,10 @@ if (t.repeatInterval && t.repeatInterval > 0) { t.alertTime += t.repeatInterval;
                                     let res = await fetchAIResponse(searchPrompt, appState.currentModel, { enableSearch: true });
                                     let finalOutputText = typeof res === 'string' ? res : (res.text || '(無文字)');
                                     if (finalOutputText && finalOutputText !== '(無文字)') {
-                                        addMessage(`📊 **排程聯網查詢結果 [${query}]**\n\n${finalOutputText}`, 'ai', appState.currentModel, res.sources || [], res.file || null);
+                                        window._novaSchedMsg(`📊 **排程聯網查詢結果 [${query}]**\n\n${finalOutputText}`, 'ai', appState.currentModel, res.sources || [], res.file || null);
                                         if(appState.autoTTS) speakText(`排程聯網查詢完畢：${query}`);
                                     } else {
-                                        addMessage(`⚠️ 排程聯網查詢 [${query}] 失敗：無法取得有效回覆。`, 'system');
+                                        window._novaSchedMsg(`⚠️ 排程聯網查詢 [${query}] 失敗：無法取得有效回覆。`, 'system');
                                     }
 
                                 } else {
@@ -19810,14 +19833,14 @@ if (t.repeatInterval && t.repeatInterval > 0) { t.alertTime += t.repeatInterval;
                                     let res = await fetchAIResponse(query, appState.currentModel, { enableSearch: false });
                                     let finalOutputText = typeof res === 'string' ? res : (res.text || '(無文字)');
                                     if (finalOutputText && finalOutputText !== '(無文字)') {
-                                        addMessage(`📊 **排程任務結果 [${query}]**\n\n${finalOutputText}`, 'ai', appState.currentModel, res.sources || [], res.file || null);
+                                        window._novaSchedMsg(`📊 **排程任務結果 [${query}]**\n\n${finalOutputText}`, 'ai', appState.currentModel, res.sources || [], res.file || null);
                                         if(appState.autoTTS) speakText(`排程任務執行完畢：${query}`);
                                     } else {
-                                        addMessage(`⚠️ 排程任務 [${query}] 失敗：無法取得有效回覆。`, 'system');
+                                        window._novaSchedMsg(`⚠️ 排程任務 [${query}] 失敗：無法取得有效回覆。`, 'system');
                                     }
                                 }
                             } catch (e) {
-                                addMessage(`⚠️ 排程任務異常：${e.message}`, 'system');
+                                window._novaSchedMsg(`⚠️ 排程任務異常：${e.message}`, 'system');
                             }
                         } else {
                             // 原有的一般鬧鐘彈窗與音效邏輯

@@ -1,0 +1,173 @@
+/*
+  ════════════════════════════════════════════════════════════════
+  nova-notify.js — 「📮 NOVA 通知」專屬對話（手機版）：NOVA 自己發出的訊息與通知都集中在這裡
+  ════════════════════════════════════════════════════════════════
+  目前版本：v1.0.0-android.1（對標桌面 nova-notify.js v1.0.0）
+  最後更新：2026-12-11
+
+  版本紀錄：
+  v1.0.0-android.1 - App v2.6.185。新檔，移植桌面 nova-notify.js v1.0.0（搭配 nova-digest.js v1.0.0-android.1、nova-app-main.js v1.5.44、
+           nova-proactive-research.js v1.0.1）。
+           ① 固定一個對話「📮 NOVA 通知」（第一次用到時建立，只幫你釘選一次，永遠排在對話列表最上面；被刪掉的話下次有通知會自動再建）。
+              共用出口 NovaNotify.post({ source, title, body, level, os, osBody, sources })：寫進這個對話（以「📮 NOVA 通知」的身分顯示，
+              不經過 addMessage，所以不會順便推 Telegram、不觸發聊天記憶摘要），沒在看這個對話時累計未讀數（對話列表上的紅色數字），
+              並依設定跳手機通知。
+           ② routeSched()：給主程式判斷「AI 排程任務的結果」要不要改寫到通知對話（預設要）；noteExternal() 給用 addMessage 寫進
+              通知對話的呼叫端補上未讀數與手機通知。
+           ③ 與桌面的差異：系統通知改用 Capacitor LocalNotifications（通知編號 9100～9399，不跟排程提醒 8000～8998、主動研究 7300～7899 撞號）；
+              點通知會打開 NOVA 並切到「📮 NOVA 通知」對話（桌面的 Tauri 通知做不到）。手機沒有常駐大腦，所以沒有「收件匣鏡像」，
+              mirrorBrain 設定保留但不使用；主動研究的新進展改由 nova-proactive-research.js 直接 post 進來。
+           ④ 設定存 localStorage nova_notify_settings（os 手機通知、routeSched 排程任務結果），對話 id 存 nova_notify_sid、未讀數存 nova_notify_unread。
+              設定介面在 nova-digest.js 的卡片裡。
+           【限制】只在 NOVA 開著（或還在背景執行）時運作；App 完全關閉時不會產生新通知。
+  ════════════════════════════════════════════════════════════════
+*/
+(function () {
+    'use strict';
+    if (window.NovaNotify) return;
+
+    var K_SID = 'nova_notify_sid', K_UNREAD = 'nova_notify_unread', K_SET = 'nova_notify_settings', K_PIN = 'nova_notify_pinned_once';
+    var TITLE = '📮 NOVA 通知';
+    var SRC_LABEL = { digest: '每日提醒', proactive: '主動研究', sched: 'AI 排程任務', goal: '長期目標', mail: '信件提醒', system: 'NOVA' };
+    var DEF = { os: true, mirrorBrain: true, routeSched: true };
+    var NOTIF_BASE = 9100, NOTIF_SPAN = 300;
+    var lsGet = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
+    var lsSet = function (k, v) { try { localStorage.setItem(k, v); } catch (e) { /* 空間不足就不存 */ } };
+
+    function settings() {
+        var s = {};
+        try { s = JSON.parse(lsGet(K_SET) || '{}') || {}; } catch (e) { s = {}; }
+        return { os: s.os !== false, mirrorBrain: s.mirrorBrain !== false, routeSched: s.routeSched !== false };
+    }
+    function setSetting(k, v) {
+        if (!(k in DEF)) return;
+        var s = settings(); s[k] = !!v; lsSet(K_SET, JSON.stringify(s));
+        if (k === 'os' && v) askPermission();
+    }
+
+    function sid() { return lsGet(K_SID) || ''; }
+    function isNotifySid(x) { var s = sid(); return !!s && String(x) === s; }
+
+    function ensure() {
+        var s = sid();
+        if (!s) { s = String(Date.now()) + String(Math.floor(Math.random() * 90 + 10)); lsSet(K_SID, s); }
+        try {
+            appState.chatTitles = appState.chatTitles || {};
+            if (!appState.chatTitles[s]) {
+                appState.chatTitles[s] = TITLE;
+                lsSet('nova_chat_titles', JSON.stringify(appState.chatTitles));
+            }
+            if (!appState.pinnedSessions) appState.pinnedSessions = JSON.parse(lsGet('nova_pinned_sessions') || '[]');
+            if (lsGet(K_PIN) !== s && appState.pinnedSessions.indexOf(s) < 0) {   // 只幫你釘一次；你自己取消釘選就尊重你的選擇（仍會排在最上面）
+                appState.pinnedSessions.push(s);
+                lsSet('nova_pinned_sessions', JSON.stringify(appState.pinnedSessions));
+            }
+            lsSet(K_PIN, s);
+        } catch (e) { /* appState 還沒好：下次再補 */ }
+        return s;
+    }
+
+    function unread() { var n = parseInt(lsGet(K_UNREAD) || '0', 10); return isFinite(n) && n > 0 ? n : 0; }
+    function setUnread(n) { lsSet(K_UNREAD, String(Math.max(0, n | 0))); }
+    function viewing() {
+        try { return isNotifySid(appState.currentSessionId) && !document.hidden; } catch (e) { return false; }
+    }
+    function bump() { if (!viewing()) setUnread(unread() + 1); }
+    function markRead() { if (unread()) { setUnread(0); try { if (typeof window.renderChatHistoryList === 'function') window.renderChatHistoryList(); } catch (e) { /* */ } } }
+
+    function badgeHtml(x) {
+        if (!isNotifySid(x)) return '';
+        var n = unread();
+        return n ? '<span class="nova-notify-badge" title="' + n + ' 則未讀通知">' + (n > 99 ? '99+' : n) + '</span>' : '';
+    }
+
+    var plain = function (t) { return String(t || '').replace(/```[\s\S]*?```/g, ' ').replace(/[*_`>#|]/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim(); };
+
+    function LN() { return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications; }
+    async function askPermission() { try { var ln = LN(); if (ln && ln.requestPermissions) await ln.requestPermissions(); } catch (e) { /* */ } }
+    var nSeq = 0;
+    async function osNotify(title, body) {
+        if (!settings().os) return false;
+        try {
+            var ln = LN();
+            if (ln) {
+                var id = NOTIF_BASE + ((Date.now() / 1000 | 0) + (nSeq++)) % NOTIF_SPAN;
+                await ln.schedule({ notifications: [{ id: id, title: String(title).slice(0, 120), body: String(body || '點開 NOVA 查看').slice(0, 240),
+                    largeBody: String(body || '').slice(0, 1500), schedule: { at: new Date(Date.now() + 800), allowWhileIdle: true }, extra: { novaNotify: 1 } }] });
+                return true;
+            }
+            if (typeof Notification !== 'undefined' && Notification.permission === 'granted') { new Notification(String(title).slice(0, 120), { body: String(body || '').slice(0, 240) }); return true; }
+        } catch (e) { /* 通知失敗不影響寫進對話 */ }
+        return false;
+    }
+
+    function fmtNow() {
+        var d = new Date(), p = function (n) { return String(n).padStart(2, '0'); };
+        return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    }
+
+    function post(o) {
+        o = o || {};
+        var s = ensure();
+        var src = String(o.source || 'system');
+        var title = String(o.title || SRC_LABEL[src] || '通知').slice(0, 160);
+        var body = String(o.body || '').slice(0, 30000);
+        var text = '**' + title + '**' + (body ? '\n\n' + body : '') + '\n\n*— ' + (SRC_LABEL[src] || src) + '・' + fmtNow() + '*';
+        var msg = null;
+        try {
+            msg = { id: (typeof window.genMsgId === 'function' ? window.genMsgId() : Date.now()), sessionId: s, text: text, sender: 'ai',
+                model: (window.appState && appState.currentModel) || 'gemini', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                sources: Array.isArray(o.sources) ? o.sources : [], files: [], actionData: null,
+                speaker: { icon: '📮', color: '#0ea5e9', name: 'NOVA 通知', role: SRC_LABEL[src] || '' }, novaNotify: { source: src, level: o.level || 'normal', at: Date.now() } };
+            appState.messages.push(msg);
+            if (typeof window.saveToDB === 'function') window.saveToDB('messages', msg);
+            if (typeof window.scheduleEmergencyBackup === 'function') window.scheduleEmergencyBackup();
+            bump();
+            if (String(appState.currentSessionId) === s && typeof window.renderMessages === 'function') window.renderMessages();
+            if (typeof window.renderChatHistoryList === 'function') window.renderChatHistoryList();
+        } catch (e) { console.warn('[NovaNotify] 寫入通知對話失敗：', e); }
+        if (o.os !== false) osNotify(title, o.osBody || plain(body).slice(0, 200));
+        return msg;
+    }
+
+    function noteExternal(x, text, sender, os) {
+        if (!isNotifySid(x)) return;
+        bump();
+        try { if (typeof window.renderChatHistoryList === 'function') window.renderChatHistoryList(); } catch (e) { /* */ }
+        if (os) { var t = plain(text); osNotify(t.slice(0, 60) || TITLE, t.slice(60, 260)); }
+    }
+
+    function routeSched() { return settings().routeSched; }
+
+    function open() {
+        var s = ensure();
+        try { if (typeof window.loadChatSession === 'function') window.loadChatSession(s); } catch (e) { /* */ }
+        markRead();
+        try { if (typeof window.switchTab === 'function') window.switchTab('dashboard'); } catch (e) { /* */ }
+    }
+
+    document.addEventListener('visibilitychange', function () { if (viewing()) markRead(); });
+
+    // 點手機通知 → 打開通知對話
+    (function hookTap() {
+        var n = 0, t = setInterval(function () {
+            var ln = LN();
+            if (ln && ln.addListener) {
+                clearInterval(t);
+                try { ln.addListener('localNotificationActionPerformed', function (ev) { try { var ex = ev && ev.notification && ev.notification.extra; if (ex && ex.novaNotify) setTimeout(open, 300); } catch (e) { /* */ } }); } catch (e) { /* */ }
+            } else if (++n > 20) clearInterval(t);
+        }, 500);
+    })();
+
+    try {
+        var st = document.createElement('style');
+        st.textContent = '.nova-notify-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;margin-left:6px;border-radius:999px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;flex-shrink:0}';
+        (document.head || document.documentElement).appendChild(st);
+    } catch (e) { /* */ }
+
+    window.NovaNotify = {
+        VERSION: '1.0.0-android.1', TITLE: TITLE, sid: sid, ensure: ensure, isNotifySid: isNotifySid, post: post, noteExternal: noteExternal, osNotify: osNotify,
+        unread: unread, markRead: markRead, badgeHtml: badgeHtml, open: open, routeSched: routeSched,
+        settings: settings, setSetting: setSetting, _t: { plain: plain }
+    };
+})();

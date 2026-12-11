@@ -1,7 +1,8 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-proactive-research.js — NOVA Android「主動研究（唯讀）」（跟 index.html 放同一個資料夾 www/）
-   版本：v1.0.0
+   版本：v1.0.1
    版本紀錄（只記這個檔案自己的變更）：
+   v1.0.1 - App v2.6.185。有新進展發通知時，同時放一份（含建議動作與來源）進「📮 NOVA 通知」對話（nova-notify.js；不重複跳手機通知）。
    v1.0.0 - App v2.6.156。新檔，移植桌面 nova-proactive.js v1.0.0（desktop-patch v3.135.0；借鑑 OpenAI dots 的分級：背景只做「唯讀」研究，
             任何會動到帳號、檔案或對外送出的事都留給你決定）。手機原本的 nova-proactive.js 是「AI 主動說話」，所以這裡另開新檔，
             全域名稱用 window.NovaProactiveResearch（不和 window.NovaProactive 衝突）；資料存 localStorage nova_proactive_v1（和桌面同名、同格式）。
@@ -21,7 +22,7 @@
 (function () {
     'use strict';
     if (window.NovaProactiveResearch) return;
-    var VERSION = '1.0.0';
+    var VERSION = '1.0.1';
     var LS = 'nova_proactive_v1';
     var RANK = { low: 1, medium: 2, high: 3 };
     var ZH = { low: '低', medium: '中', high: '高' };
@@ -132,6 +133,11 @@
                 toast(title, 6000);
             }
         } catch (e) { console.warn('[NovaProactiveResearch] 通知失敗', e); toast(title, 6000); }
+        try {   // v1.0.1：同時放一份進「📮 NOVA 通知」對話（不另外跳手機通知，上面已經跳過）
+            if (window.NovaNotify) window.NovaNotify.post({ source: 'proactive', title: title, os: false, sources: r.sources || [],
+                body: (body || '') + (r.actions && r.actions.length ? '\n\n**建議動作**（不會自動執行；要做請到 設定 → AI 自主任務 → 主動研究 按「▶ 交給自主任務」）：\n' + r.actions.map(function (a) { return '- ' + (a.title ? a.title + '：' : '') + a.goal; }).join('\n') : '')
+                    + '\n\n（重要程度：' + ZH[r.importance] + '）' });
+        } catch (e) { /* 通知對話失敗不影響主動研究 */ }
         if (r.importance === 'high' && d.tgHigh && typeof window.pushToTelegram === 'function') {
             var tg = title + '\n\n' + body
                 + (r.actions.length ? '\n\n建議動作（不會自動執行；要做請到 NOVA 設定 → AI 自主任務 → 主動研究 按「▶ 交給自主任務」）：\n' + r.actions.map(function (a) { return '→ ' + (a.title ? a.title + '：' : '') + a.goal; }).join('\n') : '')
