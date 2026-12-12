@@ -14,6 +14,8 @@ import com.getcapacitor.BridgeWebChromeClient;
 
 /*
  * 版本紀錄（本檔）
+ *   v2.6.186 2026-12-12  註冊 NovaAwayPlugin（App 關掉時的每日提醒與需要你注意）；從它的通知點開時（Intent 帶 nova_open_notify）記下，
+ *                        JS 取回結果時打開「📮 NOVA 通知」對話。需重新打包 APK 才生效。
  *   v2.6.149 2026-11-18  註冊 NovaLocPlugin（原生定位，修右上角定位／天氣一直沒反應）。需重新打包 APK 才生效。
  *   v2.6.145 2026-11-16  常駐背景＋語音喚醒：註冊 NovaWakePlugin；onStart／onStop 告訴 NovaWakeService 畫面是否在前景（前景時服務讓出麥克風）；
  *                        回到前景時若有開常駐／喚醒就（重新）啟動服務（Android 14+ 需在前景啟動才拿得到背景麥克風）；
@@ -43,10 +45,12 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NovaProactivePlugin.class);   // v2.6.101：AI 主動說話
         registerPlugin(NovaWakePlugin.class);   // v2.6.145：常駐背景＋語音喚醒
         registerPlugin(NovaLocPlugin.class);   // v2.6.149：原生定位（右上角地點／天氣、TravelAgent）
+        registerPlugin(NovaAwayPlugin.class);   // v2.6.186：App 關掉時的每日提醒與需要你注意
         super.onCreate(savedInstanceState);
         NovaWake.activity = new java.lang.ref.WeakReference<>(this);   // v2.6.145
         handleWakeIntent(getIntent());   // v2.6.145
         NovaProactive.saveLaunch(this, getIntent() == null ? null : getIntent().getStringExtra(NovaProactive.EXTRA_OPEN));   // v2.6.101：從主動訊息通知點開時，記下要切換的對話
+        if (getIntent() != null && getIntent().getBooleanExtra(NovaAway.EXTRA_OPEN, false)) NovaAway.setOpenNotify(this);   // v2.6.186：從背景提醒的通知點開時，打開通知對話
         try { getWindow().setNavigationBarColor(android.graphics.Color.parseColor("#131a24")); } catch (Exception e) { /* 之後由 JS 依主題設定 */ }   // v2.6.67：啟動預設深色導覽列；v2.6.133：#020617→#131a24（B 案黑夜背景，與 App 同色）
 
         // ★ Step 1：App 啟動時主動請求所有必要的 Android 系統權限
@@ -81,6 +85,7 @@ public class MainActivity extends BridgeActivity {
     protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent);
         NovaProactive.saveLaunch(this, intent == null ? null : intent.getStringExtra(NovaProactive.EXTRA_OPEN));
+        if (intent != null && intent.getBooleanExtra(NovaAway.EXTRA_OPEN, false)) NovaAway.setOpenNotify(this);   // v2.6.186
         handleWakeIntent(intent);   // v2.6.145
     }
 

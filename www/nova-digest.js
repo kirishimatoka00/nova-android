@@ -2,10 +2,28 @@
   ════════════════════════════════════════════════════════════════
   nova-digest.js — 每日提醒（手機版）：收到的信＋寄出的信＋排程管理未完成事項，定時整理成一則提醒
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.0.0-android.1（對標桌面 nova-digest.js v1.0.0）
-  最後更新：2026-12-11
+  目前版本：v1.1.0-android.1（對標桌面 nova-digest.js v1.1.0）
+  最後更新：2026-12-12
 
   版本紀錄：
+  v1.1.0-android.1 - App v2.6.186。「需要你注意」＋App 關掉時也能提醒（使用者要求：像 Claude Duet 一樣沒事不吵、有事才找你，且 App 關掉也能跑；
+           對標桌面 v1.1.0；搭配 nova-desk.js v1.0.0-android.1、nova-notify.js v1.1.0-android.1、原生 NovaAway.java〔★ 要重新編譯 APK〕）。
+           ① 需要你注意（預設開，每 3 小時，只在 08:00–22:00；間隔 2／3／4／6 小時與時段都可改）：看上次檢查之後的新信（略過廣告／社群分類）、
+              接下來 3 小時的 Google 行事曆行程（有「行事曆」授權才看）、排程管理裡 3 小時內到期或已逾期的待辦。沒有新東西就不呼叫 AI。
+              AI 分三級：now 現在就要知道（寫進通知對話、跳手機通知，並推到 Telegram——可關）；later 不急（留到下一次每日提醒，
+              每日提醒會多一段「📌 之前累積的次要事項」）；ignore 不用管。同一封信、同一個行程只提醒一次（nova_triage_seen）。
+              AI 失敗時，重要的信、即將開始的行程、已逾期的待辦直接當 now，其餘放 later。通知對話上方的「🔎 檢查需要注意的事」可手動跑。
+              （純邏輯 triageCandidates／triagePrompt／triageDue／inHours 逐字照桌面；手機沒有「等你決定」與長期目標，所以沒有必報項目。）
+           ② App 關掉時也能跑（新 APK 才有原生外掛 NovaAway；舊 APK 照舊只在 App 開著時跑）：App 進背景時把設定、上次執行的狀態、
+              未完成事項的清單與 Gmail／Gemini／Telegram 的連線資料交給原生端；原生端用鬧鐘＋系統排程工作（JobScheduler，有網路才跑）在
+              每日提醒時間與「需要你注意」的檢查時間醒來，自己讀 Gmail（收件匣、寄件備份與對方是否已回）、Google 行事曆，呼叫 Gemini 整理，
+              發手機通知（可推 Telegram）。結果先放在原生端，下次打開 App 時寫進「📮 NOVA 通知」對話（不再重複跳通知），並合併已提醒過的項目。
+              App 在前景時原生端不跑（由這裡跑）；App 在背景但還活著時，這裡的計時器暫停，交給原生端，避免重複。
+              設定卡片多一段「📴 App 關掉時」：開關、狀態（精確鬧鐘、電池不限制、下次時間、上次結果）與兩個系統設定捷徑。
+           ③ gmailDigest() 多 opts.noSent（「需要你注意」只看收件匣）。
+           【限制】手機重新開機後要等鬧鐘重新排（開機廣播會處理）；省電模式或廠商的背景限制可能讓時間延後；原生端的每日提醒用的是信件摘要
+           （snippet）而不是全文，「答應要做的事」可能比 App 開著時少。連線資料（Google 更新權杖、Gemini 金鑰、Telegram 權杖）存在 App 私有的
+           SharedPreferences（跟 App 內的 localStorage 同樣只有 NOVA 讀得到）；關掉「App 關掉時」就會清掉。
   v1.0.0-android.1 - App v2.6.185。新檔，移植桌面 nova-digest.js v1.0.0（排程判斷、整理規則、提示詞、不經 AI 的條列版與桌面相同）。
            與桌面版的差異：
            ① 只有 Gmail（使用者的 Outlook 是公司信箱，手機不串；之後若由電腦轉傳再另外處理）。信件不經 Python 引擎，
@@ -36,7 +54,8 @@
     var CATCHUP_H = 6;
 
     var DEF = { enabled: false, times: ['08:30'], freq: 'daily', days: [1, 2, 3, 4, 5], mail: 'gmail',
-        inbox: true, follow: true, followDays: 3, commit: true, sentSum: true, todos: true, catchup: true };
+        inbox: true, follow: true, followDays: 3, commit: true, sentSum: true, todos: true, catchup: true,
+        triOn: true, triEvery: 3, triFrom: '08:00', triTo: '22:00', triTg: true, away: true };   // v1.1.0 需要你注意＋App 關掉時
 
     // ───────────── 純邏輯 ─────────────
     function normTimes(v) {
@@ -62,7 +81,9 @@
         d.days = (Array.isArray(d.days) ? d.days : []).map(Number).filter(function (x) { return x >= 0 && x <= 6; });
         d.mail = d.mail === 'none' ? 'none' : 'gmail';   // 手機版只有 Gmail（桌面存的 outlook／both 一律當 Gmail）
         var fd = parseInt(d.followDays, 10); d.followDays = isFinite(fd) ? Math.max(1, Math.min(fd, 14)) : 3;
-        ['inbox', 'follow', 'commit', 'sentSum', 'todos', 'catchup'].forEach(function (k) { d[k] = !!d[k]; });
+        ['inbox', 'follow', 'commit', 'sentSum', 'todos', 'catchup', 'triOn', 'triTg', 'away'].forEach(function (k) { d[k] = !!d[k]; });
+        d.triEvery = [2, 3, 4, 6].indexOf(+d.triEvery) >= 0 ? +d.triEvery : 3;
+        d.triFrom = normTimes([d.triFrom])[0] || '08:00'; d.triTo = normTimes([d.triTo])[0] || '22:00';
         return d;
     }
     function load() { try { return norm(JSON.parse(lsGet(LS) || '{}')); } catch (e) { return norm({}); } }
@@ -154,6 +175,7 @@
         if (st.commit) secs.push('### 🤝 你答應要做的事 —— 從「你寄出的信」找出你承諾要做的事（例如「我週五前寄給你」），寫出事項、對象、期限（信裡有的話），只列明確的承諾');
         if (st.sentSum) secs.push('### 📤 昨天寄出 —— 用 1～4 行概括昨天寄了哪些信');
         if (st.todos) secs.push('### ✅ 未完成事項 —— 排程管理裡還沒完成的事項，逾期的放前面並標「已逾期」');
+        if (data.later && data.later.length) secs.push('### 📌 之前累積的次要事項 —— 「之前累積的次要事項」是這段時間檢查時判斷不急的事，挑還值得注意的列出（最多 6 項），已經過時或重複的略過');
         secs.push('### 🎯 今天建議先做 —— 綜合以上，最多 3 件，最重要的放第一');
         parts.push(secs.map(function (s, i) { return (i + 1) + '. ' + s; }).join('\n'));
         if (errs.length) parts.push('資料讀取問題（在最後用一行提醒使用者）：' + errs.join('；'));
@@ -163,6 +185,7 @@
         if (st.commit) payload['你寄出的信'] = data.sentAll.slice(0, 30);
         if (st.sentSum) payload['昨天寄出'] = data.sentY.map(function (x) { return { to: x.to, subject: x.subject, at: x.at }; });
         if (st.todos) payload['未完成事項'] = data.todos;
+        if (data.later && data.later.length) payload['之前累積的次要事項'] = data.later;   // ★ v1.1.0
         parts.push('資料（JSON）：\n' + JSON.stringify(payload));
         return parts.join('\n\n');
     }
@@ -248,7 +271,8 @@
                 important: p.labels.indexOf('IMPORTANT') >= 0, snippet: p.snippet, body: p.body, attachments: p.attachments };
         });
         var sent = [];
-        if (Date.now() < deadline) {
+        if (opts.noSent) { /* 「需要你注意」只看收件匣 */ }
+        else if (Date.now() < deadline) {
             var sIds = await ids('SENT', now.getTime() - sentDays * 86400000);
             var r2 = await pool(sIds, 6, async function (id) { return parseMsg(await gget(BASEU + 'messages/' + id + '?format=full'), bodyChars); }, deadline);
             if (r2.cut) truncated = true;
@@ -329,6 +353,7 @@
             mails.forEach(function (m) { if (m.truncated) errs.push('Gmail 信件太多，這次只看了一部分'); });
             if (needMail && !mails.length && !st.todos) throw new Error(errs.join('；'));
             var data = buildData(st, mails, (window.appState && appState.todos) || [], now);
+            var laterNow = laterList(); data.later = laterNow.slice(-20).map(function (x) { return x.line; });   // v1.1.0
             var body, viaAI = true;
             try { body = await summarize(buildPrompt(st, data, errs, now, slot || '手動')); }
             catch (e) { viaAI = false; body = fallbackText(st, data, errs.concat(['AI 整理失敗（' + String((e && e.message) || e).slice(0, 80) + '），以下是原始條列'])); }
@@ -339,6 +364,7 @@
             if (window.NovaNotify) window.NovaNotify.post({ source: 'digest', title: title, body: body, osBody: osBody });
             else if (typeof window.addMessage === 'function') window.addMessage('**' + title + '**\n\n' + body, 'ai');
             if (!manual || !lastAt) lsSet(K_LAST_AT, String(now.getTime()));
+            if (laterNow.length) { var keep = laterList().filter(function (x) { return x.at > now.getTime(); }); lsSet(K_LATER, JSON.stringify(keep)); }   // 已放進這次提醒的次要事項清掉
             S.lastErr = '';
             return { ok: true, viaAI: viaAI, errors: errs };
         } catch (e) {
@@ -349,24 +375,231 @@
 
     function getLast() { try { return JSON.parse(lsGet(K_LAST) || '{}') || {}; } catch (e) { return {}; } }
     async function tick() {
-        var st = load();
-        if (!st.enabled || S.busy) return;
-        var now = new Date(), last = getLast(), today = dayKey(now);
-        var r = dueSlots(st, now, last);
-        if (r.skip.length) { r.skip.forEach(function (t) { last[t] = today; }); lsSet(K_LAST, JSON.stringify(last)); }
-        if (!r.run) return;
-        if (Date.now() - S.lastTry < 5 * 60000) return;   // 失敗後 5 分鐘再試（手動執行不算）
-        S.lastTry = Date.now();
-        var res = await run(r.run, false);
-        if (res && res.ok) { last = getLast(); last[r.run] = today; lsSet(K_LAST, JSON.stringify(last)); }
-        renderSettings();
+        if (awayActive() && document.hidden) return;   // v1.1.0：App 在背景時交給原生端（NovaAway），避免兩邊都跑
+        var st = load(), now = new Date();
+        if (st.enabled && !S.busy) {
+            var last = getLast(), today = dayKey(now);
+            var r = dueSlots(st, now, last);
+            if (r.skip.length) { r.skip.forEach(function (t) { last[t] = today; }); lsSet(K_LAST, JSON.stringify(last)); }
+            if (r.run && Date.now() - S.lastTry >= 5 * 60000) {   // 失敗後 5 分鐘再試（手動執行不算）
+                S.lastTry = Date.now();
+                var res = await run(r.run, false);
+                if (res && res.ok) { last = getLast(); last[r.run] = today; lsSet(K_LAST, JSON.stringify(last)); syncAway(); }
+                renderSettings();
+                return;   // 一次 tick 只做一件事
+            }
+        }
+        // v1.1.0：需要你注意
+        if (!S.busy && !T.busy && triageDue(st, now) && Date.now() - T.lastTry >= 10 * 60000) {
+            T.lastTry = Date.now();
+            await triage(false);
+            syncAway();
+            renderSettings();
+        }
     }
     function start() {
         if (S.timer) return;
         S.timer = setInterval(tick, 30000);
-        setTimeout(tick, 20000);
-        document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') setTimeout(tick, 3000); });   // 手機：回到前景就檢查
+        setTimeout(function () { pullAway().then(tick); }, 20000);
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'visible') setTimeout(function () { pullAway().then(tick); }, 1500);   // 手機：回到前景先取回原生端的結果再檢查
+            else syncAway();   // 進背景：把最新狀態交給原生端
+        });
     }
+
+    // ════════════════ v1.1.0：需要你注意（定期判斷，三級；純邏輯照桌面） ════════════════
+    var K_TRI_LAST = 'nova_triage_last', K_TRI_SEEN = 'nova_triage_seen', K_LATER = 'nova_digest_later';
+    var T = { busy: false, lastTry: 0, lastErr: '', lastNote: '' };
+    function inHours(st, d) {
+        var m = d.getHours() * 60 + d.getMinutes();
+        var a = st.triFrom.split(':'), b = st.triTo.split(':');
+        var s0 = +a[0] * 60 + +a[1], s1 = +b[0] * 60 + +b[1];
+        return s0 <= s1 ? (m >= s0 && m < s1) : (m >= s0 || m < s1);
+    }
+    function seenList() { try { var a = JSON.parse(lsGet(K_TRI_SEEN) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+    function laterList() { try { var a = JSON.parse(lsGet(K_LATER) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+    // Google 行事曆：接下來 hours 小時（含 10 分鐘前開始的）；沒有「行事曆」授權就回空陣列
+    async function fetchEvents(hours) {
+        var G = window.NovaGoogle;
+        if (!G || !G._connected || !G._connected() || (G._has && !G._has('calendar'))) return [];
+        var now = Date.now(), t0 = new Date(now - 10 * 60000).toISOString(), t1 = new Date(now + hours * 3600000).toISOString();
+        var j = await gget('https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=30&timeMin=' + encodeURIComponent(t0) + '&timeMax=' + encodeURIComponent(t1));
+        return (j.items || []).map(function (e) {
+            var st0 = (e.start && (e.start.dateTime || e.start.date)) || '';
+            return { id: e.id, summary: e.summary || '（無標題）', start: st0, all_day: !!(e.start && e.start.date && !e.start.dateTime), location: e.location || '' };
+        });
+    }
+    // 收集候選（純邏輯可測：給 mails/events/desk/todos，回傳候選與必報）
+    function triageCandidates(o) {
+        var seen = o.seen || [], now = o.now || new Date(), cand = [], must = [];
+        var has = function (k) { return seen.indexOf(k) >= 0; };
+        (o.mails || []).forEach(function (m) {
+            (m.inbox || []).forEach(function (x) {
+                var k = 'm:' + (x.id || x.subject);
+                if (has(k)) return;
+                if (o.since && new Date(x.received).getTime() < o.since - 60000) return;
+                if (AD_CATS.indexOf(x.category) >= 0) return;
+                cand.push({ key: k, kind: '信件', from: x.from, subject: x.subject, at: md(x.received), important: !!x.important, text: clip(stripQuoted(x.body || x.snippet), 300) });
+            });
+        });
+        (o.events || []).forEach(function (e) {
+            var k = 'e:' + (e.id || e.summary) + '@' + e.start;
+            if (has(k)) return;
+            var t = new Date(e.start).getTime();
+            if (isNaN(t) || e.all_day) return;
+            var mins = Math.round((t - now.getTime()) / 60000);
+            if (mins < -10 || mins > o.calHours * 60) return;
+            cand.push({ key: k, kind: '行程', subject: e.summary, at: md(e.start), in_min: mins, place: e.location || '' });
+        });
+        var d = o.desk || { approvals: [], waitingGoals: [] };
+        (d.approvals || []).forEach(function (a, i) {
+            var k = 'a:' + a.id; if (has(k)) return;
+            must.push({ key: k, line: '⏳ **等你決定 ' + (i + 1) + '**：' + clip(a.label || a.tool, 80) + (a.bot_name ? '（' + a.bot_name + '）' : '') });
+        });
+        (d.waitingGoals || []).forEach(function (g) {
+            var k = 'g:' + g.id + ':' + clip(g.need_user, 40); if (has(k)) return;
+            must.push({ key: k, line: '🎯 目標「' + g.title + '」在等你回覆：' + clip(g.need_user, 160) });
+        });
+        var isAI = window._novaTodoIsAI || function (t) { return !!(t && (t.isAutoTask || t.isAutoSearch)); };
+        var isDone = window._novaTodoIsDone || function (t) { return !!t.done; };
+        var day = dayKey(now);
+        (o.todos || []).forEach(function (t) {
+            if (!t || isAI(t) || isDone(t) || !t.alertTime) return;
+            var due = new Date(t.alertTime), mins = Math.round((due.getTime() - now.getTime()) / 60000);
+            if (isNaN(mins) || mins > o.calHours * 60) return;
+            var k = 'td:' + t.id + ':' + (mins < 0 ? day : 'soon'); if (has(k)) return;
+            cand.push({ key: k, kind: '待辦', subject: clip(t.text, 120), at: md(due.toISOString()), overdue: mins < 0 });
+        });
+        return { cand: cand.slice(0, 40), must: must };
+    }
+    function triagePrompt(cand, now) {
+        return ['你是使用者的私人助理，負責決定哪些事情「現在就要打擾使用者」。只回 JSON，不要其他文字。',
+            '現在時間：' + now.toLocaleString('zh-TW', { hour12: false }),
+            '把每一項分成三級：now＝現在就要知道（有期限、需要回覆或決定、重要的人、即將開始的會議、已逾期的待辦）；later＝不急，放進下一次每日提醒；ignore＝不用管（通知信、自動信、已處理）。寧可少打擾：不確定就放 later。',
+            '每一項寫一行繁體中文 line（誰・什麼事・要你做什麼，30 字內）。',
+            '回傳：{"now":[{"key":"","line":""}],"later":[{"key":"","line":""}]}',
+            '資料：' + JSON.stringify(cand)].join('\n');
+    }
+    async function triage(manual) {
+        if (T.busy) return { ok: false, error: 'busy' };
+        T.busy = true;
+        var st = load(), now = new Date(), errs = [];
+        try {
+            var last = parseInt(lsGet(K_TRI_LAST) || '0', 10) || 0;
+            var hours = last ? Math.max(1, Math.min(Math.ceil((now.getTime() - last) / 3600000), 24)) : st.triEvery;
+            var mails = [], events = [];
+            if (st.mail !== 'none') {
+                try { mails.push(await gmailDigest(hours, 0, { noSent: true, max: 30, bodyChars: 400, budgetMs: 30000 })); } catch (e) { errs.push('Gmail：' + String(e.message || e).slice(0, 80)); }
+                try { events = await fetchEvents(3); } catch (e) { /* 行事曆讀不到就略過 */ }
+            }
+            var seen = seenList();
+            var c = triageCandidates({ mails: mails, events: events, desk: null, todos: (window.appState && appState.todos) || [], seen: seen, now: now, since: last, calHours: 3 });
+            var nowLines = c.must.map(function (x) { return x.line; }), later = [];
+            if (c.cand.length) {
+                try {
+                    var txt = await summarize(triagePrompt(c.cand, now));
+                    var a = txt.indexOf('{'), b = txt.lastIndexOf('}');
+                    var j = JSON.parse(txt.slice(a, b + 1));
+                    (j.now || []).forEach(function (x) { if (x && x.line) nowLines.push('🔔 ' + String(x.line).slice(0, 120)); });
+                    (j.later || []).forEach(function (x) { if (x && x.line) later.push(String(x.line).slice(0, 120)); });
+                } catch (e) {
+                    // AI 失敗：重要的信與即將開始的行程、已逾期的待辦直接當 now，其餘放 later
+                    c.cand.forEach(function (x) {
+                        var line = (x.kind === '信件' ? x.from + '・' + x.subject : x.kind === '行程' ? x.subject + '（' + x.in_min + ' 分鐘後）' : x.subject + (x.overdue ? '（已逾期）' : ''));
+                        if (x.important || x.kind === '行程' || x.overdue) nowLines.push('🔔 ' + line); else later.push(line);
+                    });
+                }
+            }
+            if (later.length) { var L = laterList().concat(later.map(function (x) { return { line: x, at: now.getTime() }; })); lsSet(K_LATER, JSON.stringify(L.slice(-60))); }
+            seen = seen.concat(c.cand.map(function (x) { return x.key; }), c.must.map(function (x) { return x.key; }));
+            lsSet(K_TRI_SEEN, JSON.stringify(seen.slice(-400)));
+            lsSet(K_TRI_LAST, String(now.getTime()));
+            var posted = false;
+            if (nowLines.length && window.NovaNotify) {
+                window.NovaNotify.post({ source: 'attention', title: '🔔 需要你注意（' + nowLines.length + '）', os: true, tg: !!st.triTg,
+                    body: nowLines.map(function (x) { return '- ' + x; }).join('\n') + (errs.length ? '\n\n⚠️ ' + errs.join('；') : ''),
+                    osBody: nowLines.slice(0, 3).map(function (x) { return x.replace(/[*🔔⏳🎯]/g, '').trim(); }).join('；') });
+                posted = true;
+            }
+            T.lastErr = errs.join('；'); T.lastNote = '現在要知道 ' + nowLines.length + '、留到每日提醒 ' + later.length;
+            return { ok: true, posted: posted, now: nowLines.length, later: later.length, errors: errs };
+        } catch (e) {
+            T.lastErr = String((e && e.message) || e);
+            return { ok: false, error: T.lastErr };
+        } finally { T.busy = false; }
+    }
+    function triageDue(st, now) {
+        if (!st.triOn || !inHours(st, now)) return false;
+        var last = parseInt(lsGet(K_TRI_LAST) || '0', 10) || 0;
+        return !last || now.getTime() - last >= st.triEvery * 3600000 - 60000;
+    }
+
+    // ════════════════ v1.1.0：App 關掉時（原生 NovaAway：鬧鐘＋JobScheduler） ════════════════
+    function NA() { try { return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.NovaAway; } catch (e) { return null; } }
+    function awayActive() { return !!NA() && load().away && (load().enabled || load().triOn); }
+    var AW = { status: null, lastSync: 0 };
+    function awayConfig() {
+        var st = load(), tok = null;
+        try { tok = JSON.parse(lsGet('nova_google_tokens') || 'null'); } catch (e) { tok = null; }
+        var G = window.NovaGoogle, gm = !!(G && G._has && G._has('gmail')), cal = !!(G && G._has && G._has('calendar'));
+        var isAI = window._novaTodoIsAI || function (t) { return !!(t && (t.isAutoTask || t.isAutoSearch)); };
+        var isDone = window._novaTodoIsDone || function (t) { return !!t.done; };
+        var todos = ((window.appState && appState.todos) || []).filter(function (t) { return t && !isAI(t) && !isDone(t); }).slice(0, 60)
+            .map(function (t) { return { id: String(t.id), text: String(t.text || '').slice(0, 200), alertTime: t.alertTime ? new Date(t.alertTime).getTime() || 0 : 0 }; });
+        var ns = window.NovaNotify ? window.NovaNotify.settings() : { os: true };
+        return {
+            on: !!(st.away && (st.enabled || st.triOn)),
+            model: (function () { var list = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash']; for (var i = 0; i < list.length; i++) { try { if (!window.novaModelEnabled || window.novaModelEnabled(list[i])) return list[i]; } catch (e) { return list[i]; } } return 'gemini-3.6-flash'; })(),
+            geminiKey: geminiKey(),
+            google: { clientId: lsGet('nova_key_google_client_id') || '', secret: lsGet('nova_key_google_client_secret') || '', refresh: (tok && tok.refresh_token) || '', gmail: gm && st.mail !== 'none', calendar: cal && st.mail !== 'none' },
+            tg: { token: (window.appState && appState.tgToken) || '', chat: (window.appState && appState.tgChatId) || '' },
+            os: ns.os !== false,
+            digest: { enabled: st.enabled, times: st.times, freq: st.freq, days: st.days, catchup: st.catchup, inbox: st.inbox, follow: st.follow, followDays: st.followDays,
+                commit: st.commit, sentSum: st.sentSum, todos: st.todos, slots: getLast(), lastAt: parseInt(lsGet(K_LAST_AT) || '0', 10) || 0 },
+            triage: { on: st.triOn, every: st.triEvery, from: st.triFrom, to: st.triTo, tg: st.triTg, last: parseInt(lsGet(K_TRI_LAST) || '0', 10) || 0, seen: seenList().slice(-400) },
+            todos: todos,
+            later: laterList().slice(-20).map(function (x) { return x.line; })
+        };
+    }
+    async function syncAway() {
+        var na = NA(); if (!na) return null;
+        try {
+            var cfg = awayConfig();
+            if (!cfg.on) { await na.configure({ config: { on: false } }); AW.lastSync = Date.now(); return { ok: true, off: true }; }
+            var r = await na.configure({ config: cfg }); AW.lastSync = Date.now(); return r;
+        } catch (e) { console.warn('[NovaDigest] 原生端同步失敗', e); return null; }
+    }
+    // 取回原生端在 App 關著時做的事：寫進通知對話（不再跳通知）、合併已提醒過的項目與次要事項
+    var pulling = null;
+    function pullAway() {
+        var na = NA(); if (!na) return Promise.resolve(null);
+        if (pulling) return pulling;
+        pulling = (async function () {
+            try {
+                var r = await na.pull();
+                var stn = (r && r.state) || {};
+                var last = getLast(), slots = stn.slots || {};
+                Object.keys(slots).forEach(function (k) { if (!last[k] || String(slots[k]) > String(last[k])) last[k] = slots[k]; });
+                lsSet(K_LAST, JSON.stringify(last));
+                if ((+stn.lastAt || 0) > (parseInt(lsGet(K_LAST_AT) || '0', 10) || 0)) lsSet(K_LAST_AT, String(+stn.lastAt));
+                if ((+stn.triLast || 0) > (parseInt(lsGet(K_TRI_LAST) || '0', 10) || 0)) lsSet(K_TRI_LAST, String(+stn.triLast));
+                if (Array.isArray(stn.seen) && stn.seen.length) { var sn = seenList(); stn.seen.forEach(function (k) { if (sn.indexOf(k) < 0) sn.push(k); }); lsSet(K_TRI_SEEN, JSON.stringify(sn.slice(-400))); }
+                if (stn.laterClear) { lsSet(K_LATER, JSON.stringify(laterList().filter(function (x) { return x.at > +stn.laterClear; }))); }
+                if (Array.isArray(stn.later) && stn.later.length) { var L = laterList().concat(stn.later.map(function (x) { return { line: String(x.line || x), at: +x.at || Date.now() }; })); lsSet(K_LATER, JSON.stringify(L.slice(-60))); }
+                (r && r.items || []).forEach(function (it) {
+                    if (window.NovaNotify) window.NovaNotify.post({ source: it.kind === 'attention' ? 'attention' : 'digest', title: String(it.title || '').slice(0, 160),
+                        body: String(it.body || '') + '\n\n<sub>📴 App 關著時由背景執行（' + fmtDate(new Date(+it.at || Date.now())) + '）</sub>', os: false });
+                });
+                AW.status = r && r.status || AW.status;
+                if (r && r.openNotify && window.NovaNotify) setTimeout(function () { window.NovaNotify.open(); }, 400);
+                if (r && r.items && r.items.length) syncAway();
+                return r;
+            } catch (e) { console.warn('[NovaDigest] 取回原生端結果失敗', e); return null; }
+            finally { pulling = null; }
+        })();
+        return pulling;
+    }
+    async function awayStatus() { var na = NA(); if (!na) return null; try { AW.status = await na.status(); } catch (e) { /* */ } return AW.status; }
 
     // ───────────── 設定卡片（手機排版；放在 設定 → AI 自主任務 分頁最下方）─────────────
     var LB = 'display:flex;gap:8px;align-items:center;font-size:12px;color:#cbd5e1;min-height:32px;cursor:pointer';
@@ -394,7 +627,7 @@
         var nx = st.enabled ? nextRun(st, new Date(), getLast()) : null;
         var g = window.NovaGoogle, gOk = !!(g && g._connected && g._connected() && (!g._has || g._has('gmail')));
         var html = '<div class="flex items-center gap-2"><span class="text-xs font-bold text-amber-400">☀️ 每日提醒（Gmail＋未完成事項）</span></div>'
-            + '<p class="text-[10px] text-slate-500 leading-relaxed">每天定時把收到的信、寄出的信與排程管理裡的未完成事項整理成一則提醒，寫進「📮 NOVA 通知」對話並跳手機通知。只提醒、不動信箱：不寄信、不建草稿、不改已讀。App 要開著（或在背景還沒被關掉）才會到點提醒。</p>'
+            + '<p class="text-[10px] text-slate-500 leading-relaxed">每天定時把收到的信、寄出的信與排程管理裡的未完成事項整理成一則提醒，寫進「📮 NOVA 通知」對話並跳手機通知。只提醒、不動信箱：不寄信、不建草稿、不改已讀。App 開著時由 App 提醒；App 關掉時見下方「📴 App 關掉時也提醒」。</p>'
             + (st.mail !== 'none' && !gOk ? '<p class="text-[10px] text-amber-400">⚠️ 還沒連接 Google 或沒有「Gmail 唯讀」授權：到 + 選單 → Google → 連接。</p>' : '')
             + '<label style="' + LB + '"><input type="checkbox" id="dg-enabled"' + (st.enabled ? ' checked' : '') + ' style="width:18px;height:18px;flex:none"> <b>開啟每日提醒</b></label>'
             + '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">'
@@ -422,12 +655,37 @@
             + '<p class="text-[11px] font-bold text-sky-400" style="margin-bottom:2px">📮 NOVA 通知對話（NOVA 自己發出的訊息都集中在這裡）</p>'
             + '<label style="' + LB + '"><input type="checkbox" data-nn="os"' + (ns.os ? ' checked' : '') + ' style="width:18px;height:18px;flex:none"> 有新通知時跳手機通知</label>'
             + '<label style="' + LB + '"><input type="checkbox" data-nn="routeSched"' + (ns.routeSched ? ' checked' : '') + ' style="width:18px;height:18px;flex:none"> AI 排程任務的結果放進來（關掉就照舊寫在目前的對話）</label>'
-            + '<p class="text-[10px] text-slate-500 leading-relaxed">主動研究的新發現也會放一份進來。AI 自主模式的排程任務仍在目前對話執行，通知對話只收到「已啟動」的提示。</p></div>';
+            + '<label style="' + LB + '"><input type="checkbox" data-nn="tgToNotify"' + (ns.tgToNotify !== false ? ' checked' : '') + ' style="width:18px;height:18px;flex:none"> Telegram 傳來的訊息進通知對話（用 Telegram 交辦）</label>'
+            + '<label style="' + LB + '"><input type="checkbox" id="dg-desk"' + (window.NovaDesk && window.NovaDesk.enabled() ? ' checked' : '') + ' style="width:18px;height:18px;flex:none"> 在通知對話打字＝交辦給 NOVA（關掉就是一般聊天）</label>'
+            + '<p class="text-[10px] text-slate-500 leading-relaxed">主動研究的新發現也會放一份進來。AI 自主模式的排程任務仍在目前對話執行，通知對話只收到「已啟動」的提示。交辦「現在做」要開多 Bot 模式並有啟用的 Bot。</p>'
+            + '<button type="button" id="dg-board" class="px-3 py-1.5 rounded-lg bg-slate-700 text-slate-200 text-xs" style="margin-top:4px">🗂 工作看板</button></div>'
+            // v1.1.0：需要你注意
+            + '<div style="border-top:1px dashed rgba(148,163,184,.3);padding-top:8px;margin-top:4px">'
+            + '<p class="text-[11px] font-bold text-rose-300" style="margin-bottom:2px">🔔 需要你注意（沒事不吵，有事才找你）</p>'
+            + '<label style="' + LB + '"><input type="checkbox" data-dg="triOn"' + (st.triOn ? ' checked' : '') + ' style="width:18px;height:18px;flex:none"> 啟用</label>'
+            + '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:12px;color:#cbd5e1">'
+            + '<label>每 <select id="dg-trievery" style="' + IN + 'padding:2px 4px">' + [2, 3, 4, 6].map(function (h) { return '<option value="' + h + '"' + (st.triEvery === h ? ' selected' : '') + '>' + h + '</option>'; }).join('') + '</select> 小時</label>'
+            + '<label>時段 <input type="text" id="dg-trifrom" style="' + IN + 'width:64px;padding:2px 4px" value="' + esc(st.triFrom) + '"> – <input type="text" id="dg-trito" style="' + IN + 'width:64px;padding:2px 4px" value="' + esc(st.triTo) + '"></label>'
+            + '</div>'
+            + '<label style="' + LB + '"><input type="checkbox" data-dg="triTg"' + (st.triTg ? ' checked' : '') + ' style="width:18px;height:18px;flex:none"> 也推到 Telegram</label>'
+            + '<button type="button" id="dg-tri" class="px-3 py-1.5 rounded-lg bg-rose-700 text-white text-xs">🔎 現在檢查一次</button>'
+            + '<p class="text-[10px] text-slate-400 leading-relaxed" id="dg-tristatus">看新信、3 小時內的 Google 行事曆行程、快到期的待辦；AI 判斷「現在就要知道」才通知，不急的留到每日提醒。'
+            + (lsGet(K_TRI_LAST) ? '上次檢查：' + fmtDate(new Date(+lsGet(K_TRI_LAST))) + (T.lastNote ? '（' + esc(T.lastNote) + '）' : '') : '') + (T.lastErr ? '｜⚠️ ' + esc(T.lastErr.slice(0, 120)) : '') + '</p></div>'
+            // v1.1.0：App 關掉時
+            + '<div style="border-top:1px dashed rgba(148,163,184,.3);padding-top:8px;margin-top:4px">'
+            + '<p class="text-[11px] font-bold text-emerald-300" style="margin-bottom:2px">📴 App 關掉時也提醒</p>'
+            + (NA() ? '<label style="' + LB + '"><input type="checkbox" data-dg="away"' + (st.away ? ' checked' : '') + ' style="width:18px;height:18px;flex:none"> App 關掉或在背景時，由手機系統排程照常做每日提醒與「需要你注意」</label>'
+                + '<p class="text-[10px] text-slate-400 leading-relaxed" id="dg-awaystatus">' + awayStatusText() + '</p>'
+                + '<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" id="dg-exact" class="px-3 py-1.5 rounded-lg bg-slate-700 text-slate-200 text-xs">⏰ 允許精確鬧鐘</button>'
+                + '<button type="button" id="dg-battery" class="px-3 py-1.5 rounded-lg bg-slate-700 text-slate-200 text-xs">🔋 電池設為不限制</button></div>'
+                + '<p class="text-[10px] text-slate-500 leading-relaxed">背景執行時用信件摘要整理，結果下次打開 App 時寫進通知對話。連線資料（Google、Gemini、Telegram）只存在 NOVA 的私有空間；關掉這個選項就會清除。</p>'
+              : '<p class="text-[10px] text-amber-400 leading-relaxed">目前安裝的 APK 還沒有背景排程功能，要安裝 v2.6.186 之後重新編譯的 APK 才能在 App 關掉時提醒。</p>')
+            + '</div>';
         box.innerHTML = html;
         bind(box);
     }
     function bind(box) {
-        var upd = function (fn) { var st = load(); fn(st); save(st); renderSettings(); };
+        var upd = function (fn) { var st = load(); fn(st); save(st); renderSettings(); syncAway().then(function () { awayStatus().then(function () { var e2 = document.getElementById('dg-awaystatus'); if (e2) e2.textContent = awayStatusText(); }); }); };
         var g = function (id) { return box.querySelector('#' + id); };
         g('dg-enabled').onchange = function () {
             var on = this.checked; upd(function (st) { st.enabled = on; }); toast(on ? '☀️ 每日提醒已開啟' : '每日提醒已關閉'); if (on) start();
@@ -458,6 +716,20 @@
             toast(r.ok ? '☀️ 每日提醒已寫進「📮 NOVA 通知」' + (r.errors && r.errors.length ? '（有部分資料讀取失敗，詳見提醒最後一行）' : '') : '⚠️ 每日提醒失敗：' + (r.error || ''), 6000);
             renderSettings();
         };
+        var dk = g('dg-desk'); if (dk) dk.onchange = function () { if (window.NovaDesk) { window.NovaDesk.setEnabled(this.checked); try { window.NovaDesk.onSession(appState.currentSessionId); } catch (e) { /* */ } } };
+        var bd = g('dg-board'); if (bd) bd.onclick = function () { if (window.NovaDesk) window.NovaDesk.openBoard(); };
+        g('dg-trievery').onchange = function () { var v = +this.value; upd(function (st) { st.triEvery = v; }); syncAway(); };
+        g('dg-trifrom').onchange = function () { var v = this.value; this.blur(); upd(function (st) { st.triFrom = v; }); syncAway(); };
+        g('dg-trito').onchange = function () { var v = this.value; this.blur(); upd(function (st) { st.triTo = v; }); syncAway(); };
+        g('dg-tri').onclick = async function () {
+            var b = this; b.disabled = true; b.textContent = '🔎 檢查中…';
+            var r = await triage(true);
+            b.disabled = false; b.textContent = '🔎 現在檢查一次';
+            toast(r.ok ? (r.posted ? '🔔 有 ' + r.now + ' 件事要你注意，已寫進「📮 NOVA 通知」' : '✅ 目前沒有需要馬上處理的事' + (r.later ? '（' + r.later + ' 件留到每日提醒）' : '')) : '⚠️ 檢查失敗：' + (r.error || ''), 5000);
+            syncAway(); renderSettings();
+        };
+        var ex = g('dg-exact'); if (ex) ex.onclick = function () { try { var P = window.Capacitor.Plugins.NovaProactive; if (P && P.requestExactAlarm) P.requestExactAlarm(); } catch (e) { /* */ } };
+        var bt = g('dg-battery'); if (bt) bt.onclick = function () { try { var P = window.Capacitor.Plugins.NovaProactive; if (P && P.openBatterySettings) P.openBatterySettings(); } catch (e) { /* */ } };
         g('dg-open').onclick = function () {
             if (!window.NovaNotify) return;
             try { var m = document.getElementById('settings-modal'); if (m) m.classList.add('hidden'); if (typeof window.closeSettings === 'function') window.closeSettings(); } catch (e) { /* */ }
@@ -465,10 +737,23 @@
         };
     }
 
-    window.NovaDigest = { VERSION: '1.0.0-android.1', load: load, save: save, run: run, tick: tick, renderSettings: renderSettings, mount: mount, gmailDigest: gmailDigest,
-        _t: { normTimes: normTimes, norm: norm, dayAllowed: dayAllowed, dueSlots: dueSlots, nextRun: nextRun, stripQuoted: stripQuoted, buildData: buildData, buildPrompt: buildPrompt, fallbackText: fallbackText, parseMsg: parseMsg } };
+    function awayStatusText() {
+        var a = AW.status;
+        if (!NA()) return '';
+        if (!load().away) return '目前關閉：App 關掉時不會提醒。';
+        if (!a) return '狀態讀取中…';
+        var p = function (ms) { return ms ? fmtDate(new Date(+ms)) : '—'; };
+        return '下次醒來：' + p(a.next) + '｜精確鬧鐘：' + (a.exactAlarm ? '✅' : '⚠️ 未允許（時間可能延後）') + '｜電池：' + (a.batteryUnrestricted ? '✅ 不限制' : '⚠️ 受限制（可能被延後或略過）')
+            + (a.lastRun ? '｜上次背景執行：' + p(a.lastRun) + (a.lastNote ? '（' + a.lastNote + '）' : '') : '') + (a.lastError ? '｜⚠️ ' + String(a.lastError).slice(0, 120) : '');
+    }
+
+    window.NovaDigest = { VERSION: '1.1.0-android.1', load: load, save: save, run: run, tick: tick, triage: triage, renderSettings: renderSettings, mount: mount, gmailDigest: gmailDigest,
+        syncAway: syncAway, pullAway: pullAway, awayStatus: awayStatus, awayConfig: awayConfig,
+        _t: { normTimes: normTimes, norm: norm, dayAllowed: dayAllowed, dueSlots: dueSlots, nextRun: nextRun, stripQuoted: stripQuoted, buildData: buildData, buildPrompt: buildPrompt, fallbackText: fallbackText, parseMsg: parseMsg,
+            triageCandidates: triageCandidates, triagePrompt: triagePrompt, triageDue: triageDue, inHours: inHours } };
     function boot() {
         start();
+        setTimeout(function () { syncAway().then(awayStatus).then(function () { var e2 = document.getElementById('dg-awaystatus'); if (e2) e2.textContent = awayStatusText(); }); }, 8000);
         if (!mount()) { var n = 0, t = setInterval(function () { if (mount() || ++n > 40) clearInterval(t); }, 500); }
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

@@ -2,10 +2,17 @@
   ════════════════════════════════════════════════════════════════
   nova-notify.js — 「📮 NOVA 通知」專屬對話（手機版）：NOVA 自己發出的訊息與通知都集中在這裡
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.0.0-android.1（對標桌面 nova-notify.js v1.0.0）
-  最後更新：2026-12-11
+  目前版本：v1.1.0-android.1（對標桌面 nova-notify.js v1.1.0）
+  最後更新：2026-12-12
 
   版本紀錄：
+  v1.1.0-android.1 - App v2.6.186。通知對話變成雙向（對標桌面 v1.1.0；搭配新檔 nova-desk.js v1.0.0-android.1、nova-digest.js v1.1.0-android.1、
+           telegram.js v2.6.186、nova-app-main.js v1.5.45、nova-experts-glue.js v1.11.3）：
+           ① post() 多兩個選項：plain（只放內容，不加粗體標題與「— 來源・時間」，給交辦的一來一回用）、tg（同一則也推到 Telegram，
+              只有 Telegram 有設定時才推）。來源名稱多「交辦」「需要你注意」「背景執行」。
+           ② 新設定 tgToNotify（預設開）：Telegram 傳來的一般文字改進「📮 NOVA 通知」對話交給 NovaDesk 處理（不再塞進你當下正在看的對話）；
+              關掉就照舊。這個設定由 telegram.js 讀取。
+           ③ open() 之後通知 NovaDesk 顯示工具列（主程式 loadChatSession 也會通知，這裡是保險）。
   v1.0.0-android.1 - App v2.6.185。新檔，移植桌面 nova-notify.js v1.0.0（搭配 nova-digest.js v1.0.0-android.1、nova-app-main.js v1.5.44、
            nova-proactive-research.js v1.0.1）。
            ① 固定一個對話「📮 NOVA 通知」（第一次用到時建立，只幫你釘選一次，永遠排在對話列表最上面；被刪掉的話下次有通知會自動再建）。
@@ -28,8 +35,8 @@
 
     var K_SID = 'nova_notify_sid', K_UNREAD = 'nova_notify_unread', K_SET = 'nova_notify_settings', K_PIN = 'nova_notify_pinned_once';
     var TITLE = '📮 NOVA 通知';
-    var SRC_LABEL = { digest: '每日提醒', proactive: '主動研究', sched: 'AI 排程任務', goal: '長期目標', mail: '信件提醒', system: 'NOVA' };
-    var DEF = { os: true, mirrorBrain: true, routeSched: true };
+    var SRC_LABEL = { digest: '每日提醒', proactive: '主動研究', sched: 'AI 排程任務', goal: '長期目標', mail: '信件提醒', system: 'NOVA', desk: '交辦', attention: '需要你注意', away: '背景執行' };
+    var DEF = { os: true, mirrorBrain: true, routeSched: true, tgToNotify: true };
     var NOTIF_BASE = 9100, NOTIF_SPAN = 300;
     var lsGet = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
     var lsSet = function (k, v) { try { localStorage.setItem(k, v); } catch (e) { /* 空間不足就不存 */ } };
@@ -37,7 +44,7 @@
     function settings() {
         var s = {};
         try { s = JSON.parse(lsGet(K_SET) || '{}') || {}; } catch (e) { s = {}; }
-        return { os: s.os !== false, mirrorBrain: s.mirrorBrain !== false, routeSched: s.routeSched !== false };
+        return { os: s.os !== false, mirrorBrain: s.mirrorBrain !== false, routeSched: s.routeSched !== false, tgToNotify: s.tgToNotify !== false };
     }
     function setSetting(k, v) {
         if (!(k in DEF)) return;
@@ -112,7 +119,7 @@
         var src = String(o.source || 'system');
         var title = String(o.title || SRC_LABEL[src] || '通知').slice(0, 160);
         var body = String(o.body || '').slice(0, 30000);
-        var text = '**' + title + '**' + (body ? '\n\n' + body : '') + '\n\n*— ' + (SRC_LABEL[src] || src) + '・' + fmtNow() + '*';
+        var text = o.plain ? (body || title) : ('**' + title + '**' + (body ? '\n\n' + body : '') + '\n\n*— ' + (SRC_LABEL[src] || src) + '・' + fmtNow() + '*');
         var msg = null;
         try {
             msg = { id: (typeof window.genMsgId === 'function' ? window.genMsgId() : Date.now()), sessionId: s, text: text, sender: 'ai',
@@ -126,7 +133,8 @@
             if (String(appState.currentSessionId) === s && typeof window.renderMessages === 'function') window.renderMessages();
             if (typeof window.renderChatHistoryList === 'function') window.renderChatHistoryList();
         } catch (e) { console.warn('[NovaNotify] 寫入通知對話失敗：', e); }
-        if (o.os !== false) osNotify(title, o.osBody || plain(body).slice(0, 200));
+        if (o.os !== false) osNotify(title || TITLE, o.osBody || plain(body).slice(0, 200));
+        if (o.tg) { try { if (typeof window.pushToTelegram === 'function' && window.appState && appState.tgToken && appState.tgChatId) window.pushToTelegram(String((o.plain ? '' : title + '\n\n') + body).replace(/\*\*/g, '').replace(/^#{1,6}\s*/gm, '').slice(0, 3800)); } catch (e) { /* */ } }
         return msg;
     }
 
@@ -144,6 +152,7 @@
         try { if (typeof window.loadChatSession === 'function') window.loadChatSession(s); } catch (e) { /* */ }
         markRead();
         try { if (typeof window.switchTab === 'function') window.switchTab('dashboard'); } catch (e) { /* */ }
+        try { if (window.NovaDesk) window.NovaDesk.onSession(s); } catch (e) { /* */ }
     }
 
     document.addEventListener('visibilitychange', function () { if (viewing()) markRead(); });
@@ -166,7 +175,7 @@
     } catch (e) { /* */ }
 
     window.NovaNotify = {
-        VERSION: '1.0.0-android.1', TITLE: TITLE, sid: sid, ensure: ensure, isNotifySid: isNotifySid, post: post, noteExternal: noteExternal, osNotify: osNotify,
+        VERSION: '1.1.0-android.1', TITLE: TITLE, sid: sid, ensure: ensure, isNotifySid: isNotifySid, post: post, noteExternal: noteExternal, osNotify: osNotify,
         unread: unread, markRead: markRead, badgeHtml: badgeHtml, open: open, routeSched: routeSched,
         settings: settings, setSetting: setSetting, _t: { plain: plain }
     };

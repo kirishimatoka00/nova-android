@@ -1,9 +1,14 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.44
-   最後更新：2026-12-11
+   目前版本：v1.5.45
+   最後更新：2026-12-12
 
    版本紀錄：
+   v1.5.45 - App v2.6.186：在「📮 NOVA 通知」對話交辦工作（對標桌面 v1.70.0；搭配新檔 nova-desk.js v1.0.0-android.1、nova-notify.js v1.1.0-android.1、
+            nova-digest.js v1.1.0-android.1、telegram.js、nova-experts-glue.js v1.11.3、原生 NovaAway〔要重新編譯 APK〕）：
+            ① handleSendMessage()：在多專家、智慧分派等所有攔截之前，先問 NovaDesk.shouldHandle()——目前是通知對話、沒有附檔、
+               不在自主／即時／翻譯模式、不是 / 指令時，整句交給 NovaDesk.handle()；開頭加「!」就拿掉驚嘆號照一般聊天處理。
+            ② loadChatSession()：切換對話時通知 NovaDesk.onSession()，通知對話時在輸入框上方顯示「🗂 看板／🔎 檢查需要注意的事」工具列。
    v1.5.44 - App v2.6.185：每日提醒＋「📮 NOVA 通知」對話（對標桌面 v1.69.0；搭配新檔 nova-notify.js v1.0.0-android.1、nova-digest.js v1.0.0-android.1）：
             ① window._novaSchedMsg（放在 window.addMessage 前面）：checkReminders 裡 AI 排程任務（技能範本重播、聯網查詢、一般、圖片）的訊息
                改寫進通知對話（addMessage 第 7 個參數 sessionId），並補未讀數；結果、❌／⚠️ 訊息跳手機通知。設定關掉 routeSched 就照舊寫在目前的對話。
@@ -237,10 +242,16 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.185';
+        const NOVA_APP_VERSION = '2.6.186';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.186', date: '2026-12-12', notes: [
+                '「📮 NOVA 通知」對話可以交辦了：在通知對話打一句話（例如「整理今天的信」「明天 9 點幫我查天氣」），NOVA 會判斷要直接回答、交給 Bot 在背景做（要開多 Bot 模式），還是排時間做；做完在這裡通知你。開頭加「!」就是一般聊天。輸入框上方有「🗂 看板」看進行中與完成的工作。',
+                'Telegram 傳來的訊息改進通知對話（可以用 Telegram 交辦，回覆也會推回 Telegram），不再塞進你正在看的對話；在每日提醒卡片下方可以關掉。',
+                '新增「🔔 需要你注意」：每 3 小時（08:00–22:00，可改）看新信、3 小時內的 Google 行事曆行程、快到期的待辦，AI 判斷「現在就要知道」才通知你，不急的留到每日提醒。',
+                '每日提醒和「需要你注意」在 App 關掉時也能照常提醒（要安裝這版重新編譯的 APK；建議到卡片裡允許精確鬧鐘、把電池設為不限制）。背景的結果下次打開 App 時會寫進通知對話。'
+            ] },
             { v: '2.6.185', date: '2026-12-11', notes: [
                 '新增「☀️ 每日提醒」：到設定 → AI 自主任務 分頁最下方開啟，每天定時把 Gmail 收到的信、寄出後對方還沒回的信、你在信裡答應要做的事，以及排程管理的未完成事項整理成一則提醒並跳手機通知。只提醒、不動信箱。（App 要開著才會到點提醒；錯過時間打開 App 後 6 小時內會補上。Outlook 目前不支援）',
                 '新增「📮 NOVA 通知」對話：每日提醒、AI 排程任務的結果、主動研究的新發現都集中在這裡，永遠排在對話列表最上面，未讀數會顯示紅色數字；點手機通知直接打開這個對話。不想讓排程任務結果放進來，可以在同一張設定卡片關掉。'
@@ -2879,6 +2890,7 @@ return html;
     appState.currentSessionId = String(sessionId);
     localStorage.setItem('nova_current_session', appState.currentSessionId);
     try { if (window.NovaNotify && NovaNotify.isNotifySid(appState.currentSessionId)) setTimeout(function () { NovaNotify.markRead(); }, 0); } catch (e) { /* v1.5.44 */ }
+    try { if (window.NovaDesk) NovaDesk.onSession(appState.currentSessionId); } catch (e) { /* v1.5.45：通知對話的交辦工具列 */ }
     
     appState.pendingAnalyzeContextId = null;
     appState.pendingAnalyzeType = '';
@@ -16337,6 +16349,16 @@ window.startMultiAgentResearch = async function() {
 
             const input = document.getElementById('user-input'); 
             let text = input.value.trim();
+            // ★ v1.5.45（App v2.6.186）：在「📮 NOVA 通知」對話打字＝交辦給 NOVA（nova-desk.js）；開頭加「!」就拿掉驚嘆號照一般聊天
+            if (window.NovaDesk && text) {
+                const _deskBang = (window.NovaNotify && NovaNotify.isNotifySid(appState.currentSessionId)) ? NovaDesk.stripBang(text) : null;
+                if (_deskBang !== null) { text = _deskBang; input.value = _deskBang; }
+                else if (NovaDesk.shouldHandle(text)) {
+                    input.value = ''; try { autoResizeInput(input); updateSmartActionBtn(); } catch (e) { /* */ } try { chatInitialInput = ''; } catch (e) { /* */ }
+                    NovaDesk.handle(text);
+                    return;
+                }
+            }
             // ★ v2.6.23（批次 4）：多專家模式開啟時，一般提問交給專家協作／會議／並行作業（斜線指令、即時／翻譯模式不攔截）
             if (window.NovaExpertsGlue && NovaExpertsGlue.isOn() && text && text.charAt(0) !== '/'
                 && !appState.isLiveMode && (!appState.translateMode || appState.translateMode === 'off') && !appState.pendingAnalyzeContextId) {

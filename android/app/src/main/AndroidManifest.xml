@@ -67,6 +67,20 @@
                 android:resource="@xml/nova_accessibility_config" />
         </service>
 
+        <!-- v2.6.186：App 關掉時的每日提醒與需要你注意（NovaAway）——鬧鐘到點／開機後重新排程，系統排程工作在背景執行 -->
+        <receiver
+            android:name=".NovaAwayReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <service
+            android:name=".NovaAwayJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
         <!-- v2.6.101：AI 主動說話——鬧鐘到點／開機後重新排程 -->
         <receiver
             android:name=".NovaProactiveReceiver"

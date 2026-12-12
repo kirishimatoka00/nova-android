@@ -1,7 +1,13 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-experts-glue.js — NOVA Android 多專家協作／多專家會議／並行作業的「接線層」（跟 index.html 放同一個資料夾 www/）
-   版本：v1.11.2
+   版本：v1.11.3
    版本紀錄：
+   v1.11.3 - App v2.6.186：給「📮 NOVA 通知」交辦用的兩個出口（搭配新檔 nova-desk.js v1.0.0-android.1）：
+            ① deskRoster()：多 Bot 模式開著時回傳啟用中的 Bot（id、名稱、圖示），沒開就回空陣列。
+            ② deskRun(sid, { botId, title, instruction, type, request })：把一句交辦變成一項多 Bot 任務，交給指定的 Bot（找不到就用第一位），
+               在 sid 對話背景執行（沿用 startBotBatch：成品、失敗訊息照舊貼回那個對話；成果不另開新對話）。立即回傳 { ok, bot, done }，
+               done 是整批結束的 Promise（給 NovaDesk 補未讀數與通知）。多 Bot 模式沒開、沒有啟用的 Bot 或沒有 AI 金鑰時回 { ok:false, reason }。
+               高風險動作照舊：有人在場跳確認，沒人在場不執行。
    v1.11.2 - App v2.6.184：多 Bot 可以讀寫 NOVA 筆記（對標桌面 nova-app-main.js v1.64.0；搭配 nova-notes-tools.js v1.1.0-android.1、nova-bots.js v1.3.4-android.1）：
             ① deps.notesTool：Bot 的讀筆記工具（notes_search／notes_list／notes_folders／notes_read）交給 NovaNotesTools.execute。
             ② botWrite 收到 notes_ 開頭的寫入工具時改交給 NovaNotesTools，帶 preApproved:true——Bot 的寫入把關（寫入總開關、哨兵、高風險確認、
@@ -2277,7 +2283,28 @@ window.NovaExpertsGlue = (function () {
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init, 0);
 
-    return { botFather: botFather, isBotFatherMsg: isBotFatherMsg, isOn: isOn, toggle: toggle, expandBar: expandBar, collapsePanel: collapsePanel, closeMode: closeMode, panelCollapsed: panelCollapsed, ask: ask, say: say, send: send, dispatch: dispatch, autoRoute: autoRoute, autoRouteAvailable: autoRouteAvailable, toggleBoard: toggleBoard, summarizeNow: summarizeNow, newMeeting: newMeeting, openRoster: openRoster, subMode: subMode, setSubMode: setSubMode, openManager: openManager, botsOn: botsOn, botsSyncCollect: botsSyncCollect, botsSyncApply: botsSyncApply, loadExperts: loadExperts, loadSettings: loadSettings, renderBar: renderBar, rerender: renderBar };
+    // v1.11.3：給 NovaDesk（通知對話交辦）用
+    function deskRoster() {
+        try { if (!botsOn()) return []; return loadExperts().filter(function (e) { return e.enabled; }).map(function (e) { return { id: e.id, name: e.name, icon: e.icon || '' }; }); } catch (e) { return []; }
+    }
+    function deskRun(sid, o) {
+        o = o || {};
+        if (!BOTS() || !TK()) return { ok: false, reason: '多 Bot 引擎沒有載入' };
+        if (!botsOn()) return { ok: false, reason: '多 Bot 模式沒有開啟' };
+        if (!hasLlmKey()) return { ok: false, reason: '沒有 AI 金鑰' };
+        const experts = loadExperts().filter(function (e) { return e.enabled; });
+        const bot = experts.filter(function (e) { return e.id === o.botId; })[0] || experts[0];
+        if (!bot) return { ok: false, reason: '沒有啟用中的 Bot' };
+        const task = { id: 't1', title: String(o.title || '交辦').slice(0, 40), type: (TK().TYPES && TK().TYPES[o.type]) ? o.type : 'research',
+            instruction: String(o.instruction || '').slice(0, 4000), assigneeId: bot.id, assigneeName: bot.name, dependsOn: [] };
+        const v = TK().validateTasks([task], experts);
+        if (!v.ok) return { ok: false, reason: v.errors.join('；') };
+        const settings = Object.assign({}, loadTSettings(), { separateChats: false });
+        const done = startBotBatch(String(sid), v.tasks, settings, String(o.request || o.instruction || ''));
+        return { ok: true, bot: { id: bot.id, name: bot.name, icon: bot.icon || '' }, done: done };
+    }
+
+    return { deskRoster: deskRoster, deskRun: deskRun, botFather: botFather, isBotFatherMsg: isBotFatherMsg, isOn: isOn, toggle: toggle, expandBar: expandBar, collapsePanel: collapsePanel, closeMode: closeMode, panelCollapsed: panelCollapsed, ask: ask, say: say, send: send, dispatch: dispatch, autoRoute: autoRoute, autoRouteAvailable: autoRouteAvailable, toggleBoard: toggleBoard, summarizeNow: summarizeNow, newMeeting: newMeeting, openRoster: openRoster, subMode: subMode, setSubMode: setSubMode, openManager: openManager, botsOn: botsOn, botsSyncCollect: botsSyncCollect, botsSyncApply: botsSyncApply, loadExperts: loadExperts, loadSettings: loadSettings, renderBar: renderBar, rerender: renderBar };
 })();
 window.toggleNovaExpertsMode = function () { window.NovaExpertsGlue.toggle(); };
 
