@@ -2,10 +2,16 @@
   ════════════════════════════════════════════════════════════════
   nova-notify.js — 「📮 NOVA 通知」專屬對話（手機版）：NOVA 自己發出的訊息與通知都集中在這裡
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.1.0-android.1（對標桌面 nova-notify.js v1.1.0）
-  最後更新：2026-12-12
+  目前版本：v1.2.0-android.1（對標桌面 nova-notify.js v1.3.0）
+  最後更新：2026-12-13
 
   版本紀錄：
+  v1.2.0-android.1 - App v2.6.187。統一提醒的項目動作與三台同步（對標桌面 v1.3.0；搭配 nova-digest.js v2.0.0-android.1、原生 NovaAway v2.6.187、
+           雲端 nova-cloud v0.6.0）：
+           ① post() 收下 o.rem（雲端提醒項目的編號）記在 novaNotify.rem。
+           ② 通知對話裡提醒項目底下的連結（✅ 知道了、⏰ 1 小時後、✉️ 擬回覆、📅 接受邀請；#nrem:動作:編號）點了交給
+              NovaDigest.cloudAct() 回報雲端，不跳頁。
+           ③ 新增 remAck(p)：在 Telegram、電腦或這支手機按過之後，雲端廣播 rem_ack → 把那一項的連結換成結果並存回。
   v1.1.0-android.1 - App v2.6.186。通知對話變成雙向（對標桌面 v1.1.0；搭配新檔 nova-desk.js v1.0.0-android.1、nova-digest.js v1.1.0-android.1、
            telegram.js v2.6.186、nova-app-main.js v1.5.45、nova-experts-glue.js v1.11.3）：
            ① post() 多兩個選項：plain（只放內容，不加粗體標題與「— 來源・時間」，給交辦的一來一回用）、tg（同一則也推到 Telegram，
@@ -125,7 +131,7 @@
             msg = { id: (typeof window.genMsgId === 'function' ? window.genMsgId() : Date.now()), sessionId: s, text: text, sender: 'ai',
                 model: (window.appState && appState.currentModel) || 'gemini', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
                 sources: Array.isArray(o.sources) ? o.sources : [], files: [], actionData: null,
-                speaker: { icon: '📮', color: '#0ea5e9', name: 'NOVA 通知', role: SRC_LABEL[src] || '' }, novaNotify: { source: src, level: o.level || 'normal', at: Date.now() } };
+                speaker: { icon: '📮', color: '#0ea5e9', name: 'NOVA 通知', role: SRC_LABEL[src] || '' }, novaNotify: { source: src, level: o.level || 'normal', at: Date.now(), rem: Array.isArray(o.rem) ? o.rem.slice(0, 20) : undefined } };   // v1.2.0 rem
             appState.messages.push(msg);
             if (typeof window.saveToDB === 'function') window.saveToDB('messages', msg);
             if (typeof window.scheduleEmergencyBackup === 'function') window.scheduleEmergencyBackup();
@@ -174,8 +180,34 @@
         (document.head || document.documentElement).appendChild(st);
     } catch (e) { /* */ }
 
+    // v1.2.0：提醒項目已處理（雲端廣播 rem_ack）→ 把那一項的動作連結換成結果
+    function remAck(p) {
+        if (!p || !p.id) return false;
+        var id = String(p.id).replace(/[^\w]/g, ''), hit = false;
+        var re = new RegExp('\\[[^\\]]*\\]\\(#nrem:[a-z]:' + id + '\\)(　)?', 'g');
+        try {
+            (appState.messages || []).forEach(function (m) {
+                if (!m || !m.novaNotify || !Array.isArray(m.novaNotify.rem) || m.novaNotify.rem.indexOf(id) < 0) return;
+                var first = true;
+                var t = String(m.text || '').replace(re, function () { if (!first) return ''; first = false; return '**' + String(p.label || '已處理').replace(/[*_\[\]]/g, '') + (p.by ? '（' + String(p.by).slice(0, 20) + '）' : '') + '**'; });
+                if (t !== m.text) { m.text = t; hit = true; if (typeof saveToDB === 'function') saveToDB('messages', m); }
+            });
+            if (hit && String(appState.currentSessionId) === sid() && typeof renderMessages === 'function') renderMessages();
+        } catch (e) { console.warn('[NovaNotify] 更新提醒狀態失敗：', e); }
+        return hit;
+    }
+    document.addEventListener('click', function (ev) {
+        var a = ev.target && ev.target.closest ? ev.target.closest('a[href^="#nrem:"]') : null;
+        if (!a) return;
+        ev.preventDefault(); ev.stopPropagation();
+        var m = String(a.getAttribute('href')).match(/^#nrem:([a-z]):(\w+)$/);
+        if (!m) return;
+        if (window.NovaDigest && typeof window.NovaDigest.cloudAct === 'function') window.NovaDigest.cloudAct(m[2], m[1], a);
+        else { try { if (typeof window.showToast === 'function') window.showToast('⚠️ 要先在設定連上雲端分身才能處理提醒項目'); } catch (e) { /* */ } }
+    }, true);
+
     window.NovaNotify = {
-        VERSION: '1.1.0-android.1', TITLE: TITLE, sid: sid, ensure: ensure, isNotifySid: isNotifySid, post: post, noteExternal: noteExternal, osNotify: osNotify,
+        VERSION: '1.2.0-android.1', remAck: remAck, TITLE: TITLE, sid: sid, ensure: ensure, isNotifySid: isNotifySid, post: post, noteExternal: noteExternal, osNotify: osNotify,
         unread: unread, markRead: markRead, badgeHtml: badgeHtml, open: open, routeSched: routeSched,
         settings: settings, setSetting: setSetting, _t: { plain: plain }
     };

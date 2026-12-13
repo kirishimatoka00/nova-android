@@ -2,10 +2,21 @@
   ════════════════════════════════════════════════════════════════
   nova-digest.js — 每日提醒（手機版）：收到的信＋寄出的信＋排程管理未完成事項，定時整理成一則提醒
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.1.0-android.1（對標桌面 nova-digest.js v1.1.0）
-  最後更新：2026-12-12
+  目前版本：v2.0.0-android.1（對標桌面 nova-digest.js v2.0.0）
+  最後更新：2026-12-13
 
   版本紀錄：
+  v2.0.0-android.1 - App v2.6.187。手機改當統一提醒的資料來源＋接收（使用者要求：提醒由雲端分身彙整兩台電腦與手機的資料後發出，三台都收到；
+           手機看得到 Outlook 行事曆〔手機行事曆整合〕但看不到 Outlook 信件；手機上 Telegram 與 App 通知都響；雲端連不上時手機才自己發。
+           對標桌面 v2.0.0；搭配 nova-notify.js v1.2.0-android.1、原生 NovaAway／NovaAwayPlugin v2.6.187〔★ 要重新編譯 APK〕、雲端 nova-cloud v0.6.0）：
+           ① 設定卡片最上面多「☁️ 雲端分身」：雲端網址、同步金鑰（跟電腦版同一組）、手機名稱、要上傳的 Outlook 行事曆（從手機行事曆帳號勾選，
+              第一次預設勾所有 Outlook／Exchange 帳號；Google 行事曆雲端自己讀得到，不用勾）、立即同步、請雲端發一則完整提醒，
+              並顯示電腦上的提醒設定（時間與內容統一在電腦的「🔔 提醒」設定）。
+           ② App 開著時每分鐘跟雲端同步（POST /sync/phone）：上傳 Outlook 行事曆（14 分鐘一次，原生 readCal 讀今天起 7 天）、
+              取回提醒（寫進「📮 NOVA 通知」並跳手機通知）與已處理狀態（rem_ack → NovaNotify.remAck）。
+              App 關著時交給原生端每 15 分鐘同步一次（設定裡的 cloud；pullAway() 取回時合併進度、處理 rem_ack）。
+           ③ 雲端 1 小時內同步成功過（cloudFine）就不自己發每日提醒與需要你注意、也不推 Telegram；連不上超過 1 小時才照原本的設定自己發。
+           ④ cloudAct()：通知對話裡提醒項目的動作連結 → POST /sync/rem-act。
   v1.1.0-android.1 - App v2.6.186。「需要你注意」＋App 關掉時也能提醒（使用者要求：像 Claude Duet 一樣沒事不吵、有事才找你，且 App 關掉也能跑；
            對標桌面 v1.1.0；搭配 nova-desk.js v1.0.0-android.1、nova-notify.js v1.1.0-android.1、原生 NovaAway.java〔★ 要重新編譯 APK〕）。
            ① 需要你注意（預設開，每 3 小時，只在 08:00–22:00；間隔 2／3／4／6 小時與時段都可改）：看上次檢查之後的新信（略過廣告／社群分類）、
@@ -376,6 +387,7 @@
     function getLast() { try { return JSON.parse(lsGet(K_LAST) || '{}') || {}; } catch (e) { return {}; } }
     async function tick() {
         if (awayActive() && document.hidden) return;   // v1.1.0：App 在背景時交給原生端（NovaAway），避免兩邊都跑
+        if (cloudFine()) return;   // v2.0.0：雲端在發提醒，手機不自己發
         var st = load(), now = new Date();
         if (st.enabled && !S.busy) {
             var last = getLast(), today = dayKey(now);
@@ -400,9 +412,10 @@
     function start() {
         if (S.timer) return;
         S.timer = setInterval(tick, 30000);
-        setTimeout(function () { pullAway().then(tick); }, 20000);
+        setTimeout(function () { pullAway().then(function () { return phoneSync(true); }).then(tick); }, 20000);
+        CL.timer = setInterval(function () { if (!document.hidden) phoneSync(false); }, 60000);   // v2.0.0：App 開著時每分鐘跟雲端同步
         document.addEventListener('visibilitychange', function () {
-            if (document.visibilityState === 'visible') setTimeout(function () { pullAway().then(tick); }, 1500);   // 手機：回到前景先取回原生端的結果再檢查
+            if (document.visibilityState === 'visible') setTimeout(function () { pullAway().then(function () { return phoneSync(false); }).then(tick); }, 1500);   // 手機：回到前景先取回原生端的結果再檢查
             else syncAway();   // 進背景：把最新狀態交給原生端
         });
     }
@@ -516,7 +529,7 @@
             lsSet(K_TRI_LAST, String(now.getTime()));
             var posted = false;
             if (nowLines.length && window.NovaNotify) {
-                window.NovaNotify.post({ source: 'attention', title: '🔔 需要你注意（' + nowLines.length + '）', os: true, tg: !!st.triTg,
+                window.NovaNotify.post({ source: 'attention', title: '🔔 需要你注意（' + nowLines.length + '）', os: true, tg: !!st.triTg && !cloudFine(),
                     body: nowLines.map(function (x) { return '- ' + x; }).join('\n') + (errs.length ? '\n\n⚠️ ' + errs.join('；') : ''),
                     osBody: nowLines.slice(0, 3).map(function (x) { return x.replace(/[*🔔⏳🎯]/g, '').trim(); }).join('；') });
                 posted = true;
@@ -536,7 +549,7 @@
 
     // ════════════════ v1.1.0：App 關掉時（原生 NovaAway：鬧鐘＋JobScheduler） ════════════════
     function NA() { try { return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.NovaAway; } catch (e) { return null; } }
-    function awayActive() { return !!NA() && load().away && (load().enabled || load().triOn); }
+    function awayActive() { return !!NA() && load().away && (load().enabled || load().triOn || cloudReady()); }
     var AW = { status: null, lastSync: 0 };
     function awayConfig() {
         var st = load(), tok = null;
@@ -548,7 +561,8 @@
             .map(function (t) { return { id: String(t.id), text: String(t.text || '').slice(0, 200), alertTime: t.alertTime ? new Date(t.alertTime).getTime() || 0 : 0 }; });
         var ns = window.NovaNotify ? window.NovaNotify.settings() : { os: true };
         return {
-            on: !!(st.away && (st.enabled || st.triOn)),
+            on: !!(st.away && (st.enabled || st.triOn || cloudReady())),
+            cloud: (function () { var c = clGet(); return { on: cloudReady(), url: c.url, key: c.key, device: c.device, name: c.name, cursor: c.cursor === null ? -1 : c.cursor, calIds: c.calIds || [] }; })(),   // v2.0.0
             model: (function () { var list = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash']; for (var i = 0; i < list.length; i++) { try { if (!window.novaModelEnabled || window.novaModelEnabled(list[i])) return list[i]; } catch (e) { return list[i]; } } return 'gemini-3.6-flash'; })(),
             geminiKey: geminiKey(),
             google: { clientId: lsGet('nova_key_google_client_id') || '', secret: lsGet('nova_key_google_client_secret') || '', refresh: (tok && tok.refresh_token) || '', gmail: gm && st.mail !== 'none', calendar: cal && st.mail !== 'none' },
@@ -586,7 +600,12 @@
                 if (Array.isArray(stn.seen) && stn.seen.length) { var sn = seenList(); stn.seen.forEach(function (k) { if (sn.indexOf(k) < 0) sn.push(k); }); lsSet(K_TRI_SEEN, JSON.stringify(sn.slice(-400))); }
                 if (stn.laterClear) { lsSet(K_LATER, JSON.stringify(laterList().filter(function (x) { return x.at > +stn.laterClear; }))); }
                 if (Array.isArray(stn.later) && stn.later.length) { var L = laterList().concat(stn.later.map(function (x) { return { line: String(x.line || x), at: +x.at || Date.now() }; })); lsSet(K_LATER, JSON.stringify(L.slice(-60))); }
+                if (stn.cloudCursor !== undefined && +stn.cloudCursor > (clGet().cursor === null ? -1 : clGet().cursor)) clSet({ cursor: +stn.cloudCursor });   // v2.0.0
+                if ((+stn.cloudOk || 0) > cloudOkAt()) lsSet(K_CLOUD_OK, String(+stn.cloudOk));
+                if (stn.cloudDigest) clSet({ digest: stn.cloudDigest });
                 (r && r.items || []).forEach(function (it) {
+                    if (it.kind === 'rem_ack') { if (window.NovaNotify && window.NovaNotify.remAck) window.NovaNotify.remAck(it.payload || {}); return; }   // v2.0.0
+                    if (it.cloud) { if (window.NovaNotify) window.NovaNotify.post({ source: it.kind === 'digest' ? 'digest' : 'attention', title: String(it.title || '').slice(0, 160), body: String(it.body || ''), os: false, tg: false, rem: it.rem }); return; }
                     if (window.NovaNotify) window.NovaNotify.post({ source: it.kind === 'attention' ? 'attention' : 'digest', title: String(it.title || '').slice(0, 160),
                         body: String(it.body || '') + '\n\n<sub>📴 App 關著時由背景執行（' + fmtDate(new Date(+it.at || Date.now())) + '）</sub>', os: false });
                 });
@@ -598,6 +617,135 @@
             finally { pulling = null; }
         })();
         return pulling;
+    }
+    // ════════════════ v2.0.0：雲端分身（統一提醒）——手機當資料來源＋接收 ════════════════
+    var K_CLOUD = 'nova_cloud_phone_v1', K_CLOUD_OK = 'nova_cloud_phone_ok';
+    var CL = { busy: false, lastErr: '', lastCalAt: 0, cals: null, calGranted: null, timer: null };
+    function clRaw() { try { var d = JSON.parse(lsGet(K_CLOUD) || '{}'); return d && typeof d === 'object' ? d : {}; } catch (e) { return {}; } }
+    function clGet() {
+        var d = clRaw();
+        if (!d.device) { d.device = 'a' + Math.random().toString(36).slice(2, 12); lsSet(K_CLOUD, JSON.stringify(d)); }
+        return { on: !!d.on, url: String(d.url || '').trim().replace(/\/+$/, ''), key: String(d.key || '').trim(), device: d.device, name: String(d.name || '手機'),
+            calIds: Array.isArray(d.calIds) ? d.calIds.map(String) : null, cursor: (d.cursor === undefined || d.cursor === null) ? null : +d.cursor, digest: d.digest || null };
+    }
+    function clSet(patch) { var d = clRaw(); Object.keys(patch).forEach(function (k) { d[k] = patch[k]; }); lsSet(K_CLOUD, JSON.stringify(d)); }
+    function cloudReady() { var c = clGet(); return c.on && /^https?:\/\//.test(c.url) && !!c.key; }
+    function cloudOkAt() { return parseInt(lsGet(K_CLOUD_OK) || '0', 10) || 0; }
+    // 雲端 1 小時內同步成功過＝雲端在發提醒，這支手機不自己發
+    function cloudFine() { return cloudReady() && Date.now() - cloudOkAt() < 60 * 60000; }
+    function cloudPost(path, body, ms) {
+        var c = clGet(), ctl = new AbortController(), to = setTimeout(function () { ctl.abort(); }, ms || 30000);
+        return fetch(c.url + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key }, body: JSON.stringify(body || {}), signal: ctl.signal })
+            .then(function (r) { return r.json().catch(function () { return null; }).then(function (j) { if (!r.ok) throw new Error((j && j.detail) || ('HTTP ' + r.status)); return j || {}; }); })
+            .finally(function () { clearTimeout(to); });
+    }
+    function cloudItem(it, os) {
+        var p = it.payload || {};
+        if (it.kind === 'rem_ack') { if (window.NovaNotify && window.NovaNotify.remAck) window.NovaNotify.remAck(p); return; }
+        if (it.kind === 'notify' && window.NovaNotify) {
+            window.NovaNotify.post({ source: p.source === 'digest' ? 'digest' : 'attention', title: String(p.title || '☁️ 雲端分身').slice(0, 160), body: String(p.body || ''),
+                os: os, tg: false, rem: p.rem, osBody: String(p.body || '').replace(/\[([^\]]*)\]\([^)]*\)/g, '').replace(/[*#]/g, '').replace(/\s+/g, ' ').slice(0, 200) });
+        }
+    }
+    // 上傳 Outlook 行事曆（14 分鐘內送過就不重送）並取回提醒與已處理狀態
+    async function phoneSync(force) {
+        if (!cloudReady() || CL.busy) return null;
+        CL.busy = true;
+        try {
+            var c = clGet(), body = { device_id: c.device, device_name: c.name }, calNote = '';
+            if (c.cursor !== null) body.cursor = c.cursor;
+            var na = NA();
+            if (c.calIds && c.calIds.length && na && na.readCal && (force || Date.now() - CL.lastCalAt >= 14 * 60000)) {
+                try { var rc = await na.readCal({ ids: c.calIds, days: 7 }); body.ocal = { events: (rc && rc.events) || [] }; }
+                catch (e) { calNote = '讀手機行事曆失敗：' + String((e && e.message) || e).slice(0, 80); }
+            }
+            var j = await cloudPost('/sync/phone', body, 30000);
+            if (body.ocal) CL.lastCalAt = Date.now();
+            (j.items || []).forEach(function (it) { cloudItem(it, true); });
+            clSet({ cursor: j.cursor, digest: j.digest || null });
+            lsSet(K_CLOUD_OK, String(Date.now()));
+            CL.lastErr = calNote;
+            return j;
+        } catch (e) { CL.lastErr = String((e && e.message) || e).slice(0, 160); return null; }
+        finally { CL.busy = false; }
+    }
+    async function cloudAct(id, act, el) {
+        if (!cloudReady()) { toast('⚠️ 要先在設定連上雲端分身'); return; }
+        try {
+            if (el) el.style.opacity = '.5';
+            var r = await cloudPost('/sync/rem-act', { id: id, act: act, device_name: clGet().name }, 60000);
+            toast((r.ok ? '' : '⚠️ ') + (r.label || r.error || '已送出'), 5000);
+            setTimeout(function () { phoneSync(false); }, 800);
+        } catch (e) { toast('⚠️ 送不到雲端：' + ((e && e.message) || e), 6000); }
+        finally { if (el) el.style.opacity = ''; }
+    }
+    async function cloudNow(kind) {
+        await phoneSync(true);
+        return cloudPost('/sync/rem-now', { kind: kind }, 150000);
+    }
+    // 手機行事曆清單（勾選要上傳的 Outlook 行事曆；第一次預設勾所有 Outlook／Exchange 帳號的行事曆）
+    async function loadCals(ask) {
+        var na = NA();
+        if (!na || !na.listCalendars) { CL.cals = null; return null; }
+        try {
+            var r = await na.listCalendars();
+            if (r && !r.granted && ask) {
+                var P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorCalendar;
+                var fn = P && (P.requestReadOnlyCalendarAccess || P.requestFullCalendarAccess || P.requestAllPermissions);
+                try { if (fn) await fn.call(P); else if (P && P.requestPermission) await P.requestPermission({ alias: 'readCalendar' }); } catch (e) { /* 使用者拒絕 */ }
+                r = await na.listCalendars();
+            }
+            CL.calGranted = !!(r && r.granted);
+            CL.cals = (r && r.calendars) || [];
+            if (clGet().calIds === null && CL.cals.length) clSet({ calIds: CL.cals.filter(function (x) { return x.outlook; }).map(function (x) { return String(x.id); }) });
+            return CL.cals;
+        } catch (e) { CL.cals = null; return null; }
+    }
+    function cloudDigestText() {
+        var d = clGet().digest;
+        if (!d || !d.unit) return '還沒收到電腦上的提醒設定（電腦版要更新到 nova-digest.js v2.0.0，並啟用雲端分身）。';
+        var wd = d.freq === 'weekdays' ? '週一到週五' : (d.freq === 'custom' ? '自訂星期' : '每天');
+        return (d.enabled ? '開啟' : '關閉') + '｜' + wd + ' ' + esc(d.start) + ' 起，' + (d.unit === 'd' ? '每 ' + d.every + ' 天一則完整提醒' : '每 ' + d.every + ' 小時（到 ' + esc(d.until) + '），第一則完整、之後有事才發')
+            + '｜Telegram：' + (d.tg ? '推' : '不推') + '。時間與內容要在電腦上的「🔔 提醒」設定改。';
+    }
+    function cloudCardHtml() {
+        var c = clGet(), ok = cloudOkAt();
+        var calList = CL.cals === null ? '<p class="text-[10px] text-amber-400">目前的 APK 沒有讀手機行事曆的功能，要安裝 v2.6.187 之後重新編譯的 APK。</p>'
+            : (!CL.calGranted ? '<button type="button" id="cl-calperm" class="px-3 py-1.5 rounded-lg bg-slate-700 text-slate-200 text-xs">📅 允許讀取手機行事曆</button>'
+                : (CL.cals.length ? CL.cals.map(function (x) {
+                    return '<label style="' + LB + '"><input type="checkbox" data-clcal="' + esc(x.id) + '"' + ((c.calIds || []).indexOf(String(x.id)) >= 0 ? ' checked' : '') + ' style="width:18px;height:18px;flex:none"> '
+                        + esc(x.name || '(無名稱)') + ' <span class="text-[10px] text-slate-500">' + esc(x.account) + (x.outlook ? '・Outlook' : (x.google ? '・Google（雲端已經讀得到，不用勾）' : '')) + '</span></label>';
+                }).join('') : '<p class="text-[10px] text-slate-400">手機上沒有行事曆帳號。</p>'));
+        return '<div style="border-top:1px dashed rgba(148,163,184,.3);padding-top:8px;margin-top:4px">'
+            + '<p class="text-[11px] font-bold text-sky-300" style="margin-bottom:2px">☁️ 雲端分身（統一提醒：彙整電腦與手機的資料，三台都收到）</p>'
+            + '<p class="text-[10px] text-slate-500 leading-relaxed">連上後，提醒由雲端發：手機上傳 Outlook 行事曆，收到的提醒寫進「📮 NOVA 通知」並跳手機通知（Telegram 也會響）。每一項底下可以按 ✅ 知道了、⏰ 1 小時後、✉️ 擬回覆、📅 接受邀請，三台同步。雲端連不上超過 1 小時，才用下面的設定由手機自己發。</p>'
+            + '<label style="' + LB + '"><input type="checkbox" id="cl-on"' + (c.on ? ' checked' : '') + ' style="width:18px;height:18px;flex:none"> <b>連上雲端分身</b></label>'
+            + '<input type="text" id="cl-url" style="' + IN + 'width:100%" placeholder="雲端網址，例如 https://129-221-172-173.sslip.io" value="' + esc(c.url) + '">'
+            + '<input type="password" id="cl-key" style="' + IN + 'width:100%" placeholder="同步金鑰（電腦版雲端分身卡片上的那一組）" value="' + esc(c.key) + '">'
+            + '<input type="text" id="cl-name" style="' + IN + 'width:100%" placeholder="這支手機的名稱" value="' + esc(c.name) + '">'
+            + '<p class="text-[11px] text-slate-300" style="margin-top:4px">要上傳給雲端的 Outlook 行事曆</p>' + calList
+            + '<p class="text-[10px] text-slate-400 leading-relaxed">提醒設定（電腦上的）：' + cloudDigestText() + '</p>'
+            + '<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" id="cl-sync" class="px-3 py-1.5 rounded-lg bg-sky-700 text-white text-xs">🔄 立即同步</button>'
+            + '<button type="button" id="cl-full" class="px-3 py-1.5 rounded-lg bg-slate-700 text-slate-200 text-xs">▶ 請雲端發一則完整提醒</button></div>'
+            + '<p class="text-[10px] text-slate-400" id="cl-status">' + (cloudReady() ? (ok ? '上次同步：' + fmtDate(new Date(ok)) + (cloudFine() ? '（雲端在發提醒，手機不自己發）' : '（超過 1 小時沒連上，手機自己發）') : '還沒同步過') : '沒連上雲端：手機照下面的設定自己發') + (CL.lastErr ? '｜⚠️ ' + esc(CL.lastErr) : '') + '</p>'
+            + '</div>';
+    }
+    function bindCloud(box) {
+        var g = function (id) { return box.querySelector('#' + id); };
+        var after = function () { renderSettings(); syncAway(); };
+        if (g('cl-on')) g('cl-on').onchange = async function () { clSet({ on: this.checked }); if (this.checked) { await loadCals(true); await phoneSync(true); } after(); };
+        ['url', 'key', 'name'].forEach(function (k) { var el = g('cl-' + k); if (el) el.onchange = function () { var o = {}; o[k] = this.value.trim(); clSet(o); after(); }; });
+        if (g('cl-calperm')) g('cl-calperm').onclick = async function () { await loadCals(true); after(); };
+        box.querySelectorAll('[data-clcal]').forEach(function (el) {
+            el.onchange = function () { var id = el.getAttribute('data-clcal'), ids = (clGet().calIds || []).filter(function (x) { return x !== id; }); if (el.checked) ids.push(id); clSet({ calIds: ids }); CL.lastCalAt = 0; syncAway(); };
+        });
+        if (g('cl-sync')) g('cl-sync').onclick = async function () { var b = this; b.disabled = true; var r = await phoneSync(true); b.disabled = false; toast(r ? '☁️ 已跟雲端同步' : '⚠️ 同步失敗：' + CL.lastErr, 5000); renderSettings(); };
+        if (g('cl-full')) g('cl-full').onclick = async function () {
+            var b = this; b.disabled = true; b.textContent = '雲端整理中…';
+            try { var r = await cloudNow('full'); toast(r.ok ? '☀️ 雲端已發出完整提醒，稍後出現在「📮 NOVA 通知」' : '⚠️ ' + (r.error || '失敗'), 6000); setTimeout(function () { phoneSync(false); }, 3000); }
+            catch (e) { toast('⚠️ ' + ((e && e.message) || e), 6000); }
+            b.disabled = false; b.textContent = '▶ 請雲端發一則完整提醒';
+        };
     }
     async function awayStatus() { var na = NA(); if (!na) return null; try { AW.status = await na.status(); } catch (e) { /* */ } return AW.status; }
 
@@ -681,8 +829,10 @@
                 + '<p class="text-[10px] text-slate-500 leading-relaxed">背景執行時用信件摘要整理，結果下次打開 App 時寫進通知對話。連線資料（Google、Gemini、Telegram）只存在 NOVA 的私有空間；關掉這個選項就會清除。</p>'
               : '<p class="text-[10px] text-amber-400 leading-relaxed">目前安裝的 APK 還沒有背景排程功能，要安裝 v2.6.186 之後重新編譯的 APK 才能在 App 關掉時提醒。</p>')
             + '</div>';
-        box.innerHTML = html;
+        box.innerHTML = cloudCardHtml() + html;   // v2.0.0：雲端分身放最上面
         bind(box);
+        bindCloud(box);
+        if (CL.cals === null && NA() && NA().listCalendars && !CL._loading) { CL._loading = true; loadCals(false).then(function () { CL._loading = false; if (CL.cals) renderSettings(); }); }
     }
     function bind(box) {
         var upd = function (fn) { var st = load(); fn(st); save(st); renderSettings(); syncAway().then(function () { awayStatus().then(function () { var e2 = document.getElementById('dg-awaystatus'); if (e2) e2.textContent = awayStatusText(); }); }); };
@@ -747,7 +897,7 @@
             + (a.lastRun ? '｜上次背景執行：' + p(a.lastRun) + (a.lastNote ? '（' + a.lastNote + '）' : '') : '') + (a.lastError ? '｜⚠️ ' + String(a.lastError).slice(0, 120) : '');
     }
 
-    window.NovaDigest = { VERSION: '1.1.0-android.1', load: load, save: save, run: run, tick: tick, triage: triage, renderSettings: renderSettings, mount: mount, gmailDigest: gmailDigest,
+    window.NovaDigest = { VERSION: '2.0.0-android.1', cloudAct: cloudAct, phoneSync: phoneSync, cloudFine: cloudFine, cloudNow: cloudNow, load: load, save: save, run: run, tick: tick, triage: triage, renderSettings: renderSettings, mount: mount, gmailDigest: gmailDigest,
         syncAway: syncAway, pullAway: pullAway, awayStatus: awayStatus, awayConfig: awayConfig,
         _t: { normTimes: normTimes, norm: norm, dayAllowed: dayAllowed, dueSlots: dueSlots, nextRun: nextRun, stripQuoted: stripQuoted, buildData: buildData, buildPrompt: buildPrompt, fallbackText: fallbackText, parseMsg: parseMsg,
             triageCandidates: triageCandidates, triagePrompt: triagePrompt, triageDue: triageDue, inHours: inHours } };

@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.45
-   最後更新：2026-12-12
+   目前版本：v1.5.46
+   最後更新：2026-12-13
 
    版本紀錄：
+   v1.5.46 - App v2.6.187：只改版本號與 NOVA_CHANGELOG（統一提醒：手機改當雲端分身的資料來源＋接收，在 nova-digest.js v2.0.0-android.1、
+            nova-notify.js v1.2.0-android.1、原生 NovaAway／NovaAwayPlugin v2.6.187〔要重新編譯 APK〕）。
    v1.5.45 - App v2.6.186：在「📮 NOVA 通知」對話交辦工作（對標桌面 v1.70.0；搭配新檔 nova-desk.js v1.0.0-android.1、nova-notify.js v1.1.0-android.1、
             nova-digest.js v1.1.0-android.1、telegram.js、nova-experts-glue.js v1.11.3、原生 NovaAway〔要重新編譯 APK〕）：
             ① handleSendMessage()：在多專家、智慧分派等所有攔截之前，先問 NovaDesk.shouldHandle()——目前是通知對話、沒有附檔、
@@ -242,10 +244,16 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.186';
+        const NOVA_APP_VERSION = '2.6.187';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.187', date: '2026-12-13', notes: [
+                '提醒統一由「雲端分身」發：雲端把 Gmail、Google 行事曆、電腦上傳的 Outlook 信件，加上這支手機上傳的 Outlook 行事曆彙整成一則提醒，兩台電腦和手機都收到同一則。到 設定 → AI 自主任務 分頁最下方的「☁️ 雲端分身」填雲端網址與同步金鑰（跟電腦版同一組），並勾選要上傳的 Outlook 行事曆。',
+                '每天第一則是完整提醒，之後有事才發（重要的新信、行程新增／改時間／取消、快開始的行程…）。時間與內容統一在電腦的「🔔 提醒」設定。',
+                '提醒的每一項底下可以按 ✅ 知道了、⏰ 1 小時後、✉️ 擬回覆、📅 接受邀請；在 Telegram、電腦或手機按了，三邊都會更新。手機上 Telegram 與 App 通知都會響。',
+                '雲端連不上超過 1 小時時，手機才照原本的設定自己發。要安裝這版重新編譯的 APK 才能讀手機行事曆與在 App 關掉時同步。'
+            ] },
             { v: '2.6.186', date: '2026-12-12', notes: [
                 '「📮 NOVA 通知」對話可以交辦了：在通知對話打一句話（例如「整理今天的信」「明天 9 點幫我查天氣」），NOVA 會判斷要直接回答、交給 Bot 在背景做（要開多 Bot 模式），還是排時間做；做完在這裡通知你。開頭加「!」就是一般聊天。輸入框上方有「🗂 看板」看進行中與完成的工作。',
                 'Telegram 傳來的訊息改進通知對話（可以用 Telegram 交辦，回覆也會推回 Telegram），不再塞進你正在看的對話；在每日提醒卡片下方可以關掉。',

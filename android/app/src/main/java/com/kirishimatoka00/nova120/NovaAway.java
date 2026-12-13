@@ -9,10 +9,17 @@ import android.app.job.JobScheduler;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.Manifest;
+import android.content.ContentUris;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.net.Uri;
 import android.os.Build;
+import android.provider.CalendarContract;
 
 import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -33,11 +40,22 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TimeZone;
 
 /**
  * NovaAway — App 關掉時的「每日提醒」與「需要你注意」（原生端核心）。
  *
  * 版本紀錄（本檔）
+ *   v2.6.187 2026-12-13  統一提醒：手機改當資料來源＋接收（使用者要求：提醒由雲端分身彙整兩台電腦與手機的資料後發出，三台都收到；
+ *                        手機上 Telegram 與 App 通知都響；雲端連不上時手機才自己發。搭配 nova-digest.js v2.0.0-android.1、
+ *                        nova-notify.js v1.2.0-android.1、NovaAwayPlugin v2.6.187、雲端 nova-cloud v0.6.0）。需重新打包 APK 才生效。
+ *                        ① 設定多 cloud（on、url、key、device、name、cursor、calIds）。有開雲端時，每 15 分鐘醒來一次 runCloud()：
+ *                           讀手機行事曆裡選定的 Outlook 行事曆（CalendarContract.Instances，今天 00:00 起 7 天；14 分鐘內送過就不重送），
+ *                           POST {url}/sync/phone 上傳並取回雲端廣播的提醒（notify）與已處理狀態（rem_ack）→ 跳手機通知、放進 items 給 App 取回。
+ *                        ② 雲端 1 小時內同步成功過就不自己發每日提醒與需要你注意（雲端已經發了）；連不上超過 1 小時才照舊自己發。
+ *                        ③ listCalendars()／readCal()：給 JS 選 Outlook 行事曆與在 App 開著時上傳用（格式同電腦版引擎：id、當地時間 ISO、
+ *                           整天、回覆狀態 3 接受／4 拒絕／5 未回覆／2 暫定、已取消 meeting_status 5、是否週期性、主辦人）。
+ *                        ④ pull()／status() 多 cloudCursor、cloudOk、cloudErr、cloudDigest（雲端的提醒設定，App 顯示用）。
  *   v2.6.186 2026-12-12  新檔（使用者要求：像 Claude Duet 一樣 App 關掉也能主動提醒；搭配 nova-digest.js v1.1.0-android.1、
  *                        NovaAwayPlugin／NovaAwayReceiver／NovaAwayJob、MainActivity、AndroidManifest）。需重新打包 APK 才生效。
  *
@@ -106,6 +124,8 @@ public final class NovaAway {
                     if (js != null) for (int i = 0; i < js.length(); i++) { String k = js.optString(i); if (!set.contains(k)) { set.add(k); seen.put(k); } }
                     st.put("seen", tail(seen, 400));
                 }
+                JSONObject cl = cfg.optJSONObject("cloud");   // ★ v2.6.187：雲端進度取較新
+                if (cl != null && cl.has("cursor")) st.put("cloudCursor", Math.max(st.optLong("cloudCursor", -1), cl.optLong("cursor", -1)));
                 write(c, K_CFG, cfg);
                 write(c, K_STATE, st);
             } catch (Exception e) { /* 設定壞了就維持舊的 */ }
@@ -125,6 +145,10 @@ public final class NovaAway {
                 s2.put("seen", st.optJSONArray("seen") == null ? new JSONArray() : st.optJSONArray("seen"));
                 s2.put("later", st.optJSONArray("laterNew") == null ? new JSONArray() : st.optJSONArray("laterNew"));
                 s2.put("laterClear", st.optLong("laterClear", 0));
+                s2.put("cloudCursor", st.optLong("cloudCursor", -1));   // ★ v2.6.187
+                s2.put("cloudOk", st.optLong("cloudOk", 0));
+                s2.put("cloudErr", st.optString("cloudErr", ""));
+                if (st.optJSONObject("cloudDigest") != null) s2.put("cloudDigest", st.optJSONObject("cloudDigest"));
                 out.put("state", s2);
                 out.put("openNotify", sp(c).getBoolean(K_OPEN, false));
                 st.remove("items"); st.remove("laterNew"); st.remove("laterClear");
@@ -142,6 +166,12 @@ public final class NovaAway {
         JSONObject cfg = readObj(c, K_CFG), st = readObj(c, K_STATE);
         if (!cfg.optBoolean("on", false)) return 0;
         long now = System.currentTimeMillis(), best = 0;
+        long cloudWake = 0;   // ★ v2.6.187：有開雲端就每 15 分鐘醒來同步；雲端正常時不排自己的提醒
+        if (cloudOn(cfg)) {
+            cloudWake = Math.max(st.optLong("cloudAt", 0) + CLOUD_EVERY_MS, now + 60000L);
+            if (cloudFine(st, now)) return cloudWake;
+            best = cloudWake;
+        }
         JSONObject d = cfg.optJSONObject("digest");
         if (d != null && d.optBoolean("enabled", false)) {
             JSONObject slots = st.optJSONObject("slots"); if (slots == null) slots = new JSONObject();
@@ -219,6 +249,16 @@ public final class NovaAway {
         long now = System.currentTimeMillis();
         StringBuilder note = new StringBuilder();
         String err = "";
+        if (cloudOn(cfg)) {   // ★ v2.6.187：先跟雲端同步；雲端正常就不自己發
+            try { note.append(runCloud(c, cfg)); }
+            catch (Exception e) { err = "雲端：" + msg(e); synchronized (LOCK) { try { JSONObject st0 = readObj(c, K_STATE); st0.put("cloudAt", now); st0.put("cloudErr", msg(e)); write(c, K_STATE, st0); } catch (Exception ignore) { /* */ } } }
+            if (cloudFine(readObj(c, K_STATE), now) && !force) {
+                synchronized (LOCK) {
+                    try { JSONObject st = readObj(c, K_STATE); st.put("lastRun", now); st.put("lastNote", note.toString()); st.put("lastError", err); write(c, K_STATE, st); } catch (Exception e) { /* */ }
+                }
+                return note.toString() + (err.length() > 0 ? "（" + err + "）" : "");
+            }
+        }
         String slot = dueSlot(c, cfg, now);
         if (slot != null || force) {
             try { note.append(runDigest(c, cfg, slot == null ? "手動" : slot)); }
@@ -742,7 +782,146 @@ public final class NovaAway {
             r.put("lastNote", st.optString("lastNote", ""));
             r.put("lastError", st.optString("lastError", ""));
             r.put("pending", st.optJSONArray("items") == null ? 0 : st.optJSONArray("items").length());
+            r.put("cloudOk", st.optLong("cloudOk", 0));   // ★ v2.6.187
+            r.put("cloudErr", st.optString("cloudErr", ""));
+            r.put("calGranted", calGranted(c));
         } catch (Exception e) { /* */ }
         return r;
+    }
+
+    /* ───────── ★ v2.6.187：雲端分身（統一提醒）——手機當資料來源＋接收 ───────── */
+    static final long CLOUD_EVERY_MS = 15L * 60000L;
+    static final long CLOUD_FINE_MS = 60L * 60000L;
+
+    static boolean cloudOn(JSONObject cfg) {
+        JSONObject cl = cfg.optJSONObject("cloud");
+        return cl != null && cl.optBoolean("on", false) && cl.optString("url", "").startsWith("http") && cl.optString("key", "").length() > 0;
+    }
+    static boolean cloudFine(JSONObject st, long now) { return now - st.optLong("cloudOk", 0) < CLOUD_FINE_MS; }
+
+    static boolean calGranted(Context c) {
+        return ContextCompat.checkSelfPermission(c, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** 手機上的行事曆清單（App 讓使用者勾選要上傳的 Outlook 行事曆）。 */
+    static JSONArray listCalendars(Context c) throws Exception {
+        JSONArray out = new JSONArray();
+        if (!calGranted(c)) return out;
+        String[] proj = { CalendarContract.Calendars._ID, CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.ACCOUNT_TYPE };
+        Cursor cur = c.getContentResolver().query(CalendarContract.Calendars.CONTENT_URI, proj, null, null, null);
+        try {
+            while (cur != null && cur.moveToNext()) {
+                String acc = cur.getString(2) == null ? "" : cur.getString(2), type = cur.getString(3) == null ? "" : cur.getString(3);
+                String low = (type + " " + acc).toLowerCase(Locale.US);
+                boolean ol = low.contains("exchange") || low.contains("outlook") || low.contains("office") || low.contains("microsoft") || low.contains("hotmail") || low.contains("live.com") || low.contains(".eas");
+                out.put(new JSONObject().put("id", String.valueOf(cur.getLong(0))).put("name", cur.getString(1) == null ? "" : cur.getString(1))
+                        .put("account", acc).put("type", type).put("outlook", ol).put("google", low.contains("com.google")));
+            }
+        } finally { if (cur != null) cur.close(); }
+        return out;
+    }
+
+    /** 讀選定的行事曆：今天 00:00 起 days 天的每一次行程（格式同電腦版引擎 /outlook/snapshot 的 events）。 */
+    static JSONArray readCal(Context c, JSONArray ids, int days) throws Exception {
+        JSONArray out = new JSONArray();
+        if (ids == null || ids.length() == 0) return out;
+        if (!calGranted(c)) throw new Exception("沒有讀取行事曆的權限");
+        Calendar d0 = Calendar.getInstance();
+        d0.set(Calendar.HOUR_OF_DAY, 0); d0.set(Calendar.MINUTE, 0); d0.set(Calendar.SECOND, 0); d0.set(Calendar.MILLISECOND, 0);
+        long begin = d0.getTimeInMillis(), end = System.currentTimeMillis() + days * 86400000L;
+        Uri.Builder ub = CalendarContract.Instances.CONTENT_URI.buildUpon();
+        ContentUris.appendId(ub, begin); ContentUris.appendId(ub, end);
+        StringBuilder sel = new StringBuilder(CalendarContract.Instances.CALENDAR_ID + " IN (");
+        String[] args = new String[ids.length()];
+        for (int i = 0; i < ids.length(); i++) { sel.append(i == 0 ? "?" : ",?"); args[i] = ids.optString(i); }
+        sel.append(")");
+        String[] proj = { CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END,
+                CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_LOCATION, CalendarContract.Instances.STATUS,
+                CalendarContract.Instances.SELF_ATTENDEE_STATUS, CalendarContract.Instances.ORGANIZER, CalendarContract.Instances.RRULE, CalendarContract.Instances.ORIGINAL_ID };
+        List<JSONObject> rows = new ArrayList<>();
+        java.util.Map<String, Integer> count = new java.util.HashMap<>();
+        Cursor cur = c.getContentResolver().query(ub.build(), proj, sel.toString(), args, CalendarContract.Instances.BEGIN + " ASC");
+        try {
+            while (cur != null && cur.moveToNext() && rows.size() < 400) {
+                String id = String.valueOf(cur.getLong(0));
+                boolean allDay = cur.getInt(4) == 1;
+                long b = cur.getLong(2), e = cur.getLong(3);
+                int self = cur.getInt(7);
+                int resp = self == 1 ? 3 : self == 2 ? 4 : self == 3 ? 5 : self == 4 ? 2 : 3;
+                JSONObject ev = new JSONObject().put("id", id).put("summary", cur.getString(1) == null ? "(無標題)" : cur.getString(1))
+                        .put("start", isoLocal(b, allDay)).put("end", isoLocal(e, allDay)).put("all_day", allDay)
+                        .put("location", cur.getString(5) == null ? "" : cur.getString(5))
+                        .put("meeting_status", cur.getInt(6) == CalendarContract.Events.STATUS_CANCELED ? 5 : 1).put("response", resp)
+                        .put("organizer", cur.getString(8) == null ? "" : cur.getString(8))
+                        .put("recurring", (cur.getString(9) != null && cur.getString(9).length() > 0) || (cur.getString(10) != null && cur.getString(10).length() > 0));
+                rows.add(ev);
+                Integer n = count.get(id); count.put(id, n == null ? 1 : n + 1);
+            }
+        } finally { if (cur != null) cur.close(); }
+        for (JSONObject ev : rows) { if (count.get(ev.optString("id")) > 1) ev.put("recurring", true); out.put(ev); }
+        return out;
+    }
+
+    /** 毫秒 → 當地時間、不帶時區的 ISO；整天的行程（UTC 午夜）用 UTC 的日期。 */
+    static String isoLocal(long ms, boolean allDay) {
+        SimpleDateFormat f = new SimpleDateFormat(allDay ? "yyyy-MM-dd'T'00:00:00" : "yyyy-MM-dd'T'HH:mm:ss", Locale.US);
+        if (allDay) f.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return f.format(new Date(ms));
+    }
+
+    /** 跟雲端同步一次：上傳 Outlook 行事曆（14 分鐘內送過就不重送）、取回提醒與已處理狀態。 */
+    static String runCloud(Context c, JSONObject cfg) throws Exception {
+        JSONObject cl = cfg.optJSONObject("cloud");
+        long now = System.currentTimeMillis();
+        JSONObject st0 = readObj(c, K_STATE);
+        JSONObject body = new JSONObject().put("device_id", cl.optString("device", "")).put("device_name", cl.optString("name", "手機"));
+        long cursor = Math.max(st0.optLong("cloudCursor", -1), cl.optLong("cursor", -1));
+        if (cursor >= 0) body.put("cursor", cursor);
+        boolean calSent = false;
+        String calErr = "";
+        JSONArray ids = cl.optJSONArray("calIds");
+        if (ids != null && ids.length() > 0 && now - st0.optLong("calAt", 0) >= 14L * 60000L) {
+            try { body.put("ocal", new JSONObject().put("events", readCal(c, ids, 7))); calSent = true; }
+            catch (Exception e) { calErr = "讀行事曆失敗：" + msg(e); }
+        }
+        String url = cl.optString("url").replaceAll("/+$", "") + "/sync/phone";
+        JSONObject r = new JSONObject(http("POST", url, cl.optString("key"), body.toString(), "application/json", 30000));
+        JSONArray items = r.optJSONArray("items");
+        int n = 0;
+        for (int i = 0; items != null && i < items.length(); i++) {
+            JSONObject it = items.optJSONObject(i);
+            if (it == null) continue;
+            JSONObject p = it.optJSONObject("payload"); if (p == null) p = new JSONObject();
+            if ("notify".equals(it.optString("kind"))) {
+                String src = p.optString("source", "cloud"), title = p.optString("title", "☁️ 雲端分身"), b = p.optString("body", "");
+                storeItem(c, new JSONObject().put("kind", "attention".equals(src) ? "attention" : ("digest".equals(src) ? "digest" : "cloud"))
+                        .put("title", title).put("body", b).put("at", now).put("rem", p.optJSONArray("rem") == null ? new JSONArray() : p.optJSONArray("rem")).put("cloud", true));
+                if (cfg.optBoolean("os", true)) notifyUser(c, "digest".equals(src) ? "digest" : "attention", title, clip(b.replace("**", "").replaceAll("\\[([^\\]]*)\\]\\([^)]*\\)", "$1"), 200));
+                n++;
+            } else if ("rem_ack".equals(it.optString("kind"))) {
+                storeItem(c, new JSONObject().put("kind", "rem_ack").put("payload", p).put("at", now));
+            }
+        }
+        synchronized (LOCK) {
+            JSONObject st = readObj(c, K_STATE);
+            st.put("cloudCursor", r.optLong("cursor", cursor));
+            st.put("cloudOk", now); st.put("cloudAt", now); st.put("cloudErr", calErr);
+            if (calSent) st.put("calAt", now);
+            if (r.optJSONObject("digest") != null) st.put("cloudDigest", r.optJSONObject("digest"));
+            write(c, K_STATE, st);
+        }
+        return "雲端同步" + (n > 0 ? "：收到 " + n + " 則提醒" : "") + (calSent ? "（已上傳 Outlook 行事曆）" : "");
+    }
+
+    static void storeItem(Context c, JSONObject item) {
+        synchronized (LOCK) {
+            try {
+                JSONObject st = readObj(c, K_STATE);
+                JSONArray items = st.optJSONArray("items"); if (items == null) items = new JSONArray();
+                items.put(item);
+                st.put("items", tail(items, 40));
+                write(c, K_STATE, st);
+            } catch (Exception e) { /* */ }
+        }
     }
 }
