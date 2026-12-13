@@ -2,10 +2,18 @@
   ════════════════════════════════════════════════════════════════
   nova-digest.js — 每日提醒（手機版）：收到的信＋寄出的信＋排程管理未完成事項，定時整理成一則提醒
   ════════════════════════════════════════════════════════════════
-  目前版本：v2.1.0-android.1（對標桌面 nova-digest.js v2.1.0）
+  目前版本：v2.2.0-android.1（對標桌面 nova-digest.js v2.1.0；雲端記憶對標桌面 nova-cloud-sync.js v1.8.0）
   最後更新：2026-12-13
 
   版本紀錄：
+  v2.2.0-android.1 - App v2.6.189。手機也上傳雲端記憶（使用者要求：手機照電腦同樣的格式整理、加密上傳，雲端一樣只留最新的那份；搭配雲端 nova-cloud v0.8.0）：
+           ① 整理規則與桌面 nova-cloud-sync.js v1.8.0 的 buildMemory() 相同：主記憶（NovaMemory，不含私密記憶）的長期事實，每個主題只取目前有效的事實，
+              依釘選、類型、用過幾次與多新排序，最多 300 個主題、約 3 萬字；加上最近 30 天、最多 40 則對話摘要；像密碼、金鑰、卡號、身分證字號的不帶。
+           ② 加密格式相同（HKDF-SHA256（同步金鑰）→ AES-256-GCM，AAD「nova-cloud-memory/v1」），只把密文送到 POST /sync/memory；
+              雲端只留整理時間最新的那份（電腦和手機誰新用誰）。
+           ③ 時機：連上雲端、資料保管已解鎖（有設定的話）、「雲端記憶」開著、App 開著時；打開 App 1 分鐘後與之後每 30 分鐘檢查，內容有變或超過 24 小時才重傳。
+              App 關著時不上傳（記憶在 App 的資料庫裡，背景讀不到）。
+           ④ 「☁️ 雲端分身」卡片多「🧠 雲端記憶」：開關、雲端版本與筆數、立即更新、清除雲端記憶。
   v2.1.0-android.1 - App v2.6.188（搭配 nova-notify.js v1.3.0-android.1、nova-app-main.js v1.5.47、原生 NovaAway v2.6.188〔要重新編譯 APK〕、雲端 nova-cloud v0.7.0）：
            ① 鎖定時不顯示提醒（使用者要求，同桌面）：這支手機設定了資料保管而且還沒解鎖時，跟雲端同步帶 hold——照樣上傳 Outlook 行事曆，
               但不取回提醒（留在雲端、進度不前進）；也不自己發每日提醒與需要你注意。解鎖（∞ 連點三下）後 2 秒內同步取回並顯示。
@@ -423,6 +431,7 @@
         S.timer = setInterval(tick, 30000);
         setTimeout(function () { pullAway().then(function () { return phoneSync(true); }).then(tick); }, 20000);
         CL.timer = setInterval(function () { if (!document.hidden) phoneSync(false); }, 60000);   // v2.0.0：App 開著時每分鐘跟雲端同步
+        setTimeout(function () { memTick(false); }, 60000); setInterval(function () { if (!document.hidden) memTick(false); }, 10 * 60000);   // v2.2.0 雲端記憶
         var wasLocked = phoneLocked();   // v2.1.0：解鎖 → 馬上取回鎖定期間的提醒
         setInterval(function () { var l = phoneLocked(); if (wasLocked && !l) phoneSync(false); wasLocked = l; }, 2000);
         document.addEventListener('visibilitychange', function () {
@@ -677,6 +686,7 @@
             if (body.ocal) CL.lastCalAt = Date.now();
             if (!hold) { (j.items || []).forEach(function (it) { cloudItem(it, true); }); clSet({ cursor: j.cursor }); }
             clSet({ digest: j.digest || null });
+            if (j.cloud_memory) MM.cloud = j.cloud_memory;   // v2.2.0
             lsSet(K_CLOUD_OK, String(Date.now()));
             CL.lastErr = calNote;
             return j;
@@ -769,6 +779,93 @@
             el.onclick = async function () { try { var r = await cloudPost('/sync/task/stop', { id: el.getAttribute('data-cl-stop') }, 20000); toast(r.ok ? '⏹ 已請雲端停止' : '⚠️ ' + (r.error || ''), 5000); } catch (e) { toast('⚠️ ' + ((e && e.message) || e), 6000); } loadTasks().then(renderTasks); };
         });
     }
+    // ═══ v2.2.0：雲端記憶（同桌面 nova-cloud-sync.js v1.8.0） ═══
+    var K_MEM = 'nova_cloud_mem_v1', MM = { busy: false, lastErr: '', lastNote: '', cloud: null, timer: null };
+    function memCfg() { var d = {}; try { d = JSON.parse(lsGet(K_MEM) || '{}') || {}; } catch (e) { d = {}; } return { on: d.on !== false, hash: String(d.hash || ''), at: +d.at || 0, tried: +d.tried || 0 }; }
+    function memSet(p) { var d = memCfg(); Object.keys(p).forEach(function (k) { d[k] = p[k]; }); lsSet(K_MEM, JSON.stringify(d)); }
+    var MEM_SECRET = [/\bsk-[A-Za-z0-9_\-]{16,}/, /\bAIza[0-9A-Za-z_\-]{20,}/, /\bxai-[A-Za-z0-9]{16,}/, /\bgh[pousr]_[A-Za-z0-9]{20,}/, /\bBearer\s+[A-Za-z0-9._\-]{20,}/i,
+        /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /(密碼|password|passwd|pwd|api[ _-]?key|金鑰|token|secret)\s*(是|為|[:：=])\s*\S{4,}/i, /\b(?:\d[ -]?){15,16}\b/, /\b[A-Z][12]\d{8}\b/];
+    function memSecret(t) { for (var i = 0; i < MEM_SECRET.length; i++) if (MEM_SECRET[i].test(String(t || ''))) return true; return false; }
+    var MEM_KW = { identity: 3, preference: 3, procedure: 2.5, project: 2, decision: 1.5, fact: 1, todo: 0.5 };
+    var memClip = function (t, n) { t = String(t == null ? '' : t).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
+    // core／epi 用桌面引擎的欄位名稱（entity、fact、hit_count、last_updated、use_count、x；summary、topic、created_at）
+    function buildMemory(core, epi, now) {
+        now = now || Date.now();
+        var rows = [];
+        (core || []).forEach(function (r) {
+            if (!r || !r.entity) return;
+            var x = (r.x && typeof r.x === 'object') ? r.x : {}, kind = MEM_KW[x.kind] ? x.kind : 'fact';
+            var facts = (Array.isArray(x.facts) ? x.facts : []).filter(function (f) { return f && f.t && !f.until && !memSecret(f.t); }).map(function (f) { return String(f.t); });
+            if (!facts.length && r.fact && !memSecret(r.fact)) facts = [String(r.fact)];
+            if (!facts.length || memSecret(r.entity)) return;
+            var t = memClip(facts.join('；'), 400), age = (now - (+r.last_updated || 0)) / 86400000;
+            var score = (x.pinned ? 5 : 0) + MEM_KW[kind] + Math.log(1 + (+r.use_count || 0) + (+r.hit_count || 0)) + (age < 30 ? 1 : (age < 180 ? 0.4 : 0));
+            rows.push({ e: memClip(r.entity, 60), k: kind, t: t, a: (Array.isArray(x.aliases) ? x.aliases : []).slice(0, 4).map(function (a) { return memClip(a, 30); }), p: x.pinned ? 1 : 0, s: Math.round(score * 100) / 100 });
+        });
+        rows.sort(function (a, b) { return b.s - a.s; });
+        var items = [], total = 0;
+        for (var i = 0; i < rows.length && items.length < 300; i++) { var len = rows[i].e.length + rows[i].t.length; if (total + len > 30000) continue; items.push(rows[i]); total += len; }
+        var since = now - 30 * 86400000, eps = (epi || []).filter(function (e) { return e && e.summary && (+e.created_at || 0) >= since && !memSecret(e.summary); })
+            .sort(function (a, b) { return (+b.created_at || 0) - (+a.created_at || 0); }).slice(0, 40)
+            .map(function (e) { var d = new Date(+e.created_at); return { d: (d.getMonth() + 1) + '/' + d.getDate(), topic: memClip(e.topic, 60), summary: memClip(e.summary, 200) }; });
+        return { v: 1, built: now, items: items, episodes: eps };
+    }
+    function b64(buf) { var s = '', b = new Uint8Array(buf); for (var i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }
+    async function memEncrypt(obj, syncKey) {
+        var enc = new TextEncoder(), sub = (window.crypto || crypto).subtle;
+        if (!sub) throw new Error('這個 WebView 不支援加密（crypto.subtle）');
+        var base = await sub.importKey('raw', enc.encode(syncKey), 'HKDF', false, ['deriveKey']);
+        var key = await sub.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: enc.encode('nova-cloud-memory/v1'), info: enc.encode('aes-256-gcm') }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+        var iv = (window.crypto || crypto).getRandomValues(new Uint8Array(12));
+        var ct = await sub.encrypt({ name: 'AES-GCM', iv: iv, additionalData: enc.encode('nova-cloud-memory/v1') }, key, enc.encode(JSON.stringify(obj)));
+        return { iv: b64(iv), ct: b64(ct) };
+    }
+    function memHash(obj) { var s = JSON.stringify({ i: obj.items, e: obj.episodes }), h = 5381; for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36) + ':' + s.length; }
+    async function readPhoneMemory() {
+        var M = window.NovaMemory;   // 只讀主記憶；私密記憶（NovaMemoryPrivate）永遠不上傳
+        if (!M || !M._getAll) throw new Error('記憶系統還沒載入');
+        var core = (await M._getAll('core')).map(function (r) { return { entity: r.entity, fact: r.fact || '', hit_count: r.hitCount || 0, last_updated: r.lastUpdated || 0, use_count: r.useCount || 0, x: r.x }; });
+        var epi = (await M._getAll('episodic')).map(function (e) { return { summary: e.summary || '', topic: e.topic || '', created_at: e.createdAt || 0 }; });
+        return { core: core, epi: epi };
+    }
+    async function memTick(force) {
+        if (MM.busy || !cloudReady() || phoneLocked() || !memCfg().on) return null;
+        var mc = memCfg();
+        if (!force && Date.now() - mc.tried < 30 * 60000) return null;
+        MM.busy = true; memSet({ tried: Date.now() });
+        try {
+            var src = await readPhoneMemory(), mem = buildMemory(src.core, src.epi), h = memHash(mem);
+            if (!mem.items.length) { MM.lastNote = '手機上沒有長期記憶'; return { ok: true, skipped: true, n: 0 }; }
+            if (!force && h === mc.hash && Date.now() - mc.at < 24 * 3600000) { MM.lastNote = '內容沒變'; return { ok: true, skipped: true }; }
+            var blob = await memEncrypt(mem, clGet().key);
+            var r = await cloudPost('/sync/memory', { iv: blob.iv, ct: blob.ct, built: mem.built, n: mem.items.length, device_id: 'phone-' + clGet().device, device_name: clGet().name }, 60000);
+            memSet({ hash: h, at: Date.now() }); MM.lastErr = ''; MM.cloud = r.cloud_memory || null;
+            MM.lastNote = '已上傳 ' + mem.items.length + ' 個主題、' + mem.episodes.length + ' 則對話摘要';
+            return { ok: true, n: mem.items.length, episodes: mem.episodes.length };
+        } catch (e) { MM.lastErr = String((e && e.message) || e).slice(0, 160); return { ok: false, error: MM.lastErr }; }
+        finally { MM.busy = false; }
+    }
+    function memHtml() {
+        var mc = memCfg(), cm = MM.cloud;
+        var st = !cm ? '' : (cm.has ? '雲端版本：' + new Date(+cm.built || 0).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + '・' + (cm.n || 0) + ' 個主題' + (cm.device ? '（' + esc(cm.device) + '）' : '') : '雲端目前沒有記憶');
+        return '<p class="text-[11px] text-slate-300" style="margin-top:6px">🧠 雲端記憶（電腦關機時，雲端也記得你的人、專案和偏好）</p>'
+            + '<label style="' + LB + '"><input type="checkbox" id="cl-mem-on"' + (mc.on ? ' checked' : '') + ' style="width:18px;height:18px;flex:none"> 把手機的長期記憶整理成摘要、加密後同步到雲端（雲端只留電腦和手機裡最新的那份）</label>'
+            + '<p class="text-[10px] text-slate-400">' + [st, MM.lastNote ? '這支手機：' + esc(MM.lastNote) : '', MM.lastErr ? '⚠️ ' + esc(MM.lastErr) : ''].filter(Boolean).join('｜') + '</p>'
+            + '<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" id="cl-mem-now" class="px-3 py-1.5 rounded-lg bg-slate-700 text-slate-200 text-xs">⬆️ 立即更新雲端記憶</button>'
+            + '<button type="button" id="cl-mem-clear" class="px-3 py-1.5 rounded-lg bg-slate-700 text-slate-200 text-xs">🗑 清除雲端記憶</button></div>'
+            + '<p class="text-[10px] text-slate-500 leading-relaxed">只帶主記憶（私密對話的記憶不帶）裡目前有效的事實；像密碼、金鑰、卡號的不帶。雲端硬碟只存密文，用到時才在記憶體解開。App 開著時才會上傳。</p>';
+    }
+    function bindMem(box) {
+        var g = function (id) { return box.querySelector('#' + id); };
+        if (g('cl-mem-on')) g('cl-mem-on').onchange = async function () {
+            var on = this.checked; memSet({ on: on });
+            if (on) { var r = await memTick(true); toast(r && r.ok ? '🧠 已上傳雲端記憶（' + (r.n || 0) + ' 個主題）' : '⚠️ ' + ((r && r.error) || MM.lastErr || '上傳失敗'), 6000); }
+            else { try { await cloudPost('/sync/memory/clear', {}, 20000); memSet({ hash: '', at: 0 }); MM.cloud = { has: false }; toast('已關閉，雲端那份記憶也清掉了', 5000); } catch (e) { toast('⚠️ 清除失敗：' + ((e && e.message) || e), 6000); } }
+            renderSettings();
+        };
+        if (g('cl-mem-now')) g('cl-mem-now').onclick = async function () { var b = this; b.disabled = true; var r = await memTick(true); b.disabled = false; toast(r && r.ok ? (r.skipped && !r.n ? '手機上沒有長期記憶可上傳' : '🧠 已上傳雲端記憶（' + (r.n || 0) + ' 個主題、' + (r.episodes || 0) + ' 則對話摘要）') : '⚠️ ' + ((r && r.error) || MM.lastErr || '請確認已連上雲端並解鎖'), 6000); renderSettings(); };
+        if (g('cl-mem-clear')) g('cl-mem-clear').onclick = async function () { var b = this; b.disabled = true; try { await cloudPost('/sync/memory/clear', {}, 20000); memSet({ hash: '', at: 0 }); MM.cloud = { has: false }; toast('🗑 雲端記憶已清除（開關還開著的話，下次會重新上傳）', 6000); } catch (e) { toast('⚠️ 清除失敗：' + ((e && e.message) || e), 6000); } b.disabled = false; renderSettings(); };
+    }
     async function cloudAct(id, act, el) {
         if (!cloudReady()) { toast('⚠️ 要先在設定連上雲端分身'); return; }
         try {
@@ -827,7 +924,7 @@
             + '<p class="text-[10px] text-slate-400 leading-relaxed">提醒設定（電腦上的）：' + cloudDigestText() + '</p>'
             + '<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" id="cl-sync" class="px-3 py-1.5 rounded-lg bg-sky-700 text-white text-xs">🔄 立即同步</button>'
             + '<button type="button" id="cl-full" class="px-3 py-1.5 rounded-lg bg-slate-700 text-slate-200 text-xs">▶ 請雲端發一則完整提醒</button></div>'
-            + (cloudReady() ? '<div id="cl-tasks">' + tasksHtml() + '</div>' : '')
+            + (cloudReady() ? '<div id="cl-tasks">' + tasksHtml() + '</div>' + memHtml() : '')   // v2.2.0 雲端記憶
             + '<p class="text-[10px] text-slate-400" id="cl-status">' + (cloudReady() ? (ok ? '上次同步：' + fmtDate(new Date(ok)) + (cloudFine() ? '（雲端在發提醒，手機不自己發）' : '（超過 1 小時沒連上，手機自己發）') : '還沒同步過') : '沒連上雲端：手機照下面的設定自己發') + (CL.lastErr ? '｜⚠️ ' + esc(CL.lastErr) : '') + '</p>'
             + '</div>';
     }
@@ -842,6 +939,7 @@
         });
         if (g('cl-sync')) g('cl-sync').onclick = async function () { var b = this; b.disabled = true; var r = await phoneSync(true); b.disabled = false; toast(r ? '☁️ 已跟雲端同步' : '⚠️ 同步失敗：' + CL.lastErr, 5000); renderSettings(); };
         var tb = box.querySelector('#cl-tasks'); if (tb) { bindTasks(tb); if (!TK.list) loadTasks().then(renderTasks); }   // v2.1.0
+        bindMem(box);   // v2.2.0
         if (g('cl-full')) g('cl-full').onclick = async function () {
             var b = this; b.disabled = true; b.textContent = '雲端整理中…';
             try { var r = await cloudNow('full'); toast(r.ok ? '☀️ 雲端已發出完整提醒，稍後出現在「📮 NOVA 通知」' : '⚠️ ' + (r.error || '失敗'), 6000); setTimeout(function () { phoneSync(false); }, 3000); }
@@ -999,7 +1097,7 @@
             + (a.lastRun ? '｜上次背景執行：' + p(a.lastRun) + (a.lastNote ? '（' + a.lastNote + '）' : '') : '') + (a.lastError ? '｜⚠️ ' + String(a.lastError).slice(0, 120) : '');
     }
 
-    window.NovaDigest = { VERSION: '2.1.0-android.1', cloudTask: cloudTask, cloudSlash: cloudSlash, cloudAct: cloudAct, phoneSync: phoneSync, cloudFine: cloudFine, cloudNow: cloudNow, load: load, save: save, run: run, tick: tick, triage: triage, renderSettings: renderSettings, mount: mount, gmailDigest: gmailDigest,
+    window.NovaDigest = { VERSION: '2.2.0-android.1', memTick: memTick, _mem: { buildMemory: buildMemory, memEncrypt: memEncrypt, readPhoneMemory: readPhoneMemory }, cloudTask: cloudTask, cloudSlash: cloudSlash, cloudAct: cloudAct, phoneSync: phoneSync, cloudFine: cloudFine, cloudNow: cloudNow, load: load, save: save, run: run, tick: tick, triage: triage, renderSettings: renderSettings, mount: mount, gmailDigest: gmailDigest,
         syncAway: syncAway, pullAway: pullAway, awayStatus: awayStatus, awayConfig: awayConfig,
         _t: { normTimes: normTimes, norm: norm, dayAllowed: dayAllowed, dueSlots: dueSlots, nextRun: nextRun, stripQuoted: stripQuoted, buildData: buildData, buildPrompt: buildPrompt, fallbackText: fallbackText, parseMsg: parseMsg,
             triageCandidates: triageCandidates, triagePrompt: triagePrompt, triageDue: triageDue, inHours: inHours } };
