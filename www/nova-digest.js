@@ -2,10 +2,18 @@
   ════════════════════════════════════════════════════════════════
   nova-digest.js — 每日提醒（手機版）：收到的信＋寄出的信＋排程管理未完成事項，定時整理成一則提醒
   ════════════════════════════════════════════════════════════════
-  目前版本：v2.0.0-android.1（對標桌面 nova-digest.js v2.0.0）
+  目前版本：v2.1.0-android.1（對標桌面 nova-digest.js v2.1.0）
   最後更新：2026-12-13
 
   版本紀錄：
+  v2.1.0-android.1 - App v2.6.188（搭配 nova-notify.js v1.3.0-android.1、nova-app-main.js v1.5.47、原生 NovaAway v2.6.188〔要重新編譯 APK〕、雲端 nova-cloud v0.7.0）：
+           ① 鎖定時不顯示提醒（使用者要求，同桌面）：這支手機設定了資料保管而且還沒解鎖時，跟雲端同步帶 hold——照樣上傳 Outlook 行事曆，
+              但不取回提醒（留在雲端、進度不前進）；也不自己發每日提醒與需要你注意。解鎖（∞ 連點三下）後 2 秒內同步取回並顯示。
+              App 關著時資料保管一定是鎖定的（金鑰只在記憶體），所以背景同步一律帶 hold、不跳任何提醒通知（Telegram 照常）。
+           ② 雲端任務（使用者要求：手機跟電腦版一樣能把網頁任務交給雲端，並看到雲端的操作畫面）：「☁️ 雲端分身」卡片多「雲端任務」——
+              輸入要雲端做的事 → POST /sync/task（標「手機」）；清單（GET /sync/tasks，進行中每 10 秒更新）有 👀 即時畫面（用系統瀏覽器打開
+              雲端瀏覽器的即時畫面）、⏹ 停止與結果。聊天輸入框打「/cloud 任務內容」或「雲端：任務內容」也是交給雲端（nova-app-main.js v1.5.47）；
+              只打 /cloud 打開這張卡片。交了任務後 3 分鐘內一出現即時畫面就跳提示。結果照樣回到「📮 NOVA 通知」與 Telegram，送出類照樣在 Telegram 核准。
   v2.0.0-android.1 - App v2.6.187。手機改當統一提醒的資料來源＋接收（使用者要求：提醒由雲端分身彙整兩台電腦與手機的資料後發出，三台都收到；
            手機看得到 Outlook 行事曆〔手機行事曆整合〕但看不到 Outlook 信件；手機上 Telegram 與 App 通知都響；雲端連不上時手機才自己發。
            對標桌面 v2.0.0；搭配 nova-notify.js v1.2.0-android.1、原生 NovaAway／NovaAwayPlugin v2.6.187〔★ 要重新編譯 APK〕、雲端 nova-cloud v0.6.0）：
@@ -388,6 +396,7 @@
     async function tick() {
         if (awayActive() && document.hidden) return;   // v1.1.0：App 在背景時交給原生端（NovaAway），避免兩邊都跑
         if (cloudFine()) return;   // v2.0.0：雲端在發提醒，手機不自己發
+        if (phoneLocked()) return;   // v2.1.0：鎖定時不自己發
         var st = load(), now = new Date();
         if (st.enabled && !S.busy) {
             var last = getLast(), today = dayKey(now);
@@ -414,6 +423,8 @@
         S.timer = setInterval(tick, 30000);
         setTimeout(function () { pullAway().then(function () { return phoneSync(true); }).then(tick); }, 20000);
         CL.timer = setInterval(function () { if (!document.hidden) phoneSync(false); }, 60000);   // v2.0.0：App 開著時每分鐘跟雲端同步
+        var wasLocked = phoneLocked();   // v2.1.0：解鎖 → 馬上取回鎖定期間的提醒
+        setInterval(function () { var l = phoneLocked(); if (wasLocked && !l) phoneSync(false); wasLocked = l; }, 2000);
         document.addEventListener('visibilitychange', function () {
             if (document.visibilityState === 'visible') setTimeout(function () { pullAway().then(function () { return phoneSync(false); }).then(tick); }, 1500);   // 手機：回到前景先取回原生端的結果再檢查
             else syncAway();   // 進背景：把最新狀態交給原生端
@@ -562,7 +573,8 @@
         var ns = window.NovaNotify ? window.NovaNotify.settings() : { os: true };
         return {
             on: !!(st.away && (st.enabled || st.triOn || cloudReady())),
-            cloud: (function () { var c = clGet(); return { on: cloudReady(), url: c.url, key: c.key, device: c.device, name: c.name, cursor: c.cursor === null ? -1 : c.cursor, calIds: c.calIds || [] }; })(),   // v2.0.0
+            cloud: (function () { var c = clGet(); return { on: cloudReady(), url: c.url, key: c.key, device: c.device, name: c.name, cursor: c.cursor === null ? -1 : c.cursor, calIds: c.calIds || [], hold: vaultSet() }; })(),   // v2.0.0；v2.1.0 hold
+            lockHide: vaultSet(),   // v2.1.0：設定了資料保管 → App 關著時（一定是鎖定）不跳提醒通知
             model: (function () { var list = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash']; for (var i = 0; i < list.length; i++) { try { if (!window.novaModelEnabled || window.novaModelEnabled(list[i])) return list[i]; } catch (e) { return list[i]; } } return 'gemini-3.6-flash'; })(),
             geminiKey: geminiKey(),
             google: { clientId: lsGet('nova_key_google_client_id') || '', secret: lsGet('nova_key_google_client_secret') || '', refresh: (tok && tok.refresh_token) || '', gmail: gm && st.mail !== 'none', calendar: cal && st.mail !== 'none' },
@@ -654,6 +666,8 @@
         try {
             var c = clGet(), body = { device_id: c.device, device_name: c.name }, calNote = '';
             if (c.cursor !== null) body.cursor = c.cursor;
+            var hold = phoneLocked();   // v2.1.0：鎖定中不取回提醒
+            if (hold) body.hold = true;
             var na = NA();
             if (c.calIds && c.calIds.length && na && na.readCal && (force || Date.now() - CL.lastCalAt >= 14 * 60000)) {
                 try { var rc = await na.readCal({ ids: c.calIds, days: 7 }); body.ocal = { events: (rc && rc.events) || [] }; }
@@ -661,13 +675,99 @@
             }
             var j = await cloudPost('/sync/phone', body, 30000);
             if (body.ocal) CL.lastCalAt = Date.now();
-            (j.items || []).forEach(function (it) { cloudItem(it, true); });
-            clSet({ cursor: j.cursor, digest: j.digest || null });
+            if (!hold) { (j.items || []).forEach(function (it) { cloudItem(it, true); }); clSet({ cursor: j.cursor }); }
+            clSet({ digest: j.digest || null });
             lsSet(K_CLOUD_OK, String(Date.now()));
             CL.lastErr = calNote;
             return j;
         } catch (e) { CL.lastErr = String((e && e.message) || e).slice(0, 160); return null; }
         finally { CL.busy = false; }
+    }
+    function phoneLocked() { try { return !!(window.NovaVaultApp && window.NovaVaultApp.blocked && window.NovaVaultApp.blocked()); } catch (e) { return false; } }
+    function vaultSet() { try { return !!(window.NovaVaultApp && window.NovaVaultApp.configured && window.NovaVaultApp.configured()); } catch (e) { return false; } }
+    function cloudGet(path, ms) {
+        var c = clGet(), ctl = new AbortController(), to = setTimeout(function () { ctl.abort(); }, ms || 20000);
+        return fetch(c.url + path, { method: 'GET', headers: { 'Authorization': 'Bearer ' + c.key }, signal: ctl.signal })
+            .then(function (r) { return r.json().catch(function () { return null; }).then(function (j) { if (!r.ok) throw new Error((j && j.detail) || ('HTTP ' + r.status)); return j || {}; }); })
+            .finally(function () { clearTimeout(to); });
+    }
+    // ═══ v2.1.0：雲端任務（網頁任務交給雲端、看即時畫面） ═══
+    var TK = { list: null, err: '', timer: null, watch: null };
+    function openExt(u) { try { var B = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Browser; if (B && B.open) { B.open({ url: u }); return; } } catch (e) { /* */ } window.open(u, '_system'); }
+    async function loadTasks() {
+        if (!cloudReady()) return;
+        try { var r = await cloudGet('/sync/tasks', 15000); TK.list = r.tasks || []; TK.err = ''; }
+        catch (e) { TK.err = String((e && e.message) || e).slice(0, 120); TK.list = TK.list || []; }
+        var running = (TK.list || []).some(function (t) { return t.status === 'running' || t.status === 'queued'; });
+        clearTimeout(TK.timer);
+        if (running) TK.timer = setTimeout(function () { var box = document.getElementById('cl-tasks'); if (box) loadTasks().then(renderTasks); }, 10000);
+    }
+    async function cloudTask(text) {
+        text = String(text || '').trim();
+        if (!text) throw new Error('請寫要雲端做什麼');
+        if (!cloudReady()) throw new Error('還沒連上雲端分身（設定 → AI 自主任務 → 最下方「☁️ 雲端分身」）');
+        var r = await cloudPost('/sync/task', { text: text, device_id: clGet().device, device_name: clGet().name, source: '手機' }, 20000);
+        var id = r && r.task && r.task.id, until = Date.now() + 3 * 60000;
+        clearInterval(TK.watch);
+        if (id) TK.watch = setInterval(async function () {   // 3 分鐘內一出現即時畫面就提示
+            if (Date.now() > until) { clearInterval(TK.watch); return; }
+            await loadTasks();
+            var t = (TK.list || []).filter(function (x) { return x.id === id; })[0];
+            if (!t || t.status === 'done' || t.status === 'failed' || t.status === 'stopped') { clearInterval(TK.watch); return; }
+            if (t.live_url) { clearInterval(TK.watch); toast('👀 雲端開了瀏覽器：到「☁️ 雲端分身 → 雲端任務」按「即時畫面」觀看', 8000); renderTasks(); }
+        }, 8000);
+        loadTasks().then(renderTasks);
+        return r;
+    }
+    async function cloudSlash(v) {
+        var text = String(v || '').replace(/^\s*(\/cloud|雲端\s*[:：])/i, '').trim();
+        if (!text) {
+            try { if (typeof window.openSettings === 'function') window.openSettings(); if (typeof window.switchSettingsTab === 'function') window.switchSettingsTab('tab-autotask'); } catch (e) { /* */ }
+            setTimeout(function () { var el = document.getElementById('cl-tasks'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 400);
+            return;
+        }
+        try { await cloudTask(text); toast('☁️ 已交給雲端：' + text.slice(0, 30) + '（結果會在「📮 NOVA 通知」）', 6000); }
+        catch (e) { toast('⚠️ 交給雲端失敗：' + ((e && e.message) || e), 7000); }
+    }
+    function tasksHtml() {
+        var ST = { queued: '⏳ 排隊中', running: '▶ 進行中', done: '✅ 完成', failed: '⚠️ 失敗', stopped: '⏹ 已停止' };
+        var ft = function (ms) { try { return ms ? new Date(ms).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''; } catch (e) { return ''; } };
+        var rows = (TK.list || []).slice(0, 10).map(function (t) {
+            return '<div style="padding:4px 0;border-bottom:1px solid rgba(148,163,184,.15);font-size:12px;color:#cbd5e1">'
+                + '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><b>' + (ST[t.status] || esc(t.status)) + '</b><span>' + esc(String(t.text || '').slice(0, 80)) + '</span>'
+                + '<span class="text-[10px] text-slate-500">' + esc(t.source || '') + (t.device ? '・' + esc(t.device) : '') + '・' + ft(t.created) + '</span>'
+                + (t.live_url ? '<button type="button" data-cl-live="' + esc(t.live_url) + '" class="px-2 py-1 rounded bg-sky-700 text-white text-xs">👀 即時畫面</button>' : '')
+                + ((t.status === 'running' || t.status === 'queued') ? '<button type="button" data-cl-stop="' + esc(t.id) + '" class="px-2 py-1 rounded bg-slate-700 text-slate-200 text-xs">⏹ 停止</button>' : '') + '</div>'
+                + (t.result ? '<details><summary class="text-[10px] text-slate-400">結果</summary><div style="white-space:pre-wrap">' + esc(String(t.result).slice(0, 1500)) + '</div></details>' : '') + '</div>';
+        }).join('');
+        return '<p class="text-[11px] text-slate-300" style="margin-top:6px">☁️ 雲端任務（網頁任務交給雲端做，可以看即時畫面）</p>'
+            + '<div style="display:flex;gap:6px"><input type="text" id="cl-task-text" style="' + IN + 'flex:1;min-width:0" placeholder="例如：到某網站查某商品最新價格">'
+            + '<button type="button" id="cl-task-go" class="px-3 py-1.5 rounded-lg bg-sky-700 text-white text-xs">交給雲端</button><button type="button" id="cl-task-refresh" class="px-2 py-1.5 rounded-lg bg-slate-700 text-slate-200 text-xs">🔄</button></div>'
+            + '<p class="text-[10px] text-slate-500 leading-relaxed">也可以在聊天輸入框打「/cloud 任務內容」或「雲端：任務內容」。結果會回到「📮 NOVA 通知」與 Telegram；送出類（下單、送出表單）照樣在 Telegram 核准；要登入的網站要先在電腦版「🔑 登入網站」登入一次。</p>'
+            + (TK.err ? '<p class="text-[10px] text-amber-400">讀不到雲端任務：' + esc(TK.err) + '</p>' : '')
+            + (rows || '<p class="text-[10px] text-slate-500">（還沒有雲端任務）</p>');
+    }
+    function renderTasks() {
+        var box = document.getElementById('cl-tasks');
+        if (!box) return;
+        var ae = document.activeElement, keep = ae && ae.id === 'cl-task-text' ? ae.value : null;
+        if (keep !== null) return;   // 正在打字就不重畫
+        box.innerHTML = tasksHtml();
+        bindTasks(box);
+    }
+    function bindTasks(box) {
+        var go = box.querySelector('#cl-task-go');
+        if (go) go.onclick = async function () {
+            var inp = box.querySelector('#cl-task-text'), b = this; b.disabled = true;
+            try { await cloudTask(inp.value); inp.value = ''; toast('☁️ 已交給雲端（結果會在「📮 NOVA 通知」）', 5000); }
+            catch (e) { toast('⚠️ ' + ((e && e.message) || e), 6000); }
+            b.disabled = false; renderTasks();
+        };
+        var rf = box.querySelector('#cl-task-refresh'); if (rf) rf.onclick = function () { loadTasks().then(renderTasks); };
+        box.querySelectorAll('[data-cl-live]').forEach(function (el) { el.onclick = function () { openExt(el.getAttribute('data-cl-live')); }; });
+        box.querySelectorAll('[data-cl-stop]').forEach(function (el) {
+            el.onclick = async function () { try { var r = await cloudPost('/sync/task/stop', { id: el.getAttribute('data-cl-stop') }, 20000); toast(r.ok ? '⏹ 已請雲端停止' : '⚠️ ' + (r.error || ''), 5000); } catch (e) { toast('⚠️ ' + ((e && e.message) || e), 6000); } loadTasks().then(renderTasks); };
+        });
     }
     async function cloudAct(id, act, el) {
         if (!cloudReady()) { toast('⚠️ 要先在設定連上雲端分身'); return; }
@@ -727,6 +827,7 @@
             + '<p class="text-[10px] text-slate-400 leading-relaxed">提醒設定（電腦上的）：' + cloudDigestText() + '</p>'
             + '<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" id="cl-sync" class="px-3 py-1.5 rounded-lg bg-sky-700 text-white text-xs">🔄 立即同步</button>'
             + '<button type="button" id="cl-full" class="px-3 py-1.5 rounded-lg bg-slate-700 text-slate-200 text-xs">▶ 請雲端發一則完整提醒</button></div>'
+            + (cloudReady() ? '<div id="cl-tasks">' + tasksHtml() + '</div>' : '')
             + '<p class="text-[10px] text-slate-400" id="cl-status">' + (cloudReady() ? (ok ? '上次同步：' + fmtDate(new Date(ok)) + (cloudFine() ? '（雲端在發提醒，手機不自己發）' : '（超過 1 小時沒連上，手機自己發）') : '還沒同步過') : '沒連上雲端：手機照下面的設定自己發') + (CL.lastErr ? '｜⚠️ ' + esc(CL.lastErr) : '') + '</p>'
             + '</div>';
     }
@@ -740,6 +841,7 @@
             el.onchange = function () { var id = el.getAttribute('data-clcal'), ids = (clGet().calIds || []).filter(function (x) { return x !== id; }); if (el.checked) ids.push(id); clSet({ calIds: ids }); CL.lastCalAt = 0; syncAway(); };
         });
         if (g('cl-sync')) g('cl-sync').onclick = async function () { var b = this; b.disabled = true; var r = await phoneSync(true); b.disabled = false; toast(r ? '☁️ 已跟雲端同步' : '⚠️ 同步失敗：' + CL.lastErr, 5000); renderSettings(); };
+        var tb = box.querySelector('#cl-tasks'); if (tb) { bindTasks(tb); if (!TK.list) loadTasks().then(renderTasks); }   // v2.1.0
         if (g('cl-full')) g('cl-full').onclick = async function () {
             var b = this; b.disabled = true; b.textContent = '雲端整理中…';
             try { var r = await cloudNow('full'); toast(r.ok ? '☀️ 雲端已發出完整提醒，稍後出現在「📮 NOVA 通知」' : '⚠️ ' + (r.error || '失敗'), 6000); setTimeout(function () { phoneSync(false); }, 3000); }
@@ -897,7 +999,7 @@
             + (a.lastRun ? '｜上次背景執行：' + p(a.lastRun) + (a.lastNote ? '（' + a.lastNote + '）' : '') : '') + (a.lastError ? '｜⚠️ ' + String(a.lastError).slice(0, 120) : '');
     }
 
-    window.NovaDigest = { VERSION: '2.0.0-android.1', cloudAct: cloudAct, phoneSync: phoneSync, cloudFine: cloudFine, cloudNow: cloudNow, load: load, save: save, run: run, tick: tick, triage: triage, renderSettings: renderSettings, mount: mount, gmailDigest: gmailDigest,
+    window.NovaDigest = { VERSION: '2.1.0-android.1', cloudTask: cloudTask, cloudSlash: cloudSlash, cloudAct: cloudAct, phoneSync: phoneSync, cloudFine: cloudFine, cloudNow: cloudNow, load: load, save: save, run: run, tick: tick, triage: triage, renderSettings: renderSettings, mount: mount, gmailDigest: gmailDigest,
         syncAway: syncAway, pullAway: pullAway, awayStatus: awayStatus, awayConfig: awayConfig,
         _t: { normTimes: normTimes, norm: norm, dayAllowed: dayAllowed, dueSlots: dueSlots, nextRun: nextRun, stripQuoted: stripQuoted, buildData: buildData, buildPrompt: buildPrompt, fallbackText: fallbackText, parseMsg: parseMsg,
             triageCandidates: triageCandidates, triagePrompt: triagePrompt, triageDue: triageDue, inHours: inHours } };

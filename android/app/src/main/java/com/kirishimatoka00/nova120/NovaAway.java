@@ -46,6 +46,11 @@ import java.util.TimeZone;
  * NovaAway — App 關掉時的「每日提醒」與「需要你注意」（原生端核心）。
  *
  * 版本紀錄（本檔）
+ *   v2.6.188 2026-12-13  鎖定時不顯示提醒（使用者要求：輸入暗碼之前或鎖定中不要顯示提醒訊息；搭配 nova-digest.js v2.1.0-android.1）：
+ *                        ① 設定多 lockHide（這支手機設定了資料保管）：App 關著時資料保管一定是鎖定的，所以不跳任何提醒通知
+ *                           （每日提醒、需要你注意、雲端提醒都一樣；結果照樣放進 items，解鎖後由 App 寫進通知對話）。
+ *                        ② cloud.hold：跟雲端同步時帶 hold＝照樣上傳 Outlook 行事曆，但不取回提醒、進度不前進（留在雲端，App 解鎖後再取）。
+ *                        需重新打包 APK 才生效。
  *   v2.6.187 2026-12-13  統一提醒：手機改當資料來源＋接收（使用者要求：提醒由雲端分身彙整兩台電腦與手機的資料後發出，三台都收到；
  *                        手機上 Telegram 與 App 通知都響；雲端連不上時手機才自己發。搭配 nova-digest.js v2.0.0-android.1、
  *                        nova-notify.js v1.2.0-android.1、NovaAwayPlugin v2.6.187、雲端 nova-cloud v0.6.0）。需重新打包 APK 才生效。
@@ -548,7 +553,7 @@ public final class NovaAway {
                 write(c, K_STATE, st);
             } catch (Exception e) { /* 寫入失敗仍發通知 */ }
         }
-        if (cfg.optBoolean("os", true)) notifyUser(c, kind, title, osBody);
+        if (cfg.optBoolean("os", true) && !cfg.optBoolean("lockHide", false)) notifyUser(c, kind, title, osBody);   // ★ v2.6.188：設定了資料保管就不跳（App 關著＝鎖定）
         JSONObject t = cfg.optJSONObject("tg");
         if (tg && t != null && t.optString("token", "").length() > 0 && t.optString("chat", "").length() > 0) {
             try {
@@ -877,6 +882,8 @@ public final class NovaAway {
         JSONObject body = new JSONObject().put("device_id", cl.optString("device", "")).put("device_name", cl.optString("name", "手機"));
         long cursor = Math.max(st0.optLong("cloudCursor", -1), cl.optLong("cursor", -1));
         if (cursor >= 0) body.put("cursor", cursor);
+        boolean hold = cl.optBoolean("hold", false);   // ★ v2.6.188：鎖定中不取回提醒
+        if (hold) body.put("hold", true);
         boolean calSent = false;
         String calErr = "";
         JSONArray ids = cl.optJSONArray("calIds");
@@ -886,7 +893,7 @@ public final class NovaAway {
         }
         String url = cl.optString("url").replaceAll("/+$", "") + "/sync/phone";
         JSONObject r = new JSONObject(http("POST", url, cl.optString("key"), body.toString(), "application/json", 30000));
-        JSONArray items = r.optJSONArray("items");
+        JSONArray items = hold ? null : r.optJSONArray("items");
         int n = 0;
         for (int i = 0; items != null && i < items.length(); i++) {
             JSONObject it = items.optJSONObject(i);
@@ -896,7 +903,7 @@ public final class NovaAway {
                 String src = p.optString("source", "cloud"), title = p.optString("title", "☁️ 雲端分身"), b = p.optString("body", "");
                 storeItem(c, new JSONObject().put("kind", "attention".equals(src) ? "attention" : ("digest".equals(src) ? "digest" : "cloud"))
                         .put("title", title).put("body", b).put("at", now).put("rem", p.optJSONArray("rem") == null ? new JSONArray() : p.optJSONArray("rem")).put("cloud", true));
-                if (cfg.optBoolean("os", true)) notifyUser(c, "digest".equals(src) ? "digest" : "attention", title, clip(b.replace("**", "").replaceAll("\\[([^\\]]*)\\]\\([^)]*\\)", "$1"), 200));
+                if (cfg.optBoolean("os", true) && !cfg.optBoolean("lockHide", false)) notifyUser(c, "digest".equals(src) ? "digest" : "attention", title, clip(b.replace("**", "").replaceAll("\\[([^\\]]*)\\]\\([^)]*\\)", "$1"), 200));
                 n++;
             } else if ("rem_ack".equals(it.optString("kind"))) {
                 storeItem(c, new JSONObject().put("kind", "rem_ack").put("payload", p).put("at", now));
@@ -904,7 +911,7 @@ public final class NovaAway {
         }
         synchronized (LOCK) {
             JSONObject st = readObj(c, K_STATE);
-            st.put("cloudCursor", r.optLong("cursor", cursor));
+            if (!hold) st.put("cloudCursor", r.optLong("cursor", cursor));
             st.put("cloudOk", now); st.put("cloudAt", now); st.put("cloudErr", calErr);
             if (calSent) st.put("calAt", now);
             if (r.optJSONObject("digest") != null) st.put("cloudDigest", r.optJSONObject("digest"));

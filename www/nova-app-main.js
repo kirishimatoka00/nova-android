@@ -1,9 +1,12 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.46
+   目前版本：v1.5.47
    最後更新：2026-12-13
 
    版本紀錄：
+   v1.5.47 - App v2.6.188：handleSendMessage 最前面攔「/cloud 任務內容」與「雲端：任務內容」→ NovaDigest.cloudSlash()（交給雲端做，
+            結果回到「📮 NOVA 通知」；只打 /cloud 打開「☁️ 雲端分身」卡片）；斜線指令清單多 /cloud。NOVA_CHANGELOG 加 2.6.188
+            （搭配 nova-digest.js v2.1.0-android.1、nova-notify.js v1.3.0-android.1、原生 NovaAway v2.6.188〔要重新編譯 APK〕）。
    v1.5.46 - App v2.6.187：只改版本號與 NOVA_CHANGELOG（統一提醒：手機改當雲端分身的資料來源＋接收，在 nova-digest.js v2.0.0-android.1、
             nova-notify.js v1.2.0-android.1、原生 NovaAway／NovaAwayPlugin v2.6.187〔要重新編譯 APK〕）。
    v1.5.45 - App v2.6.186：在「📮 NOVA 通知」對話交辦工作（對標桌面 v1.70.0；搭配新檔 nova-desk.js v1.0.0-android.1、nova-notify.js v1.1.0-android.1、
@@ -244,10 +247,14 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.187';
+        const NOVA_APP_VERSION = '2.6.188';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.188', date: '2026-12-13', notes: [
+                '手機也能把網頁任務交給雲端：在聊天輸入框打「/cloud 任務內容」或「雲端：任務內容」，或到 設定 → AI 自主任務 → 最下方「☁️ 雲端分身 → 雲端任務」輸入。雲端開瀏覽器時按「👀 即時畫面」就能看到雲端的操作畫面，也可以按「⏹ 停止」。結果回到「📮 NOVA 通知」與 Telegram。',
+                '設定了資料保管的話，還沒解鎖（頂列 ∞ 連點三下輸入暗碼）之前不會顯示任何提醒，解鎖後才一次顯示；App 關著時也不跳提醒通知（Telegram 照常）。'
+            ] },
             { v: '2.6.187', date: '2026-12-13', notes: [
                 '提醒統一由「雲端分身」發：雲端把 Gmail、Google 行事曆、電腦上傳的 Outlook 信件，加上這支手機上傳的 Outlook 行事曆彙整成一則提醒，兩台電腦和手機都收到同一則。到 設定 → AI 自主任務 分頁最下方的「☁️ 雲端分身」填雲端網址與同步金鑰（跟電腦版同一組），並勾選要上傳的 Outlook 行事曆。',
                 '每天第一則是完整提醒，之後有事才發（重要的新信、行程新增／改時間／取消、快開始的行程…）。時間與內容統一在電腦的「🔔 提醒」設定。',
@@ -8882,6 +8889,7 @@ msg.files : (msg.file ? [msg.file] : []);
             { c: '/g4h',  d: '切換：Gemini 4 Hydrogen' },
             { c: '/g4c',  d: '切換：Gemini 4 Carbon（沒有免費額度）' },
             { c: '/g4n',  d: '切換：Gemini 4 Neon（沒有免費額度）' },
+            { c: '/cloud', d: '交給雲端分身做（例如 /cloud 查某網站價格），可看即時畫面' },
             { c: '/g3.1p', d: '切換：Gemini 3.1 Pro Preview' },
             { c: '/gk',   d: '切換：Grok 智慧切換' },
             { c: '/gpt',  d: '切換：OpenAI GPT-6 Luna' },
@@ -16357,6 +16365,12 @@ window.startMultiAgentResearch = async function() {
 
             const input = document.getElementById('user-input'); 
             let text = input.value.trim();
+            // ★ v1.5.47（App v2.6.188）：「/cloud 任務」「雲端：任務」→ 交給雲端分身做
+            if (text && window.NovaDigest && NovaDigest.cloudSlash && /^\s*(\/cloud(\s|$)|雲端\s*[:：])/i.test(text)) {
+                input.value = ''; try { autoResizeInput(input); updateSmartActionBtn(); } catch (e) { /* */ } try { chatInitialInput = ''; } catch (e) { /* */ }
+                NovaDigest.cloudSlash(text);
+                return;
+            }
             // ★ v1.5.45（App v2.6.186）：在「📮 NOVA 通知」對話打字＝交辦給 NOVA（nova-desk.js）；開頭加「!」就拿掉驚嘆號照一般聊天
             if (window.NovaDesk && text) {
                 const _deskBang = (window.NovaNotify && NovaNotify.isNotifySid(appState.currentSessionId)) ? NovaDesk.stripBang(text) : null;

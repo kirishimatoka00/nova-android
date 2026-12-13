@@ -2,10 +2,14 @@
   ════════════════════════════════════════════════════════════════
   nova-notify.js — 「📮 NOVA 通知」專屬對話（手機版）：NOVA 自己發出的訊息與通知都集中在這裡
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.2.0-android.1（對標桌面 nova-notify.js v1.3.0）
+  目前版本：v1.3.0-android.1（對標桌面 nova-notify.js v1.4.0）
   最後更新：2026-12-13
 
   版本紀錄：
+  v1.3.0-android.1 - App v2.6.188。鎖定時不顯示任何提醒（使用者要求：輸入暗碼之前或鎖定中不要顯示提醒訊息，解鎖後才顯示；對標桌面 v1.4.0）：
+           這支手機設定了資料保管、而且還沒解鎖（頂列 ∞ 連點三下輸入暗碼）時，post() 不寫進對話、不跳手機通知、不推 Telegram，先放在記憶體；
+           解鎖後依序寫進「📮 NOVA 通知」，只跳一則「🔓 鎖定期間有 N 則通知」。雲端的提醒在鎖定時根本不會取回（nova-digest.js v2.1.0-android.1），
+           只有手機自己產生的才暫存在這裡。
   v1.2.0-android.1 - App v2.6.187。統一提醒的項目動作與三台同步（對標桌面 v1.3.0；搭配 nova-digest.js v2.0.0-android.1、原生 NovaAway v2.6.187、
            雲端 nova-cloud v0.6.0）：
            ① post() 收下 o.rem（雲端提醒項目的編號）記在 novaNotify.rem。
@@ -119,8 +123,19 @@
         return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
     }
 
+    // v1.3.0：鎖定時先放著，解鎖後再顯示
+    var HOLD = [];
+    function vaultLocked() { try { return !!(window.NovaVaultApp && window.NovaVaultApp.blocked && window.NovaVaultApp.blocked()); } catch (e) { return false; } }
+    setInterval(function () {
+        if (!HOLD.length || vaultLocked()) return;
+        var q = HOLD.splice(0, HOLD.length);
+        q.forEach(function (o) { post(Object.assign({}, o, { os: false })); });
+        osNotify('🔓 鎖定期間有 ' + q.length + ' 則通知', q.slice(0, 3).map(function (o) { return String(o.title || ''); }).join('；'));
+    }, 2000);
+
     function post(o) {
         o = o || {};
+        if (vaultLocked()) { if (HOLD.length < 100) HOLD.push(o); return null; }   // v1.3.0
         var s = ensure();
         var src = String(o.source || 'system');
         var title = String(o.title || SRC_LABEL[src] || '通知').slice(0, 160);
@@ -207,7 +222,7 @@
     }, true);
 
     window.NovaNotify = {
-        VERSION: '1.2.0-android.1', remAck: remAck, TITLE: TITLE, sid: sid, ensure: ensure, isNotifySid: isNotifySid, post: post, noteExternal: noteExternal, osNotify: osNotify,
+        VERSION: '1.3.0-android.1', remAck: remAck, vaultLocked: vaultLocked, TITLE: TITLE, sid: sid, ensure: ensure, isNotifySid: isNotifySid, post: post, noteExternal: noteExternal, osNotify: osNotify,
         unread: unread, markRead: markRead, badgeHtml: badgeHtml, open: open, routeSched: routeSched,
         settings: settings, setSetting: setSetting, _t: { plain: plain }
     };
