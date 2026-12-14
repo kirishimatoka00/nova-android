@@ -3,6 +3,12 @@
 // ==========================================
 
 // 版本紀錄（本檔）：
+// v2.6.191（2026-12-15；搭配 nova-digest.js 的 cloudFine()）：修「連上雲端分身後手機還一直向 Telegram 拿訊息」。
+//   ① 手機連上雲端分身、而且 1 小時內同步成功過（NovaDigest.cloudFine()）時不再呼叫 getUpdates：Telegram 由雲端接收
+//      （雲端用 webhook，手機再拿一定失敗；萬一雲端沒用 webhook 又會跟雲端搶同一則）。雲端連不上超過 1 小時才恢復手機自己收。
+//   ② Telegram 回 409（webhook 開著或有別台在拿）時停 10 分鐘再試，不再每 5 秒失敗一次。
+//   ③ 同一時間只跑一個 getUpdates（原本每 5 秒一次、每次最多等 5 秒，會重疊而互相踢掉）。
+//   推送（pushToTelegram）照舊。
 // v2.6.186（2026-12-12，對標桌面 telegram.js v3.173.0；搭配 nova-desk.js v1.0.0-android.1、nova-notify.js v1.1.0-android.1）：
 //   Telegram 傳來的一般文字（不是 / 開頭）改進「📮 NOVA 通知」對話，交給 NovaDesk.handle(文字, { from: 'telegram' })：
 //   由分派員判斷直接回答、交給 Bot 在背景做或排時間，回覆同時寫進通知對話並推回 Telegram；不再塞進你當下正在看的對話。
@@ -31,16 +37,21 @@ window.pushToTelegram = async function(text) {
     } catch(e) { console.warn('TG Push Error', e); }
 };
 
+let _tgBusy = false, _tgPauseUntil = 0;   // v2.6.191
 window.pollTelegramLocal = async function() {
     const s = _tgState();
     if (!s || !s.tgToken) return;
+    if (_tgBusy || Date.now() < _tgPauseUntil) return;   // v2.6.191：不重疊；409 後暫停
+    try { if (window.NovaDigest && typeof window.NovaDigest.cloudFine === 'function' && window.NovaDigest.cloudFine()) return; } catch (e) { /* */ }   // v2.6.191：雲端分身在收
     let _toNotify = false;
     try { _toNotify = !!(window.NovaNotify && window.NovaDesk && window.NovaNotify.settings().tgToNotify && window.NovaDesk.enabled()); } catch (e) { _toNotify = false; }
     if (s.isThinking && !_toNotify) return;
 
     const url = `https://api.telegram.org/bot${s.tgToken}/getUpdates?offset=${tgLastUpdateId}&timeout=5`;
+    _tgBusy = true;
     try {
         const res = await fetch(url);
+        if (res.status === 409) { _tgPauseUntil = Date.now() + 10 * 60000; console.info('[NOVA][TG] Telegram 由別處接收（webhook 或其他裝置），手機 10 分鐘後再試'); return; }
         if (!res.ok) return;
         const data = await res.json();
 
@@ -65,7 +76,7 @@ window.pollTelegramLocal = async function() {
                 }
             }
         }
-    } catch(e) {}
+    } catch(e) {} finally { _tgBusy = false; }
 };
 
 setInterval(window.pollTelegramLocal, 5000);

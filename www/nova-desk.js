@@ -2,10 +2,13 @@
   ════════════════════════════════════════════════════════════════
   nova-desk.js — 在「📮 NOVA 通知」對話裡交辦工作＋工作看板（手機版）
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.1.0-android.1（對標桌面 nova-desk.js v1.1.0）
-  最後更新：2026-12-14
+  目前版本：v1.2.0-android.1（對標桌面 nova-desk.js v1.1.0）
+  最後更新：2026-12-15
 
   版本紀錄：
+  v1.2.0-android.1 - App v2.6.191。handle() 最前面先問 NovaRemind.wants()：Telegram 傳進通知對話的「請提醒我…」（或正在確認中的提醒草稿的回覆）
+           交給 nova-remind.js v1.0.0 先確認日期、時間、頻率再加到排程管理；跟提醒無關的照舊由分派員處理。
+           （在 App 裡打字的那條路由主程式 handleSendMessage 先問，這裡是給 Telegram 走的。）
   v1.1.0-android.1 - App v2.6.190。交辦結果廣播（使用者要求：在任何一台的「📮 NOVA 通知」對話直接打字交辦，由誰處理維持現狀，
            但執行結果要送到所有開著的電腦、手機與 Telegram，發起的那台不用再收一次；搭配 nova-digest.js v2.3.0-android.1、
            nova-notify.js v1.4.0-android.1、雲端 nova-cloud v0.9.0、桌面 nova-desk.js v1.1.0）：
@@ -293,6 +296,12 @@
         var from = opts.from || 'desk';
         text = String(text || '').trim();
         if (!text) return;
+        // v1.2.0：「請提醒我…」先交給 NovaRemind 確認（跟提醒無關的會交回這裡）
+        var _nsid = window.NovaNotify ? window.NovaNotify.ensure() : '';
+        if (!opts._noRemind && window.NovaRemind && window.NovaRemind.wants(text, _nsid)) {
+            await window.NovaRemind.intercept(text, { from: from === 'telegram' ? 'telegram' : 'app', sid: _nsid, fallback: function (t) { return handle(t, Object.assign({}, opts, { _noRemind: true })); } });
+            return;
+        }
         var echoId = echoUser(text, from);
         busy++;
         var myCur = CUR = { text: text, from: from };   // ★ v1.1.0-android.1

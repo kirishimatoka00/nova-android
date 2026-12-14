@@ -2,10 +2,13 @@
   ════════════════════════════════════════════════════════════════
   nova-notify.js — 「📮 NOVA 通知」專屬對話（手機版）：NOVA 自己發出的訊息與通知都集中在這裡
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.4.0-android.1（對標桌面 nova-notify.js v1.5.0）
-  最後更新：2026-12-14
+  目前版本：v1.5.0-android.1（對標桌面 nova-notify.js v1.5.0）
+  最後更新：2026-12-15
 
   版本紀錄：
+  v1.5.0-android.1 - App v2.6.191。修「鎖定期間手機自己產生的通知只放在記憶體，App 被關掉就不見」：鎖定時暫存的通知同時寫進
+           localStorage nova_notify_hold（最多 100 則），重開 App 解鎖後照樣寫進「📮 NOVA 通知」並跳一則「🔓 鎖定期間有 N 則通知」，
+           寫完就清掉。（手機的對話紀錄本來就存在這支手機上、沒有另外加密，所以暫存區也照同樣方式存；資料保管加密的是跨裝置同步檔。）
   v1.4.0-android.1 - App v2.6.190。noteExternal()：通知對話裡出現 AI 排程任務的結果時交給 NovaDesk.onExternal()——
            是從通知對話交辦、正在跑的排程，就把結果廣播到所有電腦與 Telegram（使用者要求；搭配 nova-desk.js v1.1.0-android.1）。
   v1.3.0-android.1 - App v2.6.188。鎖定時不顯示任何提醒（使用者要求：輸入暗碼之前或鎖定中不要顯示提醒訊息，解鎖後才顯示；對標桌面 v1.4.0）：
@@ -126,18 +129,21 @@
     }
 
     // v1.3.0：鎖定時先放著，解鎖後再顯示
-    var HOLD = [];
+    var K_HOLD = 'nova_notify_hold';   // v1.5.0：暫存也寫進 localStorage，App 被關掉不會不見
+    var HOLD = (function () { try { var a = JSON.parse(localStorage.getItem(K_HOLD) || '[]'); return Array.isArray(a) ? a.slice(-100) : []; } catch (e) { return []; } })();
+    function saveHold() { try { if (HOLD.length) localStorage.setItem(K_HOLD, JSON.stringify(HOLD)); else localStorage.removeItem(K_HOLD); } catch (e) { /* 空間不足就只留記憶體 */ } }
     function vaultLocked() { try { return !!(window.NovaVaultApp && window.NovaVaultApp.blocked && window.NovaVaultApp.blocked()); } catch (e) { return false; } }
     setInterval(function () {
         if (!HOLD.length || vaultLocked()) return;
         var q = HOLD.splice(0, HOLD.length);
+        saveHold();
         q.forEach(function (o) { post(Object.assign({}, o, { os: false })); });
         osNotify('🔓 鎖定期間有 ' + q.length + ' 則通知', q.slice(0, 3).map(function (o) { return String(o.title || ''); }).join('；'));
     }, 2000);
 
     function post(o) {
         o = o || {};
-        if (vaultLocked()) { if (HOLD.length < 100) HOLD.push(o); return null; }   // v1.3.0
+        if (vaultLocked()) { if (HOLD.length < 100) { HOLD.push(o); saveHold(); } return null; }   // v1.3.0；v1.5.0 同時存進 localStorage
         var s = ensure();
         var src = String(o.source || 'system');
         var title = String(o.title || SRC_LABEL[src] || '通知').slice(0, 160);
@@ -225,7 +231,7 @@
     }, true);
 
     window.NovaNotify = {
-        VERSION: '1.4.0-android.1', remAck: remAck, vaultLocked: vaultLocked, TITLE: TITLE, sid: sid, ensure: ensure, isNotifySid: isNotifySid, post: post, noteExternal: noteExternal, osNotify: osNotify,
+        VERSION: '1.5.0-android.1', remAck: remAck, vaultLocked: vaultLocked, TITLE: TITLE, sid: sid, ensure: ensure, isNotifySid: isNotifySid, post: post, noteExternal: noteExternal, osNotify: osNotify,
         unread: unread, markRead: markRead, badgeHtml: badgeHtml, open: open, routeSched: routeSched,
         settings: settings, setSetting: setSetting, _t: { plain: plain }
     };

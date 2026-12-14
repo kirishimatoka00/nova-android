@@ -1,9 +1,13 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.49
-   最後更新：2026-12-14
+   目前版本：v1.5.50
+   最後更新：2026-12-15
 
    版本紀錄：
+   v1.5.50 - App v2.6.191：handleSendMessage 在 /cloud 之後、通知對話交辦之前，先問 NovaRemind.wants()（新檔 nova-remind.js v1.0.0）：
+            句子裡有「提醒我／幫我提醒／記得提醒我」，或這個對話有正在確認的提醒草稿時，交給 NovaRemind 先跟你確認日期、時間、頻率
+            （或不需提醒）再加到排程管理；跟提醒無關的回覆會原封不動交回一般流程。舊的「提醒我」三段式問答因此不會再被觸發（程式保留）。
+            NOVA_CHANGELOG 加 2.6.191（另修 telegram.js 連上雲端後不再收 Telegram、nova-notify.js v1.5.0-android.1 鎖定暫存不會遺失）。
    v1.5.49 - App v2.6.190：只改版本號與 NOVA_CHANGELOG（通知對話交辦結果廣播，在 nova-desk.js v1.1.0-android.1、nova-digest.js v2.3.0-android.1、
             nova-notify.js v1.4.0-android.1；不用重新編譯 APK）。
    v1.5.48 - App v2.6.189：只改版本號與 NOVA_CHANGELOG（手機也上傳雲端記憶，在 nova-digest.js v2.2.0-android.1；不用重新編譯 APK）。
@@ -250,10 +254,15 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.190';
+        const NOVA_APP_VERSION = '2.6.191';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.191', date: '2026-12-15', notes: [
+                '跟 AI 說「請提醒我…」（一般對話、📮 NOVA 通知或 Telegram 都可以），AI 會先列出事項、日期、時間、頻率跟你確認，缺什麼會問你；按「✅ 建立」或回覆「好」就加到排程管理並排好提醒。也可以按「✏️ 修改」自己調、回覆「改成每週」，或選「🔕 不需提醒，只加事項」。',
+                '連上雲端分身後，手機不再自己收 Telegram 訊息（改由雲端收），不會再一直失敗或跟雲端搶訊息。',
+                '鎖定期間手機自己產生的通知，就算 App 被關掉也不會不見，解鎖後照樣顯示。'
+            ] },
             { v: '2.6.190', date: '2026-12-14', notes: [
                 '在任何一台的「📮 NOVA 通知」對話直接打字交辦，由誰處理跟以前一樣，但處理結果會同時出現在其他開著的電腦、手機和 Telegram（Telegram 靜音）；發起的那台不會再收到一次。從 Telegram 交辦的，Telegram 本來就會收到回覆，不會重複。',
                 '手機現在也收得到電腦分享出來的通知（排程任務結果、長期目標推進等），並標明來自哪台。',
@@ -16380,6 +16389,12 @@ window.startMultiAgentResearch = async function() {
             if (text && window.NovaDigest && NovaDigest.cloudSlash && /^\s*(\/cloud(\s|$)|雲端\s*[:：])/i.test(text)) {
                 input.value = ''; try { autoResizeInput(input); updateSmartActionBtn(); } catch (e) { /* */ } try { chatInitialInput = ''; } catch (e) { /* */ }
                 NovaDigest.cloudSlash(text);
+                return;
+            }
+            // ★ v1.5.50（App v2.6.191）：「請提醒我…」→ NovaRemind 先確認日期、時間、頻率再加到排程管理（一般對話與通知對話都適用）
+            if (text && window.NovaRemind && NovaRemind.wants(text)) {
+                input.value = ''; try { autoResizeInput(input); updateSmartActionBtn(); } catch (e) { /* */ } try { chatInitialInput = ''; } catch (e) { /* */ }
+                NovaRemind.intercept(text, { fallback: function (t) { window._novaRemindBypassOnce = true; input.value = t; return handleSendMessage(); } });
                 return;
             }
             // ★ v1.5.45（App v2.6.186）：在「📮 NOVA 通知」對話打字＝交辦給 NOVA（nova-desk.js）；開頭加「!」就拿掉驚嘆號照一般聊天
