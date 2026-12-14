@@ -2,10 +2,19 @@
   ════════════════════════════════════════════════════════════════
   nova-digest.js — 每日提醒（手機版）：收到的信＋寄出的信＋排程管理未完成事項，定時整理成一則提醒
   ════════════════════════════════════════════════════════════════
-  目前版本：v2.2.0-android.1（對標桌面 nova-digest.js v2.1.0；雲端記憶對標桌面 nova-cloud-sync.js v1.8.0）
-  最後更新：2026-12-13
+  目前版本：v2.3.0-android.1（對標桌面 nova-digest.js v2.1.0；雲端記憶對標桌面 nova-cloud-sync.js v1.8.0；交辦廣播對標 v1.9.0）
+  最後更新：2026-12-14
 
   版本紀錄：
+  v2.3.0-android.1 - App v2.6.190。（使用者要求：在任何一台的「📮 NOVA 通知」對話打字交辦，結果要送到所有開著的裝置與 Telegram，
+           發起的那台不用再收；另外手機開著也收不到廣播——查到是資料保管還沒解鎖〔暗碼〕時手機刻意不取提醒，但畫面上看不出來。
+           搭配 nova-desk.js v1.1.0-android.1、雲端 nova-cloud v0.9.0）：
+           ① deskFan({cmd, body, from})：POST /sync/desk-fan（phone: true），雲端送到所有電腦與 Telegram（靜音），不送回這支手機。
+              沒連上雲端時先排著，每分鐘重試，30 分鐘內送不出去就放棄。
+           ② 收到的廣播多了電腦分享的通知與別台的交辦結果（雲端 v0.9.0 起不再只給雲端自己的提醒）：交辦結果照「交辦」顯示，
+              並標明來自哪台；電腦分享的通知也標明來自哪台。
+           ③ 鎖定時看得出來：雲端回 held（有幾則等這支手機解鎖），卡片狀態列顯示「🔒 尚未輸入暗碼：雲端有 N 則等你解鎖後顯示」，
+              N 增加時跳一則不含內容的提示（toast），提醒你連點頂列 ∞ 三下輸入暗碼。
   v2.2.0-android.1 - App v2.6.189。手機也上傳雲端記憶（使用者要求：手機照電腦同樣的格式整理、加密上傳，雲端一樣只留最新的那份；搭配雲端 nova-cloud v0.8.0）：
            ① 整理規則與桌面 nova-cloud-sync.js v1.8.0 的 buildMemory() 相同：主記憶（NovaMemory，不含私密記憶）的長期事實，每個主題只取目前有效的事實，
               依釘選、類型、用過幾次與多新排序，最多 300 個主題、約 3 萬字；加上最近 30 天、最多 40 則對話摘要；像密碼、金鑰、卡號、身分證字號的不帶。
@@ -641,7 +650,7 @@
     }
     // ════════════════ v2.0.0：雲端分身（統一提醒）——手機當資料來源＋接收 ════════════════
     var K_CLOUD = 'nova_cloud_phone_v1', K_CLOUD_OK = 'nova_cloud_phone_ok';
-    var CL = { busy: false, lastErr: '', lastCalAt: 0, cals: null, calGranted: null, timer: null };
+    var CL = { held: 0, busy: false, lastErr: '', lastCalAt: 0, cals: null, calGranted: null, timer: null };
     function clRaw() { try { var d = JSON.parse(lsGet(K_CLOUD) || '{}'); return d && typeof d === 'object' ? d : {}; } catch (e) { return {}; } }
     function clGet() {
         var d = clRaw();
@@ -664,9 +673,36 @@
         var p = it.payload || {};
         if (it.kind === 'rem_ack') { if (window.NovaNotify && window.NovaNotify.remAck) window.NovaNotify.remAck(p); return; }
         if (it.kind === 'notify' && window.NovaNotify) {
-            window.NovaNotify.post({ source: p.source === 'digest' ? 'digest' : 'attention', title: String(p.title || '☁️ 雲端分身').slice(0, 160), body: String(p.body || ''),
-                os: os, tg: false, rem: p.rem, osBody: String(p.body || '').replace(/\[([^\]]*)\]\([^)]*\)/g, '').replace(/[*#]/g, '').replace(/\s+/g, ' ').slice(0, 200) });
+            // ★ v2.3.0：交辦結果（desk）與電腦分享的通知也收；來自別台的標明出處，不跳手機通知（避免每台都響）
+            var src = p.source === 'digest' ? 'digest' : (p.source === 'desk' ? 'desk' : 'attention');
+            var from = p.from_device ? '\n\n_（來自 ' + String(p.from_device) + '）_' : '';
+            window.NovaNotify.post({ source: src, title: String(p.title || '☁️ 雲端分身').slice(0, 160), body: String(p.body || '') + from,
+                os: p.from_device ? false : os, tg: false, rem: p.rem, osBody: String(p.body || '').replace(/\[([^\]]*)\]\([^)]*\)/g, '').replace(/[*#]/g, '').replace(/\s+/g, ' ').slice(0, 200) });
         }
+    }
+    // ★ v2.3.0：通知對話交辦的結果交給雲端廣播（不送回這支手機）
+    var FAN_Q = [], fanTimer = null, fanBusy = false;
+    function deskFan(o) {
+        o = o || {};
+        var body = String(o.body || '').trim();
+        if (!body || !cloudReady()) return false;
+        FAN_Q.push({ cmd: String(o.cmd || '').slice(0, 200), body: body.slice(0, 20000), from: String(o.from || 'desk'), at: Date.now() });
+        if (FAN_Q.length > 40) FAN_Q = FAN_Q.slice(-40);
+        flushFan();
+        return true;
+    }
+    async function flushFan() {
+        if (fanBusy) return;
+        fanBusy = true;
+        try {
+            while (FAN_Q.length) {
+                var x = FAN_Q[0], c = clGet();
+                if (Date.now() - x.at > 30 * 60000) { FAN_Q.shift(); continue; }
+                try { await cloudPost('/sync/desk-fan', { device_id: c.device, phone: true, device_name: c.name, cmd: x.cmd, body: x.body, from: x.from }, 15000); FAN_Q.shift(); }
+                catch (e) { break; }
+            }
+        } finally { fanBusy = false; }
+        if (FAN_Q.length && !fanTimer) fanTimer = setTimeout(function () { fanTimer = null; flushFan(); }, 60000);
     }
     // 上傳 Outlook 行事曆（14 分鐘內送過就不重送）並取回提醒與已處理狀態
     async function phoneSync(force) {
@@ -685,6 +721,9 @@
             var j = await cloudPost('/sync/phone', body, 30000);
             if (body.ocal) CL.lastCalAt = Date.now();
             if (!hold) { (j.items || []).forEach(function (it) { cloudItem(it, true); }); clSet({ cursor: j.cursor }); }
+            var held = hold ? (+j.held || 0) : 0;   // ★ v2.3.0
+            if (held > CL.held) { try { if (typeof window.showToast === 'function') window.showToast('🔒 有 ' + held + ' 則提醒等你解鎖：連點頂列 ∞ 三下輸入暗碼', 6000); } catch (e) { /* */ } }
+            CL.held = held;
             clSet({ digest: j.digest || null });
             if (j.cloud_memory) MM.cloud = j.cloud_memory;   // v2.2.0
             lsSet(K_CLOUD_OK, String(Date.now()));
@@ -925,7 +964,7 @@
             + '<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" id="cl-sync" class="px-3 py-1.5 rounded-lg bg-sky-700 text-white text-xs">🔄 立即同步</button>'
             + '<button type="button" id="cl-full" class="px-3 py-1.5 rounded-lg bg-slate-700 text-slate-200 text-xs">▶ 請雲端發一則完整提醒</button></div>'
             + (cloudReady() ? '<div id="cl-tasks">' + tasksHtml() + '</div>' + memHtml() : '')   // v2.2.0 雲端記憶
-            + '<p class="text-[10px] text-slate-400" id="cl-status">' + (cloudReady() ? (ok ? '上次同步：' + fmtDate(new Date(ok)) + (cloudFine() ? '（雲端在發提醒，手機不自己發）' : '（超過 1 小時沒連上，手機自己發）') : '還沒同步過') : '沒連上雲端：手機照下面的設定自己發') + (CL.lastErr ? '｜⚠️ ' + esc(CL.lastErr) : '') + '</p>'
+            + '<p class="text-[10px] text-slate-400" id="cl-status">' + (cloudReady() ? (ok ? '上次同步：' + fmtDate(new Date(ok)) + (cloudFine() ? '（雲端在發提醒，手機不自己發）' : '（超過 1 小時沒連上，手機自己發）') : '還沒同步過') : '沒連上雲端：手機照下面的設定自己發') + (CL.lastErr ? '｜⚠️ ' + esc(CL.lastErr) : '') + (phoneLocked() ? '｜🔒 尚未輸入暗碼：' + (CL.held ? '雲端有 ' + CL.held + ' 則等你解鎖後顯示' : '解鎖前不顯示提醒') + '（連點頂列 ∞ 三下）' : '') + '</p>'
             + '</div>';
     }
     function bindCloud(box) {
@@ -1097,7 +1136,7 @@
             + (a.lastRun ? '｜上次背景執行：' + p(a.lastRun) + (a.lastNote ? '（' + a.lastNote + '）' : '') : '') + (a.lastError ? '｜⚠️ ' + String(a.lastError).slice(0, 120) : '');
     }
 
-    window.NovaDigest = { VERSION: '2.2.0-android.1', memTick: memTick, _mem: { buildMemory: buildMemory, memEncrypt: memEncrypt, readPhoneMemory: readPhoneMemory }, cloudTask: cloudTask, cloudSlash: cloudSlash, cloudAct: cloudAct, phoneSync: phoneSync, cloudFine: cloudFine, cloudNow: cloudNow, load: load, save: save, run: run, tick: tick, triage: triage, renderSettings: renderSettings, mount: mount, gmailDigest: gmailDigest,
+    window.NovaDigest = { VERSION: '2.3.0-android.1', deskFan: deskFan, memTick: memTick, _mem: { buildMemory: buildMemory, memEncrypt: memEncrypt, readPhoneMemory: readPhoneMemory }, cloudTask: cloudTask, cloudSlash: cloudSlash, cloudAct: cloudAct, phoneSync: phoneSync, cloudFine: cloudFine, cloudNow: cloudNow, load: load, save: save, run: run, tick: tick, triage: triage, renderSettings: renderSettings, mount: mount, gmailDigest: gmailDigest,
         syncAway: syncAway, pullAway: pullAway, awayStatus: awayStatus, awayConfig: awayConfig,
         _t: { normTimes: normTimes, norm: norm, dayAllowed: dayAllowed, dueSlots: dueSlots, nextRun: nextRun, stripQuoted: stripQuoted, buildData: buildData, buildPrompt: buildPrompt, fallbackText: fallbackText, parseMsg: parseMsg,
             triageCandidates: triageCandidates, triagePrompt: triagePrompt, triageDue: triageDue, inHours: inHours } };

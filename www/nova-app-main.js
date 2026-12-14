@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.48
-   最後更新：2026-12-13
+   目前版本：v1.5.49
+   最後更新：2026-12-14
 
    版本紀錄：
+   v1.5.49 - App v2.6.190：只改版本號與 NOVA_CHANGELOG（通知對話交辦結果廣播，在 nova-desk.js v1.1.0-android.1、nova-digest.js v2.3.0-android.1、
+            nova-notify.js v1.4.0-android.1；不用重新編譯 APK）。
    v1.5.48 - App v2.6.189：只改版本號與 NOVA_CHANGELOG（手機也上傳雲端記憶，在 nova-digest.js v2.2.0-android.1；不用重新編譯 APK）。
    v1.5.47 - App v2.6.188：handleSendMessage 最前面攔「/cloud 任務內容」與「雲端：任務內容」→ NovaDigest.cloudSlash()（交給雲端做，
             結果回到「📮 NOVA 通知」；只打 /cloud 打開「☁️ 雲端分身」卡片）；斜線指令清單多 /cloud。NOVA_CHANGELOG 加 2.6.188
@@ -248,10 +250,15 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.189';
+        const NOVA_APP_VERSION = '2.6.190';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.190', date: '2026-12-14', notes: [
+                '在任何一台的「📮 NOVA 通知」對話直接打字交辦，由誰處理跟以前一樣，但處理結果會同時出現在其他開著的電腦、手機和 Telegram（Telegram 靜音）；發起的那台不會再收到一次。從 Telegram 交辦的，Telegram 本來就會收到回覆，不會重複。',
+                '手機現在也收得到電腦分享出來的通知（排程任務結果、長期目標推進等），並標明來自哪台。',
+                '還沒輸入暗碼時，「☁️ 雲端分身」卡片會顯示雲端有幾則提醒等你解鎖，數量增加時也會提示（不含內容）；連點頂列 ∞ 三下輸入暗碼後就會一次顯示。'
+            ] },
             { v: '2.6.189', date: '2026-12-13', notes: [
                 '手機也會把長期記憶整理成摘要、加密後同步到雲端（雲端只留電腦和手機裡最新的那份），電腦關機好幾天時，雲端也記得你在手機上聊到的人、專案和偏好。私密對話的記憶不會上傳。開關在「☁️ 雲端分身 → 🧠 雲端記憶」。'
             ] },

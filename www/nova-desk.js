@@ -2,10 +2,18 @@
   ════════════════════════════════════════════════════════════════
   nova-desk.js — 在「📮 NOVA 通知」對話裡交辦工作＋工作看板（手機版）
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.0.0-android.1（對標桌面 nova-desk.js v1.0.0）
-  最後更新：2026-12-12
+  目前版本：v1.1.0-android.1（對標桌面 nova-desk.js v1.1.0）
+  最後更新：2026-12-14
 
   版本紀錄：
+  v1.1.0-android.1 - App v2.6.190。交辦結果廣播（使用者要求：在任何一台的「📮 NOVA 通知」對話直接打字交辦，由誰處理維持現狀，
+           但執行結果要送到所有開著的電腦、手機與 Telegram，發起的那台不用再收一次；搭配 nova-digest.js v2.3.0-android.1、
+           nova-notify.js v1.4.0-android.1、雲端 nova-cloud v0.9.0、桌面 nova-desk.js v1.1.0）：
+           ① 分派員的每個回覆（直接回答、已交給 Bot、已排定、看板、失敗說明…）寫進手機的通知對話後，連同你交辦的那句話交給
+              NovaDigest.deskFan()，由雲端送到所有電腦與 Telegram（靜音）；不會送回這支手機。
+           ② 改走一般聊天（分派員判斷 chat、Bot 不能用、或開頭加「!」）時，等 AI 回答寫完再廣播；背景直接回答的也廣播。
+           ③ Bot 背景工作做完（成功或失敗）連同成品廣播；從這裡排定的 AI 排程任務，結果寫進通知對話時也廣播（NovaDesk.onExternal）。
+           ④ 只有連上雲端分身時才會廣播；沒連上照舊只在手機顯示。
   v1.0.0-android.1 - App v2.6.186。新檔，移植桌面 nova-desk.js v1.0.0（使用者要求：像 Claude Duet 一樣「傳一句話它在背景做完、有事才找你」；
            搭配 nova-notify.js v1.1.0-android.1、nova-digest.js v1.1.0-android.1、telegram.js v2.6.186、nova-experts-glue.js v1.11.3、
            nova-app-main.js v1.5.45）。
@@ -48,10 +56,12 @@
     function patchTask(id, p) { var a = tasks(); a.forEach(function (t) { if (t.id === id) Object.assign(t, p); }); saveTasks(a); }
 
     // ───────────── 對話輸出 ─────────────
+    var FAN_FN = function () { return window.NovaDigest && window.NovaDigest.deskFan; };   // ★ v1.1.0-android.1
     var say = function (body, o) {
         o = o || {};
         if (!window.NovaNotify) return;
         window.NovaNotify.post({ source: 'desk', plain: true, title: o.title || '', body: body, os: !!o.os, tg: !!o.tg });
+        var c = fanCtx(o); if (c && !o.noFan) fanOut(body, c.text, c.from);   // ★ v1.1.0-android.1
     };
     function echoUser(text, from) {
         try {
@@ -73,6 +83,42 @@
             if (typeof window.deleteFromDB === 'function') window.deleteFromDB('messages', id);
             else if (typeof deleteFromDB === 'function') deleteFromDB('messages', id);   // eslint-disable-line no-undef
             if (typeof window.renderMessages === 'function') window.renderMessages();
+        } catch (e) { /* */ }
+    }
+
+    // ───────────── ★ v1.1.0-android.1：交辦結果廣播到其他裝置與 Telegram（發起的這台不再收） ─────────────
+    var CUR = null;   // 目前在處理的那句話 { text, from }
+    function fanOut(body, cmd, from) {
+        body = String(body || '').trim();
+        if (!body) return;
+        try { var f = FAN_FN(); if (f) f({ cmd: String(cmd || ''), body: body, from: from || 'desk' }); } catch (e) { /* 廣播失敗不影響這台 */ }
+    }
+    function fanCtx(o) { return (o && o.fan) || CUR; }
+    // 改走一般聊天時：等這則 AI 回答寫完（文字不再變、也不在思考中）再廣播
+    function watchChat(cmd, from) {
+        var sid = window.NovaNotify ? window.NovaNotify.ensure() : null;
+        if (!sid) return;
+        var known = {}, last = -1, stable = 0, n = 0;
+        try { (appState.messages || []).forEach(function (m) { if (String(m.sessionId) === String(sid)) known[m.id] = 1; }); } catch (e) { return; }
+        var iv = setInterval(function () {
+            if (++n > 900) { clearInterval(iv); return; }   // 最多等 30 分鐘
+            var ms = [];
+            try { ms = (appState.messages || []).filter(function (m) { return String(m.sessionId) === String(sid) && !known[m.id] && m.sender === 'ai' && !m.novaNotify; }); } catch (e) { return; }
+            if (!ms.length) return;
+            var txt = ms.map(function (m) { return String(m.text || ''); }).join('\n\n'), len = txt.length;
+            var thinking = false; try { thinking = !!appState.isThinking; } catch (e) { /* */ }
+            if (len && len === last && !thinking) { if (++stable >= 2) { clearInterval(iv); fanOut(txt, cmd, from); } }
+            else { stable = 0; last = len; }
+        }, 2000);
+    }
+    // 通知對話裡出現排程任務的結果（主程式 → NovaNotify.noteExternal）：是從這裡交辦、正在跑的排程才廣播
+    function onExternal(text, sender) {
+        if (sender !== 'ai' || !text) return;
+        try {
+            var run = (appState.todos || []).filter(function (t) { return t && t.fromDesk && t.aiRunningAt; })[0];
+            if (!run) return;
+            var t = tasks().filter(function (x) { return x.kind === 'sched' && String(x.ref) === String(run.id); })[0];
+            fanOut(text, (t && t.text) || run.taskQuery || '', (t && t.from) || 'desk');
         } catch (e) { /* */ }
     }
 
@@ -173,6 +219,7 @@
         var send = typeof window.handleSendMessage === 'function' ? window.handleSendMessage : (typeof handleSendMessage === 'function' ? handleSendMessage : null);   // eslint-disable-line no-undef
         if (!input || !send) { say('⚠️ 沒辦法改成一般聊天（輸入框不存在）。'); return; }
         window._novaDeskBypassOnce = true;
+        watchChat(text, from);   // ★ v1.1.0-android.1
         input.value = text;
         await send();
     }
@@ -185,6 +232,7 @@
             var out = String(typeof res === 'string' ? res : (res && res.text) || '').trim();
             if (!out) throw new Error('AI 沒有回應內容');
             if (window.NovaNotify) window.NovaNotify.post({ source: 'desk', plain: true, body: out, os: tg, tg: tg, sources: (res && res.sources) || [] });
+            fanOut(out, text, from);   // ★ v1.1.0-android.1
         } catch (e) { say('⚠️ 沒有回答成功：' + clip((e && e.message) || e, 120), { tg: tg }); }
     }
     async function act(j, text, from, s, echoId) {
@@ -211,13 +259,14 @@
                 patchTask(t.id, { status: ok ? 'done' : 'failed', ended: Date.now(), note: tk ? clip(tk.error || '', 120) : '' });
                 var head = ok ? '✅ 交辦完成：' + title : '❌ 交辦「' + title + '」沒有完成' + (tk && tk.error ? '：' + clip(tk.error, 120) : '');
                 try { window.NovaNotify.noteExternal(sid, head, 'ai', true); } catch (e) { /* */ }
+                fanOut(head + (ok && tk.result && tk.result.text ? '\n\n' + String(tk.result.text) : ''), text, from);   // ★ v1.1.0-android.1
                 if (tg && typeof window.pushToTelegram === 'function') {
                     var body = ok && tk.result ? String(tk.result.text || '').replace(/\*\*/g, '') : '';
                     try { window.pushToTelegram((head + (body ? '\n\n' + body : '')).slice(0, 3800)); } catch (e) { /* */ }
                 }
             }, function (e) {
                 patchTask(t.id, { status: 'failed', ended: Date.now(), note: clip((e && e.message) || e, 120) });
-                say('❌ 交辦「' + title + '」發生錯誤：' + clip((e && e.message) || e, 120), { os: true, tg: tg });
+                say('❌ 交辦「' + title + '」發生錯誤：' + clip((e && e.message) || e, 120), { os: true, tg: tg, fan: { text: text, from: from } });
             });
             return;
         }
@@ -246,6 +295,7 @@
         if (!text) return;
         var echoId = echoUser(text, from);
         busy++;
+        var myCur = CUR = { text: text, from: from };   // ★ v1.1.0-android.1
         try {
             var s = snapshot();
             var j = quick(text);
@@ -254,7 +304,7 @@
                 catch (e) { say('（判斷怎麼交辦時出了問題：' + clip(e.message, 80) + '，' + (from === 'telegram' ? '先直接回答）' : '先改在這個對話直接處理）'), { tg: from === 'telegram' }); await runChat(text, from, echoId); return; }
             }
             await act(j, text, from, s, echoId);
-        } finally { busy--; }
+        } finally { busy--; if (CUR === myCur) CUR = null; }
     }
 
     // 主程式 handleSendMessage 用：這句話要不要交給 NovaDesk
@@ -270,7 +320,13 @@
         return true;
     }
     // 「!」開頭＝直接聊天（把驚嘆號拿掉）
-    function stripBang(text) { var t = String(text || ''); return /^[!！]/.test(t) ? t.replace(/^[!！]\s*/, '') : null; }
+    function stripBang(text) {
+        var t = String(text || '');
+        if (!/^[!！]/.test(t)) return null;
+        var r = t.replace(/^[!！]\s*/, '');
+        if (r) watchChat(r, 'desk');   // ★ v1.1.0-android.1：直接聊天的回答也廣播
+        return r;
+    }
 
     // ───────────── 看板 ─────────────
     function boardData(s) {
@@ -378,8 +434,8 @@
     }
 
     window.NovaDesk = {
-        VERSION: '1.0.0-android.1',
-        handle: handle, shouldHandle: shouldHandle, stripBang: stripBang, openBoard: openBoard, closeBoard: closeBoard, onSession: onSession,
+        VERSION: '1.1.0-android.1',
+        handle: handle, shouldHandle: shouldHandle, stripBang: stripBang, onExternal: onExternal, openBoard: openBoard, closeBoard: closeBoard, onSession: onSession,
         enabled: enabled, setEnabled: setEnabled, snapshot: snapshot, boardText: boardText, tasks: tasks,
         isBusy: function () { return busy > 0; },
         _t: { buildPrompt: buildPrompt, parseJson: parseJson, quick: quick, parseAt: parseAt, boardData: boardData, act: act }

@@ -2,10 +2,12 @@
   ════════════════════════════════════════════════════════════════
   nova-notify.js — 「📮 NOVA 通知」專屬對話（手機版）：NOVA 自己發出的訊息與通知都集中在這裡
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.3.0-android.1（對標桌面 nova-notify.js v1.4.0）
-  最後更新：2026-12-13
+  目前版本：v1.4.0-android.1（對標桌面 nova-notify.js v1.5.0）
+  最後更新：2026-12-14
 
   版本紀錄：
+  v1.4.0-android.1 - App v2.6.190。noteExternal()：通知對話裡出現 AI 排程任務的結果時交給 NovaDesk.onExternal()——
+           是從通知對話交辦、正在跑的排程，就把結果廣播到所有電腦與 Telegram（使用者要求；搭配 nova-desk.js v1.1.0-android.1）。
   v1.3.0-android.1 - App v2.6.188。鎖定時不顯示任何提醒（使用者要求：輸入暗碼之前或鎖定中不要顯示提醒訊息，解鎖後才顯示；對標桌面 v1.4.0）：
            這支手機設定了資料保管、而且還沒解鎖（頂列 ∞ 連點三下輸入暗碼）時，post() 不寫進對話、不跳手機通知、不推 Telegram，先放在記憶體；
            解鎖後依序寫進「📮 NOVA 通知」，只跳一則「🔓 鎖定期間有 N 則通知」。雲端的提醒在鎖定時根本不會取回（nova-digest.js v2.1.0-android.1），
@@ -161,6 +163,7 @@
 
     function noteExternal(x, text, sender, os) {
         if (!isNotifySid(x)) return;
+        try { if (window.NovaDesk && window.NovaDesk.onExternal) window.NovaDesk.onExternal(text, sender); } catch (e) { /* ★ v1.4.0-android.1 */ }
         bump();
         try { if (typeof window.renderChatHistoryList === 'function') window.renderChatHistoryList(); } catch (e) { /* */ }
         if (os) { var t = plain(text); osNotify(t.slice(0, 60) || TITLE, t.slice(60, 260)); }
@@ -222,7 +225,7 @@
     }, true);
 
     window.NovaNotify = {
-        VERSION: '1.3.0-android.1', remAck: remAck, vaultLocked: vaultLocked, TITLE: TITLE, sid: sid, ensure: ensure, isNotifySid: isNotifySid, post: post, noteExternal: noteExternal, osNotify: osNotify,
+        VERSION: '1.4.0-android.1', remAck: remAck, vaultLocked: vaultLocked, TITLE: TITLE, sid: sid, ensure: ensure, isNotifySid: isNotifySid, post: post, noteExternal: noteExternal, osNotify: osNotify,
         unread: unread, markRead: markRead, badgeHtml: badgeHtml, open: open, routeSched: routeSched,
         settings: settings, setSetting: setSetting, _t: { plain: plain }
     };
