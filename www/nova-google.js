@@ -1,4 +1,4 @@
-/* nova-google.js — v1.9.1 (2026-11-24)
+/* nova-google.js — v1.9.2 (2026-12-15)
  * 手機版 Google 整合（階段 1~3）：App 內 OAuth（PKCE，系統瀏覽器＋GitHub Pages 轉址頁＋nova120://oauth 深度連結）、
  *   ① Drive 雙向同步：檔名 NOVA_Sync_Bundle.json，與桌面版同格式（todos／notes／deletedIds 做 last-write-wins 合併，
  *      其餘欄位 documents／folders／chunks 原封不動保留，不會被手機覆蓋）。
@@ -8,6 +8,9 @@
  *   需要「Web 應用程式」類型的 OAuth 用戶端，並把轉址 URI（預設 https://kirishimatoka00.github.io/nova-android/oauth.html）加進該用戶端。
  * 介面：+選單「Google」鈕、設定頁「Google 整合」鈕 → #nova-google-modal。
  * 版本紀錄
+ *   v1.9.2 2026-12-15  App v2.6.192：同步成功時另外記下數字時間 localStorage nova_gsync_last_ms（原本 nova_gsync_last 是給人看的文字），
+ *                      給每日提醒判斷「發提醒前的同步有沒有成功」與「手機有幾筆排程改動還沒同步」用（nova-digest.js v2.4.0-android.1）。
+ *                      同步流程與格式都沒改。
  *   v1.9.1 2026-11-24  App v2.6.158：資料保管鎖定時，syncNow（含手動「立即同步」與自動排程）一律靜默略過：只把狀態列寫成「🔒 資料保管已鎖定」，
  *                      不再跳 toast、也不再自動打開解鎖視窗（對標桌面 nova-vault-ui.js v1.1.0；解鎖改成連點左上 ∞ 三下，見 nova-vault.js v1.1.0）。其他不變。
  *   v1.9.0 2026-11-22  App v2.6.157：資料保管（對標桌面 main.py v0.8.79＋nova_vault.py；新檔 nova-vault-core.js、nova-vault.js；僅 www，不需重新打包原生）：
@@ -245,7 +248,7 @@
       appState.deletedIds = del; s('nova_deleted_ids', JSON.stringify(del));
       try { W.renderTodos(); W.renderNotes(); } catch (e) {}
       var fid = await writeFile(id, out); s('nova_drive_sync_file_id', fid);
-      var now = new Date().toLocaleString('zh-TW'); s('nova_gsync_last', now); setStatus('✅ 已同步 ' + now + '（任務 ' + mt.length + '／筆記 ' + mn.length + kbInfo + '）');
+      var now = new Date().toLocaleString('zh-TW'); s('nova_gsync_last', now); s('nova_gsync_last_ms', String(Date.now()));   // v1.9.2 setStatus('✅ 已同步 ' + now + '（任務 ' + mt.length + '／筆記 ' + mn.length + kbInfo + '）');
       if (kbOn()) { try { var ep = await kbEmbedPending(200); if (ep.done || ep.left > 0) { var st0 = g('nova_gsync_status', ''); setStatus(st0 + (ep.done ? '；補算向量 ' + ep.done + ' 段' : '') + (ep.left > 0 ? '；尚有 ' + ep.left + ' 段待補向量' + (ep.left === -1 ? '' : '（下次同步繼續）') : '')); } } catch (e) {} }
       if (memOn()) {
         try { var mr = await W.NovaMemSync.sync({ interactive: !!manual }); if (!mr.skipped) { var d = W.NovaMemSync.describe(mr); s('nova_gmem_status', '🧠 記憶：✅ ' + now + (d ? '（' + d + '）' : '')); if (manual && d && d !== '沒有變動') toast('🧠 記憶同步：' + d, 6000); } }

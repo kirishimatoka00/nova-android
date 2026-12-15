@@ -2,10 +2,20 @@
   ════════════════════════════════════════════════════════════════
   nova-digest.js — 每日提醒（手機版）：收到的信＋寄出的信＋排程管理未完成事項，定時整理成一則提醒
   ════════════════════════════════════════════════════════════════
-  目前版本：v2.3.0-android.1（對標桌面 nova-digest.js v2.1.0；雲端記憶對標桌面 nova-cloud-sync.js v1.8.0；交辦廣播對標 v1.9.0）
-  最後更新：2026-12-14
+  目前版本：v2.4.0-android.1（對標桌面 nova-digest.js v2.1.0；雲端記憶對標桌面 nova-cloud-sync.js v1.8.0；交辦廣播對標 v1.9.0）
+  最後更新：2026-12-15
 
   版本紀錄：
+  v2.4.0-android.1 - App v2.6.192。每日提醒先拿到最新的排程管理再發（使用者要求：避免每日提醒列出已過時的排程管理項目；
+           搭配 nova-google.js v1.9.2、原生 NovaAway〔要重新編譯 APK〕）：
+           ① freshTodos()：手機要自己發每日提醒（雲端連不上或沒設雲端）或做「需要你注意」之前，有開 Drive 同步就先跑一次同步
+              （NovaGoogle.sync，把電腦那邊勾完成、刪掉、改過的排程合併進來），等它完成（每日提醒最多 20 秒、需要你注意最多 10 秒）再整理。
+              同步失敗、逾時或資料保管鎖定中時照常發，但提醒最後一行標「排程清單可能不是最新（原因，上次同步 M/D HH:MM）」。沒開 Drive 同步就不等。
+           ② 每日提醒卡片的「✅ 排程管理裡的未完成事項」底下：有開 Drive 同步、而且手機有還沒同步出去的排程改動時，顯示
+              「⚠️ 手機有 N 筆排程改動還沒同步」與上次同步時間（資料保管鎖定時不會同步，電腦與雲端就看不到這些改動）。
+           ③ 交給原生端（App 關掉時）的清單多帶 todosAt（這份清單的時間）：原生端在提醒裡標「未完成事項是 M/D HH:MM 時的清單」，
+              超過 24 小時的舊清單就不列未完成事項、「需要你注意」也不拿它判斷逾期（NovaAway.java）。
+           「已經響過、還沒勾完成的單次提醒」照舊一直列為已逾期，直到勾完成（使用者選擇）。
   v2.3.0-android.1 - App v2.6.190。（使用者要求：在任何一台的「📮 NOVA 通知」對話打字交辦，結果要送到所有開著的裝置與 Telegram，
            發起的那台不用再收；另外手機開著也收不到廣播——查到是資料保管還沒解鎖〔暗碼〕時手機刻意不取提醒，但畫面上看不出來。
            搭配 nova-desk.js v1.1.0-android.1、雲端 nova-cloud v0.9.0）：
@@ -371,6 +381,32 @@
     }
 
     var S = { busy: false, lastTry: 0, timer: null, lastErr: '' };
+    // v2.4.0：發提醒前先同步排程管理（Drive），拿到電腦那邊最新的勾選／刪除／修改
+    function gsyncInfo() {
+        var G = window.NovaGoogle;
+        var on = lsGet('nova_gsync_enabled') === '1' && !!(G && G._connected && G._connected() && typeof G.sync === 'function');
+        return { on: on, last: parseInt(lsGet('nova_gsync_last_ms') || '0', 10) || 0 };
+    }
+    function pendingTodoChanges() {
+        var gi = gsyncInfo(); if (!gi.on) return 0;
+        try { return ((window.appState && appState.todos) || []).filter(function (t) { return t && (+t._syncTs || 0) > gi.last; }).length; } catch (e) { return 0; }
+    }
+    async function freshTodos(maxWait) {
+        var gi = gsyncInfo();
+        if (!gi.on) return { ok: true, skipped: true };
+        if (phoneLocked()) return { ok: false, why: '資料保管鎖定中', last: gi.last };
+        var start = Date.now(), st0 = lsGet('nova_gsync_status') || '';
+        try { window.NovaGoogle.sync(false); } catch (e) { return { ok: false, why: '同步沒有啟動', last: gi.last }; }
+        while (Date.now() - start < maxWait) {
+            await new Promise(function (r) { setTimeout(r, 500); });
+            if (gsyncInfo().last >= start) return { ok: true };
+            var st1 = lsGet('nova_gsync_status') || '';
+            if (st1 !== st0 && /^❌/.test(st1)) return { ok: false, why: st1.replace(/^❌\s*/, '').slice(0, 60), last: gi.last };
+        }
+        return { ok: false, why: '同步逾時', last: gsyncInfo().last };
+    }
+    function staleNote(fr) { return '排程清單可能不是最新（' + fr.why + (fr.last ? '，上次同步 ' + fmtDate(new Date(fr.last)) : '') + '）'; }
+
     async function run(slot, manual) {
         if (S.busy) return { skipped: 'busy' };
         S.busy = true;
@@ -388,6 +424,7 @@
             }
             mails.forEach(function (m) { if (m.truncated) errs.push('Gmail 信件太多，這次只看了一部分'); });
             if (needMail && !mails.length && !st.todos) throw new Error(errs.join('；'));
+            if (st.todos) { var fr = await freshTodos(20000); if (!fr.ok) errs.push(staleNote(fr)); }   // v2.4.0：先拿最新的排程管理
             var data = buildData(st, mails, (window.appState && appState.todos) || [], now);
             var laterNow = laterList(); data.later = laterNow.slice(-20).map(function (x) { return x.line; });   // v1.1.0
             var body, viaAI = true;
@@ -530,6 +567,7 @@
             var last = parseInt(lsGet(K_TRI_LAST) || '0', 10) || 0;
             var hours = last ? Math.max(1, Math.min(Math.ceil((now.getTime() - last) / 3600000), 24)) : st.triEvery;
             var mails = [], events = [];
+            var frT = await freshTodos(10000); if (!frT.ok) errs.push(staleNote(frT));   // v2.4.0
             if (st.mail !== 'none') {
                 try { mails.push(await gmailDigest(hours, 0, { noSent: true, max: 30, bodyChars: 400, budgetMs: 30000 })); } catch (e) { errs.push('Gmail：' + String(e.message || e).slice(0, 80)); }
                 try { events = await fetchEvents(3); } catch (e) { /* 行事曆讀不到就略過 */ }
@@ -601,7 +639,7 @@
             digest: { enabled: st.enabled, times: st.times, freq: st.freq, days: st.days, catchup: st.catchup, inbox: st.inbox, follow: st.follow, followDays: st.followDays,
                 commit: st.commit, sentSum: st.sentSum, todos: st.todos, slots: getLast(), lastAt: parseInt(lsGet(K_LAST_AT) || '0', 10) || 0 },
             triage: { on: st.triOn, every: st.triEvery, from: st.triFrom, to: st.triTo, tg: st.triTg, last: parseInt(lsGet(K_TRI_LAST) || '0', 10) || 0, seen: seenList().slice(-400) },
-            todos: todos,
+            todos: todos, todosAt: Date.now(),   // v2.4.0：這份清單的時間（原生端標示／太舊就不用）
             later: laterList().slice(-20).map(function (x) { return x.line; })
         };
     }
@@ -1031,6 +1069,7 @@
             + cb('commit', st.commit, '🤝 從寄出的信找出我答應要做的事')
             + cb('sentSum', st.sentSum, '📤 整理我昨天寄了什麼')
             + cb('todos', st.todos, '✅ 排程管理裡的未完成事項')
+            + (function () { var n = pendingTodoChanges(), gi = gsyncInfo(); return n ? '<p class="text-[10px] text-amber-400 leading-relaxed" style="margin:-2px 0 4px 26px">⚠️ 手機有 ' + n + ' 筆排程改動還沒同步' + (gi.last ? '（上次同步 ' + fmtDate(new Date(gi.last)) + '）' : '') + '。' + (phoneLocked() ? '資料保管鎖定中不會同步：連點左上 ∞ 三下解鎖。' : '會在下次同步時送出。') + '電腦與雲端發的每日提醒要等同步後才看得到這些改動。</p>' : ''; })()
             + cb('catchup', st.catchup, '⏰ 錯過時間時，打開 App 後 6 小時內補提醒')
             + '</div>'
             + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
@@ -1136,7 +1175,7 @@
             + (a.lastRun ? '｜上次背景執行：' + p(a.lastRun) + (a.lastNote ? '（' + a.lastNote + '）' : '') : '') + (a.lastError ? '｜⚠️ ' + String(a.lastError).slice(0, 120) : '');
     }
 
-    window.NovaDigest = { VERSION: '2.3.0-android.1', deskFan: deskFan, memTick: memTick, _mem: { buildMemory: buildMemory, memEncrypt: memEncrypt, readPhoneMemory: readPhoneMemory }, cloudTask: cloudTask, cloudSlash: cloudSlash, cloudAct: cloudAct, phoneSync: phoneSync, cloudFine: cloudFine, cloudNow: cloudNow, load: load, save: save, run: run, tick: tick, triage: triage, renderSettings: renderSettings, mount: mount, gmailDigest: gmailDigest,
+    window.NovaDigest = { VERSION: '2.4.0-android.1', deskFan: deskFan, memTick: memTick, _mem: { buildMemory: buildMemory, memEncrypt: memEncrypt, readPhoneMemory: readPhoneMemory }, cloudTask: cloudTask, cloudSlash: cloudSlash, cloudAct: cloudAct, phoneSync: phoneSync, cloudFine: cloudFine, cloudNow: cloudNow, load: load, save: save, run: run, tick: tick, triage: triage, renderSettings: renderSettings, mount: mount, gmailDigest: gmailDigest,
         syncAway: syncAway, pullAway: pullAway, awayStatus: awayStatus, awayConfig: awayConfig,
         _t: { normTimes: normTimes, norm: norm, dayAllowed: dayAllowed, dueSlots: dueSlots, nextRun: nextRun, stripQuoted: stripQuoted, buildData: buildData, buildPrompt: buildPrompt, fallbackText: fallbackText, parseMsg: parseMsg,
             triageCandidates: triageCandidates, triagePrompt: triagePrompt, triageDue: triageDue, inHours: inHours } };

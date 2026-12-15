@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.50
+   目前版本：v1.5.51
    最後更新：2026-12-15
 
    版本紀錄：
+   v1.5.51 - App v2.6.192：只改版本號與 NOVA_CHANGELOG（每日提醒先同步排程管理再發，在 nova-digest.js v2.4.0-android.1、nova-google.js v1.9.2、
+            原生 NovaAway v2.6.192〔要重新編譯 APK〕）。
    v1.5.50 - App v2.6.191：handleSendMessage 在 /cloud 之後、通知對話交辦之前，先問 NovaRemind.wants()（新檔 nova-remind.js v1.0.0）：
             句子裡有「提醒我／幫我提醒／記得提醒我」，或這個對話有正在確認的提醒草稿時，交給 NovaRemind 先跟你確認日期、時間、頻率
             （或不需提醒）再加到排程管理；跟提醒無關的回覆會原封不動交回一般流程。舊的「提醒我」三段式問答因此不會再被觸發（程式保留）。
@@ -254,10 +256,15 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.191';
+        const NOVA_APP_VERSION = '2.6.192';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.192', date: '2026-12-15', notes: [
+                '手機發每日提醒和「需要你注意」之前，會先跟 Drive 同步排程管理（最多等 20 秒），電腦那邊勾完成或刪掉的事項就不會再出現；同步不了時提醒最後會標「排程清單可能不是最新」。',
+                '每日提醒卡片會顯示手機還有幾筆排程改動沒同步出去（資料保管鎖定時不會同步，電腦和雲端就看不到）。',
+                'App 關掉時的背景提醒會標出未完成事項是哪個時間的清單，超過 24 小時的舊清單就不列（要安裝這版重新編譯的 APK）。'
+            ] },
             { v: '2.6.191', date: '2026-12-15', notes: [
                 '跟 AI 說「請提醒我…」（一般對話、📮 NOVA 通知或 Telegram 都可以），AI 會先列出事項、日期、時間、頻率跟你確認，缺什麼會問你；按「✅ 建立」或回覆「好」就加到排程管理並排好提醒。也可以按「✏️ 修改」自己調、回覆「改成每週」，或選「🔕 不需提醒，只加事項」。',
                 '連上雲端分身後，手機不再自己收 Telegram 訊息（改由雲端收），不會再一直失敗或跟雲端搶訊息。',

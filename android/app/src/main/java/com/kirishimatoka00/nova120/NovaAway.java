@@ -46,6 +46,10 @@ import java.util.TimeZone;
  * NovaAway — App 關掉時的「每日提醒」與「需要你注意」（原生端核心）。
  *
  * 版本紀錄（本檔）
+ *   v2.6.192 2026-12-15  未完成事項不用過時的清單（使用者要求：避免每日提醒發出已過時的排程管理項目；搭配 nova-digest.js v2.4.0-android.1）：
+ *                        JS 交過來的清單多 todosAt（清單時間）。原生端的每日提醒在未完成事項那段標「這是 M/D HH:MM 時的清單」；
+ *                        清單超過 24 小時（或沒有時間）就不列未完成事項，只在最後一行說明，「需要你注意」也不拿它判斷逾期。
+ *                        （App 關著時原生端讀不到 Drive 同步——同步檔可能是資料保管加密的——所以只能用 App 最後一次進背景時的清單。）需重新打包 APK 才生效。
  *   v2.6.188 2026-12-13  鎖定時不顯示提醒（使用者要求：輸入暗碼之前或鎖定中不要顯示提醒訊息；搭配 nova-digest.js v2.1.0-android.1）：
  *                        ① 設定多 lockHide（這支手機設定了資料保管）：App 關著時資料保管一定是鎖定的，所以不跳任何提醒通知
  *                           （每日提醒、需要你注意、雲端提醒都一樣；結果照樣放進 items，解鎖後由 App 寫進通知對話）。
@@ -363,7 +367,13 @@ public final class NovaAway {
                 }
             } catch (Exception e) { errs.add("Gmail 讀取失敗：" + msg(e)); }
         }
-        JSONArray todos = todoRows(cfg, now);
+        long todosAt = cfg.optLong("todosAt", 0);   // ★ v2.6.192
+        boolean todosStale = todosAt <= 0 || now - todosAt > 24L * 3600000L;
+        JSONArray todos = todosStale ? new JSONArray() : todoRows(cfg, now);
+        if (d.optBoolean("todos", true)) {
+            if (todosStale) errs.add("App 超過 24 小時沒打開，手上沒有最新的排程管理清單，這次沒有列未完成事項（打開 NOVA 後會更新）");
+            else errs.add("未完成事項是 " + md(todosAt) + " 時的清單（App 關著時讀不到最新的排程管理）");
+        }
         JSONArray later = cfg.optJSONArray("later");
         boolean doInbox = d.optBoolean("inbox", true) && needMail, doFollow = d.optBoolean("follow", true) && needMail,
                 doCommit = d.optBoolean("commit", true) && needMail, doSent = d.optBoolean("sentSum", true) && needMail, doTodos = d.optBoolean("todos", true);
@@ -481,6 +491,8 @@ public final class NovaAway {
         }
         String day = dayKey(Calendar.getInstance());
         JSONArray todos = cfg.optJSONArray("todos");
+        long todosAt2 = cfg.optLong("todosAt", 0);   // ★ v2.6.192：超過 24 小時的舊清單不拿來判斷逾期
+        if (todosAt2 <= 0 || now - todosAt2 > 24L * 3600000L) todos = null;
         for (int i = 0; todos != null && i < todos.length(); i++) {
             JSONObject x = todos.optJSONObject(i);
             long due = x.optLong("alertTime", 0);
