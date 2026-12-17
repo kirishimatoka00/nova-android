@@ -2,10 +2,20 @@
   ════════════════════════════════════════════════════════════════
   nova-notify.js — 「📮 NOVA 通知」專屬對話（手機版）：NOVA 自己發出的訊息與通知都集中在這裡
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.5.0-android.1（對標桌面 nova-notify.js v1.5.0）
-  最後更新：2026-12-15
+  目前版本：v1.6.0-android.1（對標桌面 nova-notify.js v1.6.0）
+  最後更新：2026-12-17
 
   版本紀錄：
+  v1.6.0-android.1 - App v2.6.193。通知對話依任務分串＋回覆接續（對標桌面 v1.6.0；搭配 nova-desk.js v1.3.0-android.1、nova-remind.js v1.1.0）：
+           ① 每則通知都屬於一個「串」（novaNotify.th）：交辦的那句話、分派員的回覆、Bot 結果、排程結果、確認提醒的來回在同一串
+              （呼叫端給 thread），其他通知各自一串。串的清單存 localStorage nova_notify_threads（標題、最後時間、則數、這串的未讀數；最多 150 串）。
+           ② 通知訊息最後多一行「↩ 回覆　🧵 這串」：按「↩ 回覆」＝輸入框上方出現「回覆：<標題>」，下一句在通知對話打的話就接著那一串
+              （NovaDesk 會把那一串的前文一起交給分派員）；按 ✕ 取消。按「🧵 這串」＝打開分串視窗看這一串。
+              別處寫進來的訊息（排程結果、一般聊天的回答、Bot 成品）由呼叫端用 tagMsg() 補上串的標記與這一行。
+              推到 Telegram、廣播到其他裝置的內容沒有這一行。
+           ③ 分串視窗 openThreads(th)：手機改成全螢幕上下兩頁——先列出所有串（最新在上、各自的未讀數），點一串進去看訊息，
+              底下「↩ 回覆這串」，左上「‹ 全部」回清單。看過的串未讀歸零；對話列表上的總未讀數照舊。
+           ④ noteExternal()：NovaDesk.onExternal() 回傳這則屬於哪一串（從通知對話排定的排程），剛寫進來的那則補上分串標記。
   v1.5.0-android.1 - App v2.6.191。修「鎖定期間手機自己產生的通知只放在記憶體，App 被關掉就不見」：鎖定時暫存的通知同時寫進
            localStorage nova_notify_hold（最多 100 則），重開 App 解鎖後照樣寫進「📮 NOVA 通知」並跳一則「🔓 鎖定期間有 N 則通知」，
            寫完就清掉。（手機的對話紀錄本來就存在這支手機上、沒有另外加密，所以暫存區也照同樣方式存；資料保管加密的是跨裝置同步檔。）
@@ -141,6 +151,150 @@
         osNotify('🔓 鎖定期間有 ' + q.length + ' 則通知', q.slice(0, 3).map(function (o) { return String(o.title || ''); }).join('；'));
     }, 2000);
 
+    // ───────────── v1.6.0-android.1：分串（照桌面 v1.6.0；分串視窗改成手機的上下兩頁） ─────────────
+    var K_THR = 'nova_notify_threads';
+    function newTh() { return 't' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36); }
+    function thrAll() { try { var o = JSON.parse(lsGet(K_THR) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+    function thrSave(o) {
+        var ks = Object.keys(o);
+        if (ks.length > 150) ks.sort(function (a, b) { return (o[a].at || 0) - (o[b].at || 0); }).slice(0, ks.length - 150).forEach(function (k) { delete o[k]; });
+        lsSet(K_THR, JSON.stringify(o));
+    }
+    var openTh = null;   // 分串視窗正在看的那一串
+    function thrTouch(th, title, src) {
+        if (!th) return;
+        var o = thrAll(), t = o[th] || { title: '', n: 0, unread: 0, src: src || '' };
+        if (!t.title && title) t.title = String(title).replace(/[*#`>\[\]]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+        t.n = (t.n || 0) + 1; t.at = Date.now();
+        if (openTh !== th && !viewing()) t.unread = (t.unread || 0) + 1;
+        o[th] = t; thrSave(o);
+    }
+    function thrRead(th) { var o = thrAll(); if (o[th] && o[th].unread) { o[th].unread = 0; thrSave(o); } }
+    function thrTitle(th) { var t = thrAll()[th]; return (t && t.title) || '這一串'; }
+    function linksLine(th) { return '\n\n[↩ 回覆](#nthr:' + th + ')　[🧵 這串](#nthv:' + th + ')'; }
+    function stripLinks(t) { return String(t || '').replace(/\n\n\[↩ 回覆\]\(#nthr:\w+\)　\[🧵 這串\]\(#nthv:\w+\)\s*$/, ''); }
+    // 別處寫進通知對話的訊息補上分串標記（links＝要不要加「↩ 回覆　🧵 這串」）
+    function tagMsg(m, th, links, title) {
+        try {
+            if (m != null && typeof m !== 'object') m = (appState.messages || []).filter(function (x) { return x && String(x.id) === String(m); })[0];
+            if (!m || !th) return false;
+            m.novaThread = th;
+            if (links && !/#nthr:\w+\)/.test(String(m.text || ''))) m.text = String(m.text || '') + linksLine(th);
+            if (typeof window.saveToDB === 'function') window.saveToDB('messages', m);
+            thrTouch(th, title || stripLinks(m.text).slice(0, 60), m.sender === 'user' ? 'user' : 'ai');
+            if (String(appState.currentSessionId) === sid() && typeof window.renderMessages === 'function') window.renderMessages();
+            return true;
+        } catch (e) { return false; }
+    }
+    function threadMsgs(th) {
+        try { return (appState.messages || []).filter(function (m) { return m && String(m.sessionId) === sid() && ((m.novaNotify && m.novaNotify.th === th) || m.novaThread === th); }); } catch (e) { return []; }
+    }
+    // 回覆某一串：輸入框上方的提示列
+    var REPLY = null;
+    function setReply(th) {
+        if (!th) return;
+        REPLY = { th: th, at: Date.now() };
+        thrRead(th);
+        try { if (!isNotifySid(appState.currentSessionId)) open(); } catch (e) { /* */ }
+        showReplyBar();
+        try { var inp = document.getElementById('user-input'); if (inp) inp.focus(); } catch (e) { /* */ }
+    }
+    function clearReply() { REPLY = null; showReplyBar(); }
+    function takeReply() {   // NovaDesk 用：取走這次要接的串（30 分鐘內有效、只用一次）
+        if (!REPLY || Date.now() - REPLY.at > 30 * 60000) { REPLY = null; showReplyBar(); return null; }
+        var th = REPLY.th; REPLY = null; showReplyBar(); return th;
+    }
+    function showReplyBar() {
+        try {
+            var bar = document.getElementById('nova-thr-reply');
+            var inp = document.getElementById('user-input');
+            var on = REPLY && isNotifySid(appState.currentSessionId);
+            if (!on) { if (bar) bar.remove(); return; }
+            var composer = document.getElementById('nova-composer') || (inp && inp.parentElement);
+            if (!composer || !composer.parentElement) return;
+            if (!bar) {
+                bar = document.createElement('div'); bar.id = 'nova-thr-reply';
+                bar.style.cssText = 'display:flex;align-items:center;gap:8px;margin:4px 10px 0;padding:6px 10px;border-radius:10px;background:rgba(14,165,233,.15);color:#38bdf8;font-size:12px;';
+                composer.parentElement.insertBefore(bar, composer);
+            }
+            bar.innerHTML = '';
+            var t = document.createElement('span'); t.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'; t.textContent = '↩ 回覆：' + thrTitle(REPLY.th);
+            var x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.title = '取消回覆';
+            x.style.cssText = 'border:none;background:transparent;color:inherit;font-size:15px;padding:0 4px;';
+            x.onclick = clearReply;
+            bar.append(t, x);
+        } catch (e) { /* */ }
+    }
+    function fmtAt(ms) { if (!ms) return ''; var d = new Date(ms), p = function (n) { return String(n).padStart(2, '0'); }; return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
+    var plainKeep = function (t) { return String(t || '').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\[([^\]]*)\]\((#[^)]*)\)/g, '$1').replace(/\[([^\]]*)\]\(([^)]*)\)/g, '$1 $2'); };
+    // 分串視窗（手機：先列出所有串，點一串進去看訊息，左上「‹ 全部」回清單）
+    function openThreads(th) {
+        var old = document.getElementById('nova-thr-panel'); if (old) old.remove();
+        var bg = '#111827', fg = '#f3f4f6', mu = '#9ca3af', bd = '#374151', hl = '#1f2937';
+        var ov = document.createElement('div'); ov.id = 'nova-thr-panel';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:2147483200;background:' + bg + ';color:' + fg + ';display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);';
+        var head = document.createElement('div'); head.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + bd + ';';
+        var back = document.createElement('button'); back.type = 'button'; back.textContent = '‹ 全部'; back.style.cssText = 'display:none;border:none;background:transparent;color:#38bdf8;font-size:14px;padding:4px 6px;';
+        var ht = document.createElement('b'); ht.textContent = '🧵 通知分串'; ht.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;';
+        var close = document.createElement('button'); close.type = 'button'; close.textContent = '✕'; close.style.cssText = 'border:none;background:transparent;color:' + fg + ';font-size:18px;padding:2px 8px;';
+        head.append(back, ht, close);
+        var body = document.createElement('div'); body.style.cssText = 'flex:1;overflow:auto;-webkit-overflow-scrolling:touch;';
+        var foot = document.createElement('div'); foot.style.cssText = 'display:none;padding:10px 12px;border-top:1px solid ' + bd + ';';
+        var rb = document.createElement('button'); rb.type = 'button'; rb.textContent = '↩ 回覆這串';
+        rb.style.cssText = 'width:100%;padding:11px;border-radius:12px;border:none;background:#0ea5e9;color:#fff;font-weight:700;font-size:15px;';
+        foot.appendChild(rb);
+        ov.append(head, body, foot); document.body.appendChild(ov);
+        function done() { openTh = null; ov.remove(); }
+        close.onclick = done;
+        back.onclick = function () { showList(); };
+        function showList() {
+            openTh = null; back.style.display = 'none'; foot.style.display = 'none'; ht.textContent = '🧵 通知分串';
+            body.innerHTML = '';
+            var all = thrAll(), keys = Object.keys(all).sort(function (a, b) { return (all[b].at || 0) - (all[a].at || 0); });
+            if (!keys.length) { var e1 = document.createElement('div'); e1.style.cssText = 'padding:16px;color:' + mu + ';font-size:13px;'; e1.textContent = '還沒有分串（從這一版起的通知才會分串）。'; body.appendChild(e1); return; }
+            keys.forEach(function (k) {
+                var t = all[k], r = document.createElement('div'); r.dataset.th = k;
+                r.style.cssText = 'padding:12px 14px;border-bottom:1px solid ' + bd + ';';
+                var a = document.createElement('div'); a.style.cssText = 'display:flex;gap:6px;align-items:center;';
+                var nm = document.createElement('span'); nm.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;'; nm.textContent = t.title || '（沒有標題）';
+                a.appendChild(nm);
+                if (t.unread) { var u = document.createElement('span'); u.className = 'nova-notify-badge'; u.textContent = t.unread > 99 ? '99+' : t.unread; a.appendChild(u); }
+                var sub = document.createElement('div'); sub.style.cssText = 'font-size:11px;color:' + mu + ';margin-top:2px;'; sub.textContent = fmtAt(t.at) + '・' + (t.n || 0) + ' 則';
+                r.append(a, sub); r.onclick = function () { pick(k); };
+                body.appendChild(r);
+            });
+        }
+        function pick(k) {
+            openTh = k; thrRead(k);
+            back.style.display = ''; foot.style.display = ''; ht.textContent = thrTitle(k);
+            rb.onclick = function () { done(); setReply(k); };
+            body.innerHTML = '';
+            var wrap = document.createElement('div'); wrap.style.cssText = 'padding:12px;font-size:14px;line-height:1.6;';
+            var ms = threadMsgs(k);
+            if (!ms.length) { var e0 = document.createElement('div'); e0.style.color = mu; e0.textContent = '這一串的訊息已經不在對話裡了（可能被刪掉）。'; wrap.appendChild(e0); }
+            ms.forEach(function (m) {
+                var b = document.createElement('div');
+                b.style.cssText = 'margin:0 0 10px;padding:8px 10px;border-radius:12px;white-space:pre-wrap;word-break:break-word;' + (m.sender === 'user' ? 'background:rgba(59,130,246,.18);margin-left:32px;' : 'background:' + hl + ';margin-right:32px;');
+                var who = document.createElement('div'); who.style.cssText = 'font-size:11px;color:' + mu + ';margin-bottom:2px;';
+                who.textContent = (m.sender === 'user' ? '你' : ((m.speaker && m.speaker.name) || 'NOVA')) + (m.time ? '・' + m.time : '');
+                var tx = document.createElement('div'); tx.textContent = plainKeep(stripLinks(m.text)).slice(0, 6000);
+                b.append(who, tx); wrap.appendChild(b);
+            });
+            body.appendChild(wrap);
+            body.scrollTop = body.scrollHeight;
+        }
+        var all0 = thrAll();
+        if (th && all0[th]) pick(th); else showList();
+    }
+    document.addEventListener('click', function (ev) {
+        var a = ev.target && ev.target.closest ? ev.target.closest('a[href^="#nthr:"],a[href^="#nthv:"]') : null;
+        if (!a) return;
+        ev.preventDefault(); ev.stopPropagation();
+        var m = String(a.getAttribute('href')).match(/^#nth([rv]):(\w+)$/);
+        if (!m) return;
+        if (m[1] === 'r') setReply(m[2]); else openThreads(m[2]);
+    }, true);
+
     function post(o) {
         o = o || {};
         if (vaultLocked()) { if (HOLD.length < 100) { HOLD.push(o); saveHold(); } return null; }   // v1.3.0；v1.5.0 同時存進 localStorage
@@ -149,13 +303,16 @@
         var title = String(o.title || SRC_LABEL[src] || '通知').slice(0, 160);
         var body = String(o.body || '').slice(0, 30000);
         var text = o.plain ? (body || title) : ('**' + title + '**' + (body ? '\n\n' + body : '') + '\n\n*— ' + (SRC_LABEL[src] || src) + '・' + fmtNow() + '*');
+        var th = o.thread || newTh();   // v1.6.0：沒有指定就自己一串
+        if (o.noThreadLinks !== true) text += linksLine(th);
         var msg = null;
         try {
             msg = { id: (typeof window.genMsgId === 'function' ? window.genMsgId() : Date.now()), sessionId: s, text: text, sender: 'ai',
                 model: (window.appState && appState.currentModel) || 'gemini', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
                 sources: Array.isArray(o.sources) ? o.sources : [], files: [], actionData: null,
-                speaker: { icon: '📮', color: '#0ea5e9', name: 'NOVA 通知', role: SRC_LABEL[src] || '' }, novaNotify: { source: src, level: o.level || 'normal', at: Date.now(), rem: Array.isArray(o.rem) ? o.rem.slice(0, 20) : undefined } };   // v1.2.0 rem
+                speaker: { icon: '📮', color: '#0ea5e9', name: 'NOVA 通知', role: SRC_LABEL[src] || '' }, novaNotify: { source: src, level: o.level || 'normal', at: Date.now(), rem: Array.isArray(o.rem) ? o.rem.slice(0, 20) : undefined, th: th } };   // v1.2.0 rem
             appState.messages.push(msg);
+            thrTouch(th, o.threadTitle || (o.plain ? body : title), src);   // v1.6.0
             if (typeof window.saveToDB === 'function') window.saveToDB('messages', msg);
             if (typeof window.scheduleEmergencyBackup === 'function') window.scheduleEmergencyBackup();
             bump();
@@ -169,7 +326,13 @@
 
     function noteExternal(x, text, sender, os) {
         if (!isNotifySid(x)) return;
-        try { if (window.NovaDesk && window.NovaDesk.onExternal) window.NovaDesk.onExternal(text, sender); } catch (e) { /* ★ v1.4.0-android.1 */ }
+        var th = null;
+        try { if (window.NovaDesk && window.NovaDesk.onExternal) th = window.NovaDesk.onExternal(text, sender) || null; } catch (e) { /* ★ v1.4.0-android.1 */ }
+        try {   // v1.6.0：剛寫進來的那則補上分串（交辦排定的排程結果接回原本那一串）
+            var ms = (appState.messages || []).filter(function (m) { return m && String(m.sessionId) === sid() && m.sender === sender && !m.novaThread && !(m.novaNotify && m.novaNotify.th); });
+            var last = ms[ms.length - 1];
+            if (last && String(last.text || '').indexOf(String(text || '').slice(0, 40)) >= 0) tagMsg(last, th || newTh(), sender === 'ai');
+        } catch (e) { /* */ }
         bump();
         try { if (typeof window.renderChatHistoryList === 'function') window.renderChatHistoryList(); } catch (e) { /* */ }
         if (os) { var t = plain(text); osNotify(t.slice(0, 60) || TITLE, t.slice(60, 260)); }
@@ -231,8 +394,10 @@
     }, true);
 
     window.NovaNotify = {
-        VERSION: '1.5.0-android.1', remAck: remAck, vaultLocked: vaultLocked, TITLE: TITLE, sid: sid, ensure: ensure, isNotifySid: isNotifySid, post: post, noteExternal: noteExternal, osNotify: osNotify,
+        VERSION: '1.6.0-android.1', remAck: remAck, vaultLocked: vaultLocked, TITLE: TITLE, sid: sid, ensure: ensure, isNotifySid: isNotifySid, post: post, noteExternal: noteExternal, osNotify: osNotify,
         unread: unread, markRead: markRead, badgeHtml: badgeHtml, open: open, routeSched: routeSched,
+        newThread: newTh, tagMsg: tagMsg, threadMsgs: threadMsgs, threadTitle: thrTitle, threads: thrAll, setReply: setReply, clearReply: clearReply, takeReply: takeReply,
+        replying: function () { return REPLY ? REPLY.th : null; }, openThreads: openThreads, showReplyBar: showReplyBar, stripLinks: stripLinks,   // v1.6.0
         settings: settings, setSetting: setSetting, _t: { plain: plain }
     };
 })();

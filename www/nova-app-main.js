@@ -1,9 +1,16 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.51
-   最後更新：2026-12-15
+   目前版本：v1.5.52
+   最後更新：2026-12-17
 
    版本紀錄：
+   v1.5.52 - App v2.6.193：讓 AI 認得並調用 NOVA 自己的功能（對標桌面 v1.74.0 的①②；搭配新檔 nova-caps.js v1.0.0-android.1）：
+            ① 工具註冊表多一個來源「NOVA 功能」（caps）：nova_features（查功能，唯讀）與 nova_feature_run（執行；高風險動作由 NovaCapsTools
+               自己跳底部確認面板，所以不標 needsConfirm、不走通用確認；同一輪依序執行）。工具設定裡可以個別關掉（caps:工具名稱）。
+            ② novaFcShouldAuto：訊息提到 NOVA 自己的功能（NovaCapsTools.wanted：排程、提醒、Bot、雲端、看板、通知對話、「你會什麼」…）時，
+               即使「自動使用工具」沒開也走工具迴圈（併在 _ntHit，同筆記）。
+            （桌面 v1.74.0 的③緊急停止、④⑤整台搬家備份是電腦專用，不移植；v1.73.0「請提醒我」手機 v1.5.50 已經有。）
+            NOVA_CHANGELOG 加 2.6.193（另含 nova-digest.js v2.5.0-android.1 重算排程時間、nova-notify.js v1.6.0-android.1／nova-desk.js v1.3.0-android.1 分串、原生 NovaAway v2.6.193）。
    v1.5.51 - App v2.6.192：只改版本號與 NOVA_CHANGELOG（每日提醒先同步排程管理再發，在 nova-digest.js v2.4.0-android.1、nova-google.js v1.9.2、
             原生 NovaAway v2.6.192〔要重新編譯 APK〕）。
    v1.5.50 - App v2.6.191：handleSendMessage 在 /cloud 之後、通知對話交辦之前，先問 NovaRemind.wants()（新檔 nova-remind.js v1.0.0）：
@@ -256,10 +263,15 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.192';
+        const NOVA_APP_VERSION = '2.6.193';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.193', date: '2026-12-17', notes: [
+                '每日提醒的未完成事項改成跟電腦、雲端一樣：重複的提醒時間過了會推到下一次（不再當成逾期）；時間已過、還沒勾完成的單次項目不列出，只在最後一行帶過「另有 N 項時間已過」。「需要你注意」過時超過 24 小時的待辦不再提。App 關掉時的背景提醒也一樣（要安裝這版重新編譯的 APK）。',
+                '「📮 NOVA 通知」分串：每次交辦（你的話、回答、Bot 成品、排程結果）是一串。按訊息下面的「↩ 回覆」就能接著那一串說，AI 會參考前文；按「🧵 這串」或上方「🧵 分串」看每一串。',
+                'AI 認得 NOVA 自己的功能了：在一般對話問「你會什麼」「列出我的排程」「把買牛奶標成完成」「把每日提醒關掉」，AI 會直接查或做；刪除排程、交給 Bot、交給雲端、改設定這類會先跳確認，你按「執行」才做。'
+            ] },
             { v: '2.6.192', date: '2026-12-15', notes: [
                 '手機發每日提醒和「需要你注意」之前，會先跟 Drive 同步排程管理（最多等 20 秒），電腦那邊勾完成或刪掉的事項就不會再出現；同步不了時提醒最後會標「排程清單可能不是最新」。',
                 '每日提醒卡片會顯示手機還有幾筆排程改動沒同步出去（資料保管鎖定時不會同步，電腦和雲端就看不到）。',
@@ -9061,6 +9073,14 @@ msg.files : (msg.file ? [msg.file] : []);
                     run: async function (args) { const r = await NT.execute(d.name, args || {}, { model: (appState.currentModel === 'grok' ? appState.grokModel : appState.geminiModel) || appState.currentModel }); return (r && r.success === false ? '❌ ' : '') + String((r && r.text) || ''); } };
             });
         } });
+        // ★ v1.5.52（App v2.6.193）：讓 AI 認得並調用 NOVA 自己的功能（nova-caps.js；對標桌面 v1.74.0）。高風險動作由 NovaCapsTools 自己跳確認，不走工具迴圈的通用確認
+        window.novaFcRegistry.register({ id: 'caps', label: 'NOVA 功能', list: async function () {
+            const CT = window.NovaCapsTools; if (!CT || !CT.ready()) return [];
+            return CT.declarations().filter(function (d) { return !(window.novaFcCfg && window.novaFcCfg.isOff && window.novaFcCfg.isOff('caps:' + d.name)); }).map(function (d) {
+                return { name: d.name, label: CT.label(d.name, {}), description: d.description, parameters: d.parameters || { type: 'object', properties: {} }, readOnly: d.name === 'nova_features', serial: d.name !== 'nova_features',
+                    run: async function (args) { const r = await CT.execute(d.name, args || {}); return (r && r.success === false ? '❌ ' : '') + String((r && r.text) || ''); } };
+            });
+        } });
         // ① 內建工具
         window.novaFcRegistry.register({ id: 'builtin', label: '內建', list: async function () {
             const out = [
@@ -9387,7 +9407,8 @@ msg.files : (msg.file ? [msg.file] : []);
                 const _tvHit = !!(window.NovaTravelCore && window.NovaTravelCore.looksLikeTravel(text) && !window.novaFcCfg.isOff('builtin:travel_nearby'));   // v1.4.7：TravelAgent
                 const _trHit = !!(window.NovaTransit && window.NovaTransit.hasKeys() && window.NovaTransit.looksLikeTransit(text));
                 const _soHit = !!(window.NovaSocial && window.NovaSocial.wantsAuto(text) && !window.novaFcCfg.isOff('builtin:social_recent'));   // v1.5.15：社群近況研究
-                const _ntHit = !!(window.NovaNotesTools && window.NovaNotesTools.ready() && window.NovaNotesTools.wanted(text));   // v1.5.43：提到筆記 → 走工具迴圈（讀寫筆記）
+                const _ntHit = !!(window.NovaNotesTools && window.NovaNotesTools.ready() && window.NovaNotesTools.wanted(text))   // v1.5.43：提到筆記 → 走工具迴圈（讀寫筆記）
+                    || !!(window.NovaCapsTools && window.NovaCapsTools.wanted(text) && !window.novaFcCfg.isOff('caps:nova_feature_run'));   // v1.5.52：提到 NOVA 自己的功能 → 走工具迴圈
                 let _rsHit = false;   // v1.5.37：NovaResearch——提到配方／批號／庫存等，而且手機上有研發專案時才走工具迴圈
                 try { const RC = window.NovaResearchCore; if (RC && RC.tools && RC.tools.looksLike(text) && RC.tools.names.some(function (n) { return RC.tools.enabled(n) && !window.novaFcCfg.isOff('builtin:' + n); })) _rsHit = (await RC.store.list('project')).length > 0; } catch (e) { _rsHit = false; }
                 if (hasFile || (!_tvHit && !_trHit && !_soHit && !_rsHit && !_ntHit)) return false;

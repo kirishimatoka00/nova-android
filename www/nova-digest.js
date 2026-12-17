@@ -2,10 +2,19 @@
   ════════════════════════════════════════════════════════════════
   nova-digest.js — 每日提醒（手機版）：收到的信＋寄出的信＋排程管理未完成事項，定時整理成一則提醒
   ════════════════════════════════════════════════════════════════
-  目前版本：v2.4.0-android.1（對標桌面 nova-digest.js v2.1.0；雲端記憶對標桌面 nova-cloud-sync.js v1.8.0；交辦廣播對標 v1.9.0）
-  最後更新：2026-12-15
+  目前版本：v2.5.0-android.1（對標桌面 nova-digest.js v2.1.0；雲端記憶對標桌面 nova-cloud-sync.js v1.8.0；交辦廣播對標 v1.9.0）
+  最後更新：2026-12-17
 
   版本紀錄：
+  v2.5.0-android.1 - App v2.6.193。排程管理項目以發提醒當下的時間重算、時間已過的單次項目只帶數量（使用者要求：照電腦與雲端統一；
+           對標桌面 nova-digest.js v2.2.0、雲端 triage.fresh_todos；搭配原生 NovaAway v2.6.193〔要重新編譯 APK〕）：
+           ① 新增 recalcTodos(todos, now)（逐字照桌面的 freshTodos；手機已經有同名的「發提醒前先同步」，所以換名字）：重複的項目時間已過就推到下一次（App 關掉一陣子、排程管理還沒把時間往後推時，
+              不會再被當成已逾期）；單次的項目時間已過標 overdue。
+           ② 每日提醒的「✅ 未完成事項」只列還沒到時間或沒設時間的，依時間排；時間已過、還沒勾完成的單次項目不列出，最後一行帶過
+              「另有 N 項時間已過、還沒勾完成（到排程管理整理）」（AI 版與不經 AI 的條列版都一樣）。手機推播摘要的「未完成 N 項」也改成只算還沒過的。
+           ③「需要你注意」的待辦：重複的看下一次；過時超過 24 小時的不再提（以前每天都會再提一次）。
+           ④ 交給原生端（App 關掉時）的清單每項多帶 rep（重複間隔毫秒），原生端照同樣規則重算。
+           （取代 v2.6.191 時「已響過、沒勾完成的單次提醒一直列為已逾期」的做法——使用者改選跟電腦、雲端一樣。）
   v2.4.0-android.1 - App v2.6.192。每日提醒先拿到最新的排程管理再發（使用者要求：避免每日提醒列出已過時的排程管理項目；
            搭配 nova-google.js v1.9.2、原生 NovaAway〔要重新編譯 APK〕）：
            ① freshTodos()：手機要自己發每日提醒（雲端連不上或沒設雲端）或做「需要你注意」之前，有開 Drive 同步就先跑一次同步
@@ -182,6 +191,18 @@
     var AD_CATS = ['promotions', 'social', 'forums'];
 
     // 整理成交給 AI 的資料（同時算出不靠 AI 也能列的部分）
+    // v2.5.0：以現在時間重算排程管理項目（同桌面 v2.2.0 freshTodos／雲端 triage.fresh_todos）：重複的推到下一次，單次的時間已過標 overdue
+    function recalcTodos(todos, now) {   // 桌面叫 freshTodos；手機的 freshTodos 是 v2.4.0「發提醒前先同步」，所以換名字
+        var isAI = window._novaTodoIsAI || function (t) { return !!(t && (t.isAutoTask || t.isAutoSearch)); };
+        var isDone = window._novaTodoIsDone || function (t) { return !!t.done; };
+        var nowMs = now.getTime();
+        return (todos || []).filter(function (t) { return t && !isAI(t) && !isDone(t); }).map(function (t) {
+            var due = t.alertTime ? new Date(t.alertTime).getTime() : 0, rep = +t.repeatInterval || 0;
+            if (isNaN(due)) due = 0;
+            if (due && rep > 0 && due <= nowMs) due += (Math.floor((nowMs - due) / rep) + 1) * rep;
+            return { id: t.id, text: t.text, due_ms: due, overdue: !!(due && due < nowMs) };
+        });
+    }
     function buildData(st, mails, todos, now) {
         var y0 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1), y1 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         var inbox = [], follow = [], sentY = [], sentAll = [];
@@ -202,11 +223,12 @@
         });
         var isAI = window._novaTodoIsAI || function (t) { return !!(t && (t.isAutoTask || t.isAutoSearch)); };
         var isDone = window._novaTodoIsDone || function (t) { return !!t.done; };
-        var td = (todos || []).filter(function (t) { return t && !isAI(t) && !isDone(t); }).map(function (t) {
-            var due = t.alertTime ? new Date(t.alertTime) : null;
-            return { text: clip(t.text, 200), due: due && !isNaN(due) ? md(due.toISOString()) : '', overdue: !!(due && due < now) };
-        }).sort(function (a, b) { return (b.overdue - a.overdue); }).slice(0, 40);
-        return { inbox: st.inbox ? inbox : [], follow: st.follow ? follow : [], sentY: st.sentSum ? sentY : [], sentAll: st.commit ? sentAll : [], todos: st.todos ? td : [] };
+        // v2.5.0：時間已過的單次項目不列，只算數量；依時間排，沒設時間的放最後
+        var fr = recalcTodos(todos, now), live = fr.filter(function (t) { return !t.overdue; }), pastN = fr.length - live.length;
+        var td = live.sort(function (a, b) { return (a.due_ms || 1e15) - (b.due_ms || 1e15); }).slice(0, 40).map(function (t) {
+            return { text: clip(t.text, 200), due: t.due_ms ? md(new Date(t.due_ms).toISOString()) : '' };
+        });
+        return { inbox: st.inbox ? inbox : [], follow: st.follow ? follow : [], sentY: st.sentSum ? sentY : [], sentAll: st.commit ? sentAll : [], todos: st.todos ? td : [], pastN: st.todos ? pastN : 0 };
     }
 
     function buildPrompt(st, data, errs, now, slot) {
@@ -220,7 +242,7 @@
         if (st.follow) secs.push('### ⏳ 等對方回覆 —— 「等回覆候選」裡的信都是你寄出超過 ' + st.followDays + ' 天、對方還沒回的；列出值得追的（收件人・主旨・寄出幾天），明顯不需要回的（例如純通知、謝謝信）不要列');
         if (st.commit) secs.push('### 🤝 你答應要做的事 —— 從「你寄出的信」找出你承諾要做的事（例如「我週五前寄給你」），寫出事項、對象、期限（信裡有的話），只列明確的承諾');
         if (st.sentSum) secs.push('### 📤 昨天寄出 —— 用 1～4 行概括昨天寄了哪些信');
-        if (st.todos) secs.push('### ✅ 未完成事項 —— 排程管理裡還沒完成的事項，逾期的放前面並標「已逾期」');
+        if (st.todos) secs.push('### ✅ 未完成事項 —— 「未完成事項」依時間列出（都是還沒到時間或沒設時間的）' + (data.pastN ? '；最後一行寫「另有 ' + data.pastN + ' 項時間已過、還沒勾完成（到排程管理整理）」' : ''));   // v2.5.0
         if (data.later && data.later.length) secs.push('### 📌 之前累積的次要事項 —— 「之前累積的次要事項」是這段時間檢查時判斷不急的事，挑還值得注意的列出（最多 6 項），已經過時或重複的略過');
         secs.push('### 🎯 今天建議先做 —— 綜合以上，最多 3 件，最重要的放第一');
         parts.push(secs.map(function (s, i) { return (i + 1) + '. ' + s; }).join('\n'));
@@ -246,7 +268,8 @@
         }
         if (st.follow && data.follow.length) out.push('### ⏳ 等對方回覆\n' + data.follow.slice(0, 12).map(function (x) { return '- ' + x.to + '・' + x.subject + '（' + x.days + ' 天前寄出）'; }).join('\n'));
         if (st.sentSum && data.sentY.length) out.push('### 📤 昨天寄出（' + data.sentY.length + ' 封）\n' + data.sentY.slice(0, 10).map(function (x) { return '- ' + x.to + '・' + x.subject; }).join('\n'));
-        if (st.todos && data.todos.length) out.push('### ✅ 未完成事項\n' + data.todos.map(function (x) { return '- ' + (x.overdue ? '⚠️ 已逾期 ' : '') + x.text + (x.due ? '（' + x.due + '）' : ''); }).join('\n'));
+        if (st.todos && (data.todos.length || data.pastN)) out.push('### ✅ 未完成事項' + data.todos.map(function (x) { return '\n- ' + x.text + (x.due ? '（' + x.due + '）' : ''); }).join('')
+            + (data.pastN ? '\n（另有 ' + data.pastN + ' 項時間已過、還沒勾完成，到排程管理整理）' : ''));   // v2.5.0
         if (st.commit) out.push('_（「你答應要做的事」需要 AI 判讀，這次 AI 沒有回應所以略過）_');
         if (!out.length) out.push('今天沒有需要提醒的事 🎉');
         if (errs.length) out.push('⚠️ ' + errs.join('；'));
@@ -545,7 +568,9 @@
         (o.todos || []).forEach(function (t) {
             if (!t || isAI(t) || isDone(t) || !t.alertTime) return;
             var due = new Date(t.alertTime), mins = Math.round((due.getTime() - now.getTime()) / 60000);
-            if (isNaN(mins) || mins > o.calHours * 60) return;
+            var rp = +t.repeatInterval || 0;   // v2.5.0：重複的項目時間已過 → 看下一次（同桌面 v2.2.0）
+            if (rp > 0 && due.getTime() <= now.getTime()) { due = new Date(due.getTime() + (Math.floor((now.getTime() - due.getTime()) / rp) + 1) * rp); mins = Math.round((due.getTime() - now.getTime()) / 60000); }
+            if (isNaN(mins) || mins > o.calHours * 60 || mins < -24 * 60) return;   // v2.5.0：過時超過 24 小時的不再提
             var k = 'td:' + t.id + ':' + (mins < 0 ? day : 'soon'); if (has(k)) return;
             cand.push({ key: k, kind: '待辦', subject: clip(t.text, 120), at: md(due.toISOString()), overdue: mins < 0 });
         });
@@ -625,7 +650,7 @@
         var isAI = window._novaTodoIsAI || function (t) { return !!(t && (t.isAutoTask || t.isAutoSearch)); };
         var isDone = window._novaTodoIsDone || function (t) { return !!t.done; };
         var todos = ((window.appState && appState.todos) || []).filter(function (t) { return t && !isAI(t) && !isDone(t); }).slice(0, 60)
-            .map(function (t) { return { id: String(t.id), text: String(t.text || '').slice(0, 200), alertTime: t.alertTime ? new Date(t.alertTime).getTime() || 0 : 0 }; });
+            .map(function (t) { return { id: String(t.id), text: String(t.text || '').slice(0, 200), alertTime: t.alertTime ? new Date(t.alertTime).getTime() || 0 : 0, rep: +t.repeatInterval || 0 }; });   // v2.5.0：多帶 rep（重複間隔）給原生端重算
         var ns = window.NovaNotify ? window.NovaNotify.settings() : { os: true };
         return {
             on: !!(st.away && (st.enabled || st.triOn || cloudReady())),
@@ -1175,10 +1200,10 @@
             + (a.lastRun ? '｜上次背景執行：' + p(a.lastRun) + (a.lastNote ? '（' + a.lastNote + '）' : '') : '') + (a.lastError ? '｜⚠️ ' + String(a.lastError).slice(0, 120) : '');
     }
 
-    window.NovaDigest = { VERSION: '2.4.0-android.1', deskFan: deskFan, memTick: memTick, _mem: { buildMemory: buildMemory, memEncrypt: memEncrypt, readPhoneMemory: readPhoneMemory }, cloudTask: cloudTask, cloudSlash: cloudSlash, cloudAct: cloudAct, phoneSync: phoneSync, cloudFine: cloudFine, cloudNow: cloudNow, load: load, save: save, run: run, tick: tick, triage: triage, renderSettings: renderSettings, mount: mount, gmailDigest: gmailDigest,
+    window.NovaDigest = { VERSION: '2.5.0-android.1', deskFan: deskFan, memTick: memTick, _mem: { buildMemory: buildMemory, memEncrypt: memEncrypt, readPhoneMemory: readPhoneMemory }, cloudTask: cloudTask, cloudSlash: cloudSlash, cloudAct: cloudAct, phoneSync: phoneSync, cloudFine: cloudFine, cloudNow: cloudNow, load: load, save: save, run: run, tick: tick, triage: triage, renderSettings: renderSettings, mount: mount, gmailDigest: gmailDigest,
         syncAway: syncAway, pullAway: pullAway, awayStatus: awayStatus, awayConfig: awayConfig,
         _t: { normTimes: normTimes, norm: norm, dayAllowed: dayAllowed, dueSlots: dueSlots, nextRun: nextRun, stripQuoted: stripQuoted, buildData: buildData, buildPrompt: buildPrompt, fallbackText: fallbackText, parseMsg: parseMsg,
-            triageCandidates: triageCandidates, triagePrompt: triagePrompt, triageDue: triageDue, inHours: inHours } };
+            triageCandidates: triageCandidates, recalcTodos: recalcTodos, triagePrompt: triagePrompt, triageDue: triageDue, inHours: inHours } };
     function boot() {
         start();
         setTimeout(function () { syncAway().then(awayStatus).then(function () { var e2 = document.getElementById('dg-awaystatus'); if (e2) e2.textContent = awayStatusText(); }); }, 8000);

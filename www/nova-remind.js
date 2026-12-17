@@ -2,10 +2,13 @@
   ════════════════════════════════════════════════════════════════
   nova-remind.js — 「請提醒我…」：AI 先跟你確認日期、時間、頻率（或不需提醒），再加到排程管理
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.0.0
-  最後更新：2026-12-15
+  目前版本：v1.1.0
+  最後更新：2026-12-17
 
   版本紀錄：
+  v1.1.0 - App v2.6.193。在「📮 NOVA 通知」對話確認提醒時，來回的訊息（你的話、確認訊息、建立／取消結果）標成同一串
+           （搭配 nova-notify.js v1.6.0-android.1 的分串；同桌面 nova-desk.js v1.3.0「確認提醒的來回也是一串」）。
+           草稿多記 th；結果那則加「↩ 回覆　🧵 這串」。一般對話不分串（照舊）。
   v1.0.0 - App v2.6.191。新檔（使用者要求：在「📮 NOVA 通知」或一般對話跟 AI 說「請提醒我某件事」時，AI 主動確認提醒的日期、時間、
            提醒頻率，或是不需提醒，再幫你在排程管理新增這個事項並填好日期、時間、頻率；搭配 nova-app-main.js v1.5.50、nova-desk.js v1.2.0-android.1）。
            ① 什麼時候接手：句子裡有「提醒我／幫我提醒／記得提醒我／remind me」（「不用提醒我」這類除外；開頭是 / 或 ! 的不接手）。
@@ -188,6 +191,12 @@
 
     // ───────────── 對話輸出 ─────────────
     var SPEAKER = { icon: '⏰', color: '#f59e0b', name: 'NOVA 提醒', role: '排程管理' };
+    var CURTH = null;   // v1.1.0：目前這筆提醒在通知對話裡的串
+    function nn() { return window.NovaNotify && window.NovaNotify.isNotifySid && window.NovaNotify.tagMsg ? window.NovaNotify : null; }
+    function threadTag(sid, m, th, final, title) {
+        var N = nn(); if (!N || !th || m == null || !N.isNotifySid(sid)) return;
+        try { N.tagMsg(m, th, !!final, title); } catch (e) { /* */ }
+    }
     function postMsg(sid, text, extra) {
         var msg = { id: (typeof window.genMsgId === 'function' ? window.genMsgId() : Date.now()), sessionId: String(sid), text: text, sender: 'ai',
             model: (window.appState && appState.currentModel) || 'gemini', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -199,6 +208,7 @@
             if (String(appState.currentSessionId) === String(sid) && typeof window.renderMessages === 'function') window.renderMessages();
             if (typeof window.renderChatHistoryList === 'function') window.renderChatHistoryList();
         } catch (e) { console.warn('[NovaRemind] 寫入對話失敗', e); }
+        threadTag(sid, msg, (extra && extra.th) || CURTH, extra && extra.done, '提醒：' + String(text).replace(/[*⏰✅]/g, '').slice(0, 30));   // v1.1.0
         return msg;
     }
     function echoUser(sid, text, from) {
@@ -281,7 +291,7 @@
         settleMsg(d, noAlert ? '🔕 已加入排程管理（不提醒）' : '✅ 已加入排程管理');
         var t = noAlert ? '✅ 已加到排程管理：**' + r.todo.text + '**（不設提醒）'
             : '✅ 已加到排程管理：**' + r.todo.text + '**\n' + fmtDate(d.date) + ' ' + d.time + '｜' + repeatZh(d) + '\n到時間會跳手機通知。';
-        postMsg(d.sid, t, { id: d.id, done: true });
+        postMsg(d.sid, t, { id: d.id, done: true, th: d.th });
         if (from === 'telegram') tg(t);
         speak(noAlert ? '已加到排程管理' : '已設定提醒');
         return r;
@@ -289,7 +299,7 @@
     function cancel(d, from) {
         dropDraft(d.sid);
         settleMsg(d, '✖ 已取消');
-        postMsg(d.sid, '好，這個提醒取消了，沒有加到排程管理。', { id: d.id, done: true });
+        postMsg(d.sid, '好，這個提醒取消了，沒有加到排程管理。', { id: d.id, done: true, th: d.th });
         if (from === 'telegram') tg('好，這個提醒取消了，沒有加到排程管理。');
     }
 
@@ -302,11 +312,18 @@
         if (!text) return { handled: false };
         var draft = getDraft(sid);
         var echoId = echoUser(sid, text, from);
+        var N = nn(), th = null;   // v1.1.0：通知對話裡，同一筆提醒的來回是一串
+        if (N && N.isNotifySid(sid)) th = (draft && draft.th) || (N.newThread ? N.newThread() : null);
+        CURTH = th;
+        try { return await handleInner(text, from, sid, draft, echoId, th); } finally { CURTH = null; }
+    }
+    async function handleInner(text, from, sid, draft, echoId, th) {
         var j;
         try { j = await aiParse(text, draft); }
         catch (e) { j = ruleParse(text, draft); }
         j._text = text;
         if (!draft && (j.intent === 'unrelated' || j.intent === 'confirm' || j.intent === 'cancel')) j.intent = isAsk(text) ? 'new' : 'unrelated';
+        if (j.intent !== 'unrelated') threadTag(sid, echoId, th, false, '提醒：' + text.slice(0, 30));   // v1.1.0
 
         if (j.intent === 'unrelated') {
             if (draft) { dropDraft(sid); settleMsg(draft, '（沒有設定，已略過）'); }
@@ -316,7 +333,7 @@
         if (j.intent === 'cancel') { cancel(draft, from); return { handled: true }; }
         if (j.intent === 'no_alert') {
             var dn = merge(draft, j);
-            dn.id = (draft && draft.id) || ('r' + Date.now()); dn.sid = sid;
+            dn.id = (draft && draft.id) || ('r' + Date.now()); dn.sid = sid; dn.th = th;
             if (!dn.task) { putDraft(dn); postMsg(sid, '要記下的事項是什麼呢？', { id: dn.id }); if (from === 'telegram') tg('要記下的事項是什麼呢？'); return { handled: true }; }
             await finish(dn, true, from);
             return { handled: true };
@@ -326,7 +343,7 @@
         }
         var d = j.intent === 'confirm' ? draft : merge(j.intent === 'new' ? null : draft, j);
         d.id = (j.intent !== 'new' && draft && draft.id) || ('r' + Date.now());
-        d.sid = sid; d.from = from;
+        d.sid = sid; d.from = from; d.th = th;
         if (draft && draft.id !== d.id) settleMsg(draft, '（已改成新的提醒）');
         putDraft(d);
         var ct = confirmText(d);
@@ -411,7 +428,7 @@
     }
 
     window.NovaRemind = {
-        VERSION: '1.0.0', wants: wants, handle: handle, intercept: intercept, isAsk: isAsk, getDraft: getDraft, openSheet: openSheet,
+        VERSION: '1.1.0', wants: wants, handle: handle, intercept: intercept, isAsk: isAsk, getDraft: getDraft, openSheet: openSheet,
         _t: { buildPrompt: buildPrompt, ruleParse: ruleParse, merge: merge, alertAt: alertAt, repeatMs: repeatMs, missing: missing, confirmText: confirmText, create: create, parseJson: parseJson }
     };
 })();

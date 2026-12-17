@@ -2,10 +2,18 @@
   ════════════════════════════════════════════════════════════════
   nova-desk.js — 在「📮 NOVA 通知」對話裡交辦工作＋工作看板（手機版）
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.2.0-android.1（對標桌面 nova-desk.js v1.1.0）
-  最後更新：2026-12-15
+  目前版本：v1.3.0-android.1（對標桌面 nova-desk.js v1.3.0）
+  最後更新：2026-12-17
 
   版本紀錄：
+  v1.3.0-android.1 - App v2.6.193。分串＋回覆接續（對標桌面 v1.3.0 的①～④；搭配 nova-notify.js v1.6.0-android.1）：
+           ① 每次交辦是一串：你那句話、分派員的回覆、Bot 的成品與完成／失敗、排定的排程結果、改走一般聊天時你的話與回答，都標同一串
+              （NovaNotify thread）。「!」開頭的直接聊天也自成一串。
+           ② 回覆接續：在通知訊息按「↩ 回覆」後打的話（NovaNotify.takeReply）＝接那一串——分派員會拿到那一串的前文（最多 8 則、每則 400 字），
+              改走一般聊天時開頭註明「（接續『標題』）」；結果照樣標回同一串。也可以在分串視窗按「↩ 回覆這串」。
+           ③ 通知對話上方的工具列多「🧵 分串」按鈕；切換對話時更新「回覆：…」提示列。
+           ④ Bot 做完時：那一串多一則「✅ 交辦完成／❌ 沒有完成」，Bot 貼進通知對話的成品也標進同一串（以前只有手機通知）。
+           （桌面 v1.3.0 的⑤自我學習：手機沒有 NovaLearn，不移植。）
   v1.2.0-android.1 - App v2.6.191。handle() 最前面先問 NovaRemind.wants()：Telegram 傳進通知對話的「請提醒我…」（或正在確認中的提醒草稿的回覆）
            交給 nova-remind.js v1.0.0 先確認日期、時間、頻率再加到排程管理；跟提醒無關的照舊由分派員處理。
            （在 App 裡打字的那條路由主程式 handleSendMessage 先問，這裡是給 Telegram 走的。）
@@ -63,7 +71,8 @@
     var say = function (body, o) {
         o = o || {};
         if (!window.NovaNotify) return;
-        window.NovaNotify.post({ source: 'desk', plain: true, title: o.title || '', body: body, os: !!o.os, tg: !!o.tg });
+        var th = o.thread || (CUR && CUR.th) || null;   // v1.3.0：同一串
+        window.NovaNotify.post({ source: 'desk', plain: true, title: o.title || '', body: body, os: !!o.os, tg: !!o.tg, thread: th || undefined, threadTitle: CUR && CUR.th === th ? (CUR.title || CUR.text) : undefined });
         var c = fanCtx(o); if (c && !o.noFan) fanOut(body, c.text, c.from);   // ★ v1.1.0-android.1
     };
     function echoUser(text, from) {
@@ -98,19 +107,29 @@
     }
     function fanCtx(o) { return (o && o.fan) || CUR; }
     // 改走一般聊天時：等這則 AI 回答寫完（文字不再變、也不在思考中）再廣播
-    function watchChat(cmd, from) {
+    function watchChat(cmd, from, th) {
         var sid = window.NovaNotify ? window.NovaNotify.ensure() : null;
         if (!sid) return;
+        var NN = window.NovaNotify, userTagged = !th;
         var known = {}, last = -1, stable = 0, n = 0;
         try { (appState.messages || []).forEach(function (m) { if (String(m.sessionId) === String(sid)) known[m.id] = 1; }); } catch (e) { return; }
         var iv = setInterval(function () {
             if (++n > 900) { clearInterval(iv); return; }   // 最多等 30 分鐘
+            if (!userTagged && NN && NN.tagMsg) {   // v1.3.0：一般聊天時，把你那句話也標進這一串
+                try { var um = (appState.messages || []).filter(function (m) { return String(m.sessionId) === String(sid) && !known[m.id] && m.sender === 'user'; })[0]; if (um) { NN.tagMsg(um, th, false, cmd); userTagged = true; } } catch (e) { /* */ }
+            }
             var ms = [];
             try { ms = (appState.messages || []).filter(function (m) { return String(m.sessionId) === String(sid) && !known[m.id] && m.sender === 'ai' && !m.novaNotify; }); } catch (e) { return; }
             if (!ms.length) return;
             var txt = ms.map(function (m) { return String(m.text || ''); }).join('\n\n'), len = txt.length;
             var thinking = false; try { thinking = !!appState.isThinking; } catch (e) { /* */ }
-            if (len && len === last && !thinking) { if (++stable >= 2) { clearInterval(iv); fanOut(txt, cmd, from); } }
+            if (len && len === last && !thinking) {
+                if (++stable >= 2) {
+                    clearInterval(iv);
+                    if (th && NN && NN.tagMsg) ms.forEach(function (m, i) { NN.tagMsg(m, th, i === ms.length - 1, cmd); });   // v1.3.0
+                    fanOut(NN && NN.stripLinks ? NN.stripLinks(txt) : txt, cmd, from);
+                }
+            }
             else { stable = 0; last = len; }
         }, 2000);
     }
@@ -122,7 +141,9 @@
             if (!run) return;
             var t = tasks().filter(function (x) { return x.kind === 'sched' && String(x.ref) === String(run.id); })[0];
             fanOut(text, (t && t.text) || run.taskQuery || '', (t && t.from) || 'desk');
+            return (t && t.th) || null;   // v1.3.0：排程結果接回原本那一串
         } catch (e) { /* */ }
+        return null;
     }
 
     // ───────────── 收集狀態（分派員與看板共用） ─────────────
@@ -222,8 +243,8 @@
         var send = typeof window.handleSendMessage === 'function' ? window.handleSendMessage : (typeof handleSendMessage === 'function' ? handleSendMessage : null);   // eslint-disable-line no-undef
         if (!input || !send) { say('⚠️ 沒辦法改成一般聊天（輸入框不存在）。'); return; }
         window._novaDeskBypassOnce = true;
-        watchChat(text, from);   // ★ v1.1.0-android.1
-        input.value = text;
+        watchChat(text, from, CUR && CUR.th);   // ★ v1.1.0-android.1；v1.3.0 標同一串
+        input.value = CUR && CUR.reply && CUR.title ? '（接續「' + CUR.title + '」）' + text : text;   // v1.3.0：接續的那一串在開頭註明
         await send();
     }
     // 在背景直接用 AI 回答（可上網查），寫進通知對話並推回 Telegram
@@ -231,10 +252,10 @@
         var tg = from === 'telegram';
         try {
             if (typeof window.fetchAIResponse !== 'function') throw new Error('AI 呼叫函式還沒載入');
-            var res = await window.fetchAIResponse(text, (window.appState && appState.currentModel) || 'gemini', { enableSearch: true, isAnalysis: true, noChatDecor: true, rawUserText: text });
+            var res = await window.fetchAIResponse((CUR && CUR.work) || text, (window.appState && appState.currentModel) || 'gemini', { enableSearch: true, isAnalysis: true, noChatDecor: true, rawUserText: text });   // v1.3.0：接續時帶前文
             var out = String(typeof res === 'string' ? res : (res && res.text) || '').trim();
             if (!out) throw new Error('AI 沒有回應內容');
-            if (window.NovaNotify) window.NovaNotify.post({ source: 'desk', plain: true, body: out, os: tg, tg: tg, sources: (res && res.sources) || [] });
+            if (window.NovaNotify) window.NovaNotify.post({ source: 'desk', plain: true, body: out, os: tg, tg: tg, sources: (res && res.sources) || [], thread: (CUR && CUR.th) || undefined });
             fanOut(out, text, from);   // ★ v1.1.0-android.1
         } catch (e) { say('⚠️ 沒有回答成功：' + clip((e && e.message) || e, 120), { tg: tg }); }
     }
@@ -254,14 +275,20 @@
                 await runChat(text, from, echoId);
                 return;
             }
-            var t = addTask({ title: title, kind: 'bot', bot: r.bot.name, from: from, text: clip(text, 200), status: 'running' });
+            var bth = (CUR && CUR.th) || null, bknown = {};   // v1.3.0：Bot 貼進來的成品標進同一串
+            try { (appState.messages || []).forEach(function (m) { if (String(m.sessionId) === String(sid)) bknown[m.id] = 1; }); } catch (e) { /* */ }
+            var t = addTask({ title: title, kind: 'bot', bot: r.bot.name, from: from, text: clip(text, 200), status: 'running', th: bth });
             say('🧩 已交給 **' + (r.bot.icon ? r.bot.icon + ' ' : '') + r.bot.name + '** 在背景做：' + title + '\n完成後會在這裡通知你；過程中要寄信、刪除或對外發布的，會先問你。', { tg: tg });
             Promise.resolve(r.done).then(function (batch) {
                 var tk = batch && batch.tasks && batch.tasks[0];
                 var ok = !!(tk && tk.status === 'done');
                 patchTask(t.id, { status: ok ? 'done' : 'failed', ended: Date.now(), note: tk ? clip(tk.error || '', 120) : '' });
                 var head = ok ? '✅ 交辦完成：' + title : '❌ 交辦「' + title + '」沒有完成' + (tk && tk.error ? '：' + clip(tk.error, 120) : '');
-                try { window.NovaNotify.noteExternal(sid, head, 'ai', true); } catch (e) { /* */ }
+                var NN = window.NovaNotify;
+                if (bth && NN && NN.tagMsg) {   // v1.3.0
+                    try { (appState.messages || []).filter(function (m) { return String(m.sessionId) === String(sid) && !bknown[m.id] && m.sender !== 'user' && !m.novaThread && !(m.novaNotify && m.novaNotify.th); }).forEach(function (m) { NN.tagMsg(m, bth, false, title); }); } catch (e) { /* */ }
+                }
+                if (NN) NN.post({ source: 'desk', plain: true, body: head, os: true, thread: bth || undefined });   // v1.3.0：那一串多一則完成／失敗（以前只跳手機通知）
                 fanOut(head + (ok && tk.result && tk.result.text ? '\n\n' + String(tk.result.text) : ''), text, from);   // ★ v1.1.0-android.1
                 if (tg && typeof window.pushToTelegram === 'function') {
                     var body = ok && tk.result ? String(tk.result.text || '').replace(/\*\*/g, '') : '';
@@ -269,7 +296,7 @@
                 }
             }, function (e) {
                 patchTask(t.id, { status: 'failed', ended: Date.now(), note: clip((e && e.message) || e, 120) });
-                say('❌ 交辦「' + title + '」發生錯誤：' + clip((e && e.message) || e, 120), { os: true, tg: tg, fan: { text: text, from: from } });
+                say('❌ 交辦「' + title + '」發生錯誤：' + clip((e && e.message) || e, 120), { os: true, tg: tg, fan: { text: text, from: from }, thread: bth || undefined });
             });
             return;
         }
@@ -285,7 +312,7 @@
                 if (typeof window.saveToDB === 'function') window.saveToDB('todos', todo);
                 if (typeof window.renderTodos === 'function') window.renderTodos();
             } catch (e) { say('⚠️ 排程沒有建立成功：' + e.message, { tg: tg }); return; }
-            addTask({ title: clip(j.title || q, 24), kind: 'sched', ref: String(todo.id), from: from, text: clip(text, 200) });
+            addTask({ title: clip(j.title || q, 24), kind: 'sched', ref: String(todo.id), from: from, text: clip(text, 200), th: (CUR && CUR.th) || null });
             say('⏰ 已排定：' + clip(j.title || q, 40) + '\n時間：' + fmt(at) + (rep ? '，之後每 ' + (rep % 86400000 === 0 ? (rep / 86400000) + ' 天' : Math.round(rep / 60000) + ' 分鐘') + '一次' : '（只做一次）') + '\n結果會寫回這個對話（NOVA 要開著才會執行）。', { tg: tg });
             return;
         }
@@ -304,12 +331,24 @@
         }
         var echoId = echoUser(text, from);
         busy++;
-        var myCur = CUR = { text: text, from: from };   // ★ v1.1.0-android.1
+        // v1.3.0：回覆某一串＝接續；否則開新的一串
+        var NN = window.NovaNotify;
+        var replyTh = opts.thread || (from === 'desk' && NN && NN.takeReply ? NN.takeReply() : null);
+        var th = replyTh || (NN && NN.newThread ? NN.newThread() : null);
+        if (th && echoId != null && NN && NN.tagMsg) NN.tagMsg(echoId, th, false, replyTh ? null : text);
+        var work = text;   // 交給分派員的內容（接續時附上前文）
+        if (replyTh && NN && NN.threadMsgs) {
+            var prev = NN.threadMsgs(replyTh).filter(function (m) { return String(m.id) !== String(echoId); }).slice(-8).map(function (m) {
+                return (m.sender === 'user' ? '使用者：' : 'NOVA：') + clip(NN.stripLinks ? NN.stripLinks(m.text) : m.text, 400);
+            });
+            if (prev.length) work = '（這是接續先前「' + NN.threadTitle(replyTh) + '」那一串的回覆）\n前文（由舊到新）：\n' + prev.join('\n') + '\n\n使用者現在說：' + text;
+        }
+        var myCur = CUR = { text: text, from: from, th: th, reply: !!replyTh, title: replyTh && NN ? NN.threadTitle(replyTh) : '', work: work };   // ★ v1.1.0-android.1；v1.3.0 th
         try {
             var s = snapshot();
             var j = quick(text);
             if (!j) {
-                try { j = await classify(text, s); }
+                try { j = await classify(work, s); }
                 catch (e) { say('（判斷怎麼交辦時出了問題：' + clip(e.message, 80) + '，' + (from === 'telegram' ? '先直接回答）' : '先改在這個對話直接處理）'), { tg: from === 'telegram' }); await runChat(text, from, echoId); return; }
             }
             await act(j, text, from, s, echoId);
@@ -333,7 +372,7 @@
         var t = String(text || '');
         if (!/^[!！]/.test(t)) return null;
         var r = t.replace(/^[!！]\s*/, '');
-        if (r) watchChat(r, 'desk');   // ★ v1.1.0-android.1：直接聊天的回答也廣播
+        if (r) watchChat(r, 'desk', window.NovaNotify && window.NovaNotify.newThread ? window.NovaNotify.newThread() : null);   // ★ v1.1.0-android.1：直接聊天的回答也廣播；v1.3.0 自成一串
         return r;
     }
 
@@ -417,9 +456,11 @@
                 bar.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:4px 10px 0;font-size:11px;color:#94a3b8';
                 var B = 'padding:5px 10px;border-radius:999px;background:#1e293b;border:1px solid #334155;color:#e2e8f0;font-size:12px';
                 bar.innerHTML = '<button type="button" data-k="board" style="' + B + '">🗂 看板</button>'
+                    + '<button type="button" data-k="threads" style="' + B + '">🧵 分串</button>'
                     + '<button type="button" data-k="check" style="' + B + '">🔎 檢查需要注意的事</button>'
                     + '<span>打字＝交辦（開頭加 ! 直接聊天）</span>';
                 bar.querySelector('[data-k="board"]').onclick = openBoard;
+                bar.querySelector('[data-k="threads"]').onclick = function () { if (window.NovaNotify && window.NovaNotify.openThreads) window.NovaNotify.openThreads(); };   // v1.3.0
                 bar.querySelector('[data-k="check"]').onclick = async function () {
                     var b = this; b.disabled = true; b.textContent = '🔎 檢查中…';
                     try {
@@ -440,10 +481,11 @@
             if (bar) bar.style.display = 'none';
             if (input && input[PH_KEY] !== undefined) { input.placeholder = input[PH_KEY]; delete input[PH_KEY]; }
         }
+        try { if (window.NovaNotify && window.NovaNotify.showReplyBar) window.NovaNotify.showReplyBar(); } catch (e) { /* v1.3.0 */ }
     }
 
     window.NovaDesk = {
-        VERSION: '1.1.0-android.1',
+        VERSION: '1.3.0-android.1',
         handle: handle, shouldHandle: shouldHandle, stripBang: stripBang, onExternal: onExternal, openBoard: openBoard, closeBoard: closeBoard, onSession: onSession,
         enabled: enabled, setEnabled: setEnabled, snapshot: snapshot, boardText: boardText, tasks: tasks,
         isBusy: function () { return busy > 0; },

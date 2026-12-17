@@ -46,6 +46,11 @@ import java.util.TimeZone;
  * NovaAway — App 關掉時的「每日提醒」與「需要你注意」（原生端核心）。
  *
  * 版本紀錄（本檔）
+ *   v2.6.193 2026-12-17  排程管理項目以當下時間重算、時間已過的單次項目只帶數量（使用者要求：跟電腦與雲端統一；搭配 nova-digest.js v2.5.0-android.1、
+ *                        對標桌面 nova-digest.js v2.2.0／雲端 triage.fresh_todos）：JS 交過來的每一項多 rep（重複間隔毫秒）。
+ *                        ① todoRows()：重複的時間已過就推到下一次；單次的時間已過不列，只算數量（pastOut）；依時間排、沒設時間的放最後。
+ *                        ② 每日提醒的「✅ 未完成事項」段落與不經 AI 的條列版：最後一行帶過「另有 N 項時間已過、還沒勾完成（到排程管理整理）」；推播摘要只算還沒過的。
+ *                        ③「需要你注意」的待辦：重複的看下一次；過時超過 24 小時的不再提。需重新打包 APK 才生效。
  *   v2.6.192 2026-12-15  未完成事項不用過時的清單（使用者要求：避免每日提醒發出已過時的排程管理項目；搭配 nova-digest.js v2.4.0-android.1）：
  *                        JS 交過來的清單多 todosAt（清單時間）。原生端的每日提醒在未完成事項那段標「這是 M/D HH:MM 時的清單」；
  *                        清單超過 24 小時（或沒有時間）就不列未完成事項，只在最後一行說明，「需要你注意」也不拿它判斷逾期。
@@ -369,7 +374,8 @@ public final class NovaAway {
         }
         long todosAt = cfg.optLong("todosAt", 0);   // ★ v2.6.192
         boolean todosStale = todosAt <= 0 || now - todosAt > 24L * 3600000L;
-        JSONArray todos = todosStale ? new JSONArray() : todoRows(cfg, now);
+        int[] pastN = new int[1];   // ★ v2.6.193：時間已過、還沒勾完成的單次項目數
+        JSONArray todos = todosStale ? new JSONArray() : todoRows(cfg, now, pastN);
         if (d.optBoolean("todos", true)) {
             if (todosStale) errs.add("App 超過 24 小時沒打開，手上沒有最新的排程管理清單，這次沒有列未完成事項（打開 NOVA 後會更新）");
             else errs.add("未完成事項是 " + md(todosAt) + " 時的清單（App 關著時讀不到最新的排程管理）");
@@ -386,7 +392,8 @@ public final class NovaAway {
         if (doFollow) p.append(n++).append(". ### ⏳ 等對方回覆 —— 「等回覆候選」裡的信都是你寄出超過 ").append(followDays).append(" 天、對方還沒回的；列出值得追的（收件人・主旨・寄出幾天）\n");
         if (doCommit) p.append(n++).append(". ### 🤝 你答應要做的事 —— 從「你寄出的信」找出你承諾要做的事，寫出事項、對象、期限，只列明確的\n");
         if (doSent) p.append(n++).append(". ### 📤 昨天寄出 —— 用 1～4 行概括昨天寄了哪些信\n");
-        if (doTodos) p.append(n++).append(". ### ✅ 未完成事項 —— 排程管理裡還沒完成的事項，逾期的放前面並標「已逾期」\n");
+        if (doTodos) p.append(n++).append(". ### ✅ 未完成事項 —— 「未完成事項」依時間列出（都是還沒到時間或沒設時間的）")
+                .append(pastN[0] > 0 ? "；最後一行寫「另有 " + pastN[0] + " 項時間已過、還沒勾完成（到排程管理整理）」" : "").append("\n");   // ★ v2.6.193
         if (later != null && later.length() > 0) p.append(n++).append(". ### 📌 之前累積的次要事項 —— 這段時間檢查時判斷不急的事，挑還值得注意的列出（最多 6 項）\n");
         p.append(n).append(". ### 🎯 今天建議先做 —— 綜合以上，最多 3 件，最重要的放第一\n\n");
         if (!errs.isEmpty()) p.append("資料讀取問題（在最後用一行提醒使用者）：").append(join(errs)).append("\n\n");
@@ -400,7 +407,7 @@ public final class NovaAway {
         p.append("資料（JSON）：\n").append(payload.toString());
         String body;
         try { body = gemini(cfg, p.toString(), false); }
-        catch (Exception e) { body = fallback(inbox, follow, todos, errs, "AI 整理失敗（" + msg(e) + "），以下是原始條列"); }
+        catch (Exception e) { body = fallback(inbox, follow, todos, pastN[0], errs, "AI 整理失敗（" + msg(e) + "），以下是原始條列"); }
         int keepIn = 0; for (int i = 0; i < inbox.length(); i++) if (!inbox.optJSONObject(i).optBoolean("ad")) keepIn++;
         StringBuilder os = new StringBuilder();
         if (doInbox) os.append("新信 ").append(keepIn).append(" 封");
@@ -418,7 +425,7 @@ public final class NovaAway {
         return "每日提醒已送出";
     }
 
-    static String fallback(JSONArray inbox, JSONArray follow, JSONArray todos, List<String> errs, String why) {
+    static String fallback(JSONArray inbox, JSONArray follow, JSONArray todos, int pastN, List<String> errs, String why) {
         StringBuilder b = new StringBuilder();
         if (inbox.length() > 0) {
             b.append("### 📬 收到的信\n");
@@ -430,9 +437,10 @@ public final class NovaAway {
             for (int i = 0; i < follow.length(); i++) { JSONObject x = follow.optJSONObject(i); b.append("- ").append(x.optString("to")).append("・").append(x.optString("subject")).append("（").append(x.optLong("days")).append(" 天）\n"); }
             b.append("\n");
         }
-        if (todos.length() > 0) {
+        if (todos.length() > 0 || pastN > 0) {   // ★ v2.6.193
             b.append("### ✅ 未完成事項\n");
-            for (int i = 0; i < todos.length(); i++) { JSONObject x = todos.optJSONObject(i); b.append("- ").append(x.optBoolean("overdue") ? "（已逾期）" : "").append(x.optString("text")).append("\n"); }
+            for (int i = 0; i < todos.length(); i++) { JSONObject x = todos.optJSONObject(i); b.append("- ").append(x.optString("text")).append(x.optString("due").length() > 0 ? "（" + x.optString("due") + "）" : "").append("\n"); }
+            if (pastN > 0) b.append("（另有 ").append(pastN).append(" 項時間已過、還沒勾完成，到排程管理整理）\n");
             b.append("\n");
         }
         List<String> e2 = new ArrayList<>(errs); e2.add(why);
@@ -495,10 +503,10 @@ public final class NovaAway {
         if (todosAt2 <= 0 || now - todosAt2 > 24L * 3600000L) todos = null;
         for (int i = 0; todos != null && i < todos.length(); i++) {
             JSONObject x = todos.optJSONObject(i);
-            long due = x.optLong("alertTime", 0);
+            long due = nextDue(x.optLong("alertTime", 0), x.optLong("rep", 0), now);   // ★ v2.6.193：重複的看下一次
             if (due <= 0) continue;
             long mins = Math.round((due - now) / 60000.0);
-            if (mins > 180) continue;
+            if (mins > 180 || mins < -24 * 60) continue;   // ★ v2.6.193：過時超過 24 小時的不再提
             String k = "td:" + x.optString("id") + ":" + (mins < 0 ? day : "soon");
             if (seen.contains(k)) continue;
             cand.put(new JSONObject().put("key", k).put("kind", "待辦").put("subject", clip(x.optString("text"), 120)).put("at", md(due)).put("overdue", mins < 0));
@@ -776,17 +784,30 @@ public final class NovaAway {
         if (c.getTimeInMillis() <= ms) c.add(Calendar.DAY_OF_YEAR, 1);
         return c.getTimeInMillis();
     }
-    static JSONArray todoRows(JSONObject cfg, long now) throws Exception {
+    /** 重複的項目時間已過 → 推到下一次（同桌面 freshTodos／雲端 triage.fresh_todos）。 */
+    static long nextDue(long due, long rep, long now) {
+        if (due > 0 && rep > 0 && due <= now) due += ((now - due) / rep + 1) * rep;
+        return due;
+    }
+    /** ★ v2.6.193：只回還沒到時間或沒設時間的（依時間排，沒設時間的放最後）；時間已過的單次項目只算數量放進 pastOut[0]。 */
+    static JSONArray todoRows(JSONObject cfg, long now, int[] pastOut) throws Exception {
         JSONArray out = new JSONArray(), a = cfg.optJSONArray("todos");
-        List<JSONObject> over = new ArrayList<>(), rest = new ArrayList<>();
+        List<long[]> idx = new ArrayList<>();
+        int past = 0;
         for (int i = 0; a != null && i < a.length(); i++) {
-            JSONObject x = a.optJSONObject(i); long due = x.optLong("alertTime", 0);
-            JSONObject r = new JSONObject().put("text", clip(x.optString("text"), 200)).put("due", md(due)).put("overdue", due > 0 && due < now);
-            if (due > 0 && due < now) over.add(r); else rest.add(r);
+            JSONObject x = a.optJSONObject(i);
+            long due = nextDue(x.optLong("alertTime", 0), x.optLong("rep", 0), now);
+            if (due > 0 && due < now) { past++; continue; }
+            idx.add(new long[]{due <= 0 ? Long.MAX_VALUE : due, i});
         }
-        for (JSONObject r : over) out.put(r);
-        for (JSONObject r : rest) out.put(r);
-        return tail(out, 40);
+        java.util.Collections.sort(idx, new java.util.Comparator<long[]>() { @Override public int compare(long[] p, long[] q) { return Long.compare(p[0], q[0]); } });
+        for (int k = 0; k < idx.size() && k < 40; k++) {
+            JSONObject x = a.optJSONObject((int) idx.get(k)[1]);
+            long due = idx.get(k)[0] == Long.MAX_VALUE ? 0 : idx.get(k)[0];
+            out.put(new JSONObject().put("text", clip(x.optString("text"), 200)).put("due", md(due)));
+        }
+        if (pastOut != null && pastOut.length > 0) pastOut[0] = past;
+        return out;
     }
 
     /** 狀態（給設定卡片顯示）。 */
