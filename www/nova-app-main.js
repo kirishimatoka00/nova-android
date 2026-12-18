@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.52
-   最後更新：2026-12-17
+   目前版本：v1.5.53
+   最後更新：2026-12-18
 
    版本紀錄：
+   v1.5.53 - App v2.6.194：只改版本號與 NOVA_CHANGELOG（提醒設定全部裝置共用一份、卡片照實顯示雲端提醒開關、手機自己發也推 Telegram，
+            在 nova-digest.js v2.6.0-android.1、原生 NovaAway v2.6.194〔要重新編譯 APK〕；搭配雲端 nova-cloud v0.11.0、桌面 nova-digest.js v2.3.0）。
    v1.5.52 - App v2.6.193：讓 AI 認得並調用 NOVA 自己的功能（對標桌面 v1.74.0 的①②；搭配新檔 nova-caps.js v1.0.0-android.1）：
             ① 工具註冊表多一個來源「NOVA 功能」（caps）：nova_features（查功能，唯讀）與 nova_feature_run（執行；高風險動作由 NovaCapsTools
                自己跳底部確認面板，所以不標 needsConfirm、不走通用確認；同一輪依序執行）。工具設定裡可以個別關掉（caps:工具名稱）。
@@ -263,10 +265,15 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.193';
+        const NOVA_APP_VERSION = '2.6.194';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.194', date: '2026-12-18', notes: [
+                '提醒設定改成所有裝置共用一份：在電腦的「🔔 提醒」或手機的「每日提醒」改開關、時間、內容或 Telegram，其他電腦和手機都會套用，以最新改的為準（不再只看主力電腦的設定）。信箱和「App 關掉時也提醒」仍是手機自己的設定。',
+                '雲端分身卡片照實顯示：雲端提醒是關的時候會寫「⚠️ 雲端提醒目前是關的」，不再寫「雲端在發提醒」。',
+                '雲端超過 1 小時連不上、由手機自己發每日提醒時，有勾「也推到 Telegram」就會推到 Telegram；剛醒來網路還沒通、送不出去的，之後醒來會再補送（6 小時內）。這部分要安裝重新編譯的 APK。'
+            ] },
             { v: '2.6.193', date: '2026-12-17', notes: [
                 '每日提醒的未完成事項改成跟電腦、雲端一樣：重複的提醒時間過了會推到下一次（不再當成逾期）；時間已過、還沒勾完成的單次項目不列出，只在最後一行帶過「另有 N 項時間已過」。「需要你注意」過時超過 24 小時的待辦不再提。App 關掉時的背景提醒也一樣（要安裝這版重新編譯的 APK）。',
                 '「📮 NOVA 通知」分串：每次交辦（你的話、回答、Bot 成品、排程結果）是一串。按訊息下面的「↩ 回覆」就能接著那一串說，AI 會參考前文；按「🧵 這串」或上方「🧵 分串」看每一串。',

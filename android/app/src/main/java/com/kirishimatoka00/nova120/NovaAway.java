@@ -46,6 +46,15 @@ import java.util.TimeZone;
  * NovaAway — App 關掉時的「每日提醒」與「需要你注意」（原生端核心）。
  *
  * 版本紀錄（本檔）
+ *   v2.6.194 2026-12-18  提醒設定全部裝置共用一份＋手機自己發也推 Telegram（使用者回報：12/18 早上手機有提醒、Telegram 沒有——
+ *                        雲端沒發〔主力電腦的開關是關的〕，手機背景超過 1 小時沒連上雲端，自己發了每日提醒，但這裡寫死不推 Telegram。
+ *                        搭配 nova-digest.js v2.6.0-android.1、雲端 nova-cloud v0.11.0；需重新編譯 APK）：
+ *                        ① runDigest() 推 Telegram 改看 digest.tg（JS 傳來的「也推到 Telegram」）；只有雲端連不上、由手機自己發時才會走到這裡。
+ *                        ② deliver() 推 Telegram 失敗（例如省電休眠剛醒、網路還沒通）就放進 tgq，之後每次醒來（runDue）重送，最多 5 則、6 小時內有效。
+ *                        ③ runCloud()：cloud.remPatch（手機改過、還沒送出的共用提醒設定）帶在 /sync/phone 的 rem_cfg；雲端回的 rem_cfg／rem_on
+ *                           存成 remCfg／remOn，pull() 交回 JS 套用（App 關著時別台改的設定，打開 App 就套用）。
+ *                        ④ 自己發之前（雲端連不上）如果 remCfg 比 JS 交來的設定新（digest.remAt），開關、Telegram、起始時間、結束時間
+ *                           先用 remCfg 的（withShared）。
  *   v2.6.193 2026-12-17  排程管理項目以當下時間重算、時間已過的單次項目只帶數量（使用者要求：跟電腦與雲端統一；搭配 nova-digest.js v2.5.0-android.1、
  *                        對標桌面 nova-digest.js v2.2.0／雲端 triage.fresh_todos）：JS 交過來的每一項多 rep（重複間隔毫秒）。
  *                        ① todoRows()：重複的時間已過就推到下一次；單次的時間已過不列，只算數量（pastOut）；依時間排、沒設時間的放最後。
@@ -163,6 +172,8 @@ public final class NovaAway {
                 s2.put("cloudOk", st.optLong("cloudOk", 0));
                 s2.put("cloudErr", st.optString("cloudErr", ""));
                 if (st.optJSONObject("cloudDigest") != null) s2.put("cloudDigest", st.optJSONObject("cloudDigest"));
+                if (st.optJSONObject("remCfg") != null) s2.put("remCfg", st.optJSONObject("remCfg"));   // ★ v2.6.194
+                if (st.has("remOn")) s2.put("remOn", st.optBoolean("remOn"));
                 out.put("state", s2);
                 out.put("openNotify", sp(c).getBoolean(K_OPEN, false));
                 st.remove("items"); st.remove("laterNew"); st.remove("laterClear");
@@ -263,6 +274,7 @@ public final class NovaAway {
         long now = System.currentTimeMillis();
         StringBuilder note = new StringBuilder();
         String err = "";
+        flushTg(c, cfg);   // ★ v2.6.194：之前沒送出去的 Telegram 先補送
         if (cloudOn(cfg)) {   // ★ v2.6.187：先跟雲端同步；雲端正常就不自己發
             try { note.append(runCloud(c, cfg)); }
             catch (Exception e) { err = "雲端：" + msg(e); synchronized (LOCK) { try { JSONObject st0 = readObj(c, K_STATE); st0.put("cloudAt", now); st0.put("cloudErr", msg(e)); write(c, K_STATE, st0); } catch (Exception ignore) { /* */ } } }
@@ -273,6 +285,7 @@ public final class NovaAway {
                 return note.toString() + (err.length() > 0 ? "（" + err + "）" : "");
             }
         }
+        cfg = withShared(cfg, readObj(c, K_STATE));   // ★ v2.6.194：雲端那份共用設定比較新就先用它
         String slot = dueSlot(c, cfg, now);
         if (slot != null || force) {
             try { note.append(runDigest(c, cfg, slot == null ? "手動" : slot)); }
@@ -415,7 +428,7 @@ public final class NovaAway {
         if (doTodos) os.append(os.length() > 0 ? "、" : "").append("未完成 ").append(todos.length()).append(" 項");
         Calendar cal = Calendar.getInstance();
         String title = "☀️ 每日提醒（" + (cal.get(Calendar.MONTH) + 1) + "/" + cal.get(Calendar.DAY_OF_MONTH) + " " + slot + "）";
-        deliver(c, cfg, "digest", title, body, os.length() > 0 ? os.toString() : "點開 NOVA 查看", false);
+        deliver(c, cfg, "digest", title, body, os.length() > 0 ? os.toString() : "點開 NOVA 查看", d.optBoolean("tg", false));   // ★ v2.6.194：手機自己發也推 Telegram
         synchronized (LOCK) {
             JSONObject s2 = readObj(c, K_STATE);
             s2.put("lastAt", now);
@@ -580,9 +593,66 @@ public final class NovaAway {
                 String text = (title + "\n\n" + body).replace("**", "").replaceAll("(?m)^#{1,6}\\s*", "");
                 if (text.length() > 3800) text = text.substring(0, 3800);
                 JSONObject j = new JSONObject().put("chat_id", t.optString("chat")).put("text", text);
-                http("POST", "https://api.telegram.org/bot" + t.optString("token") + "/sendMessage", null, j.toString(), "application/json", 15000);
+                try { http("POST", "https://api.telegram.org/bot" + t.optString("token") + "/sendMessage", null, j.toString(), "application/json", 15000); }
+                catch (Exception e) { queueTg(c, text); }   // ★ v2.6.194：失敗（多半是剛醒網路還沒通）留著下次醒來再送
             } catch (Exception e) { /* Telegram 失敗不影響 */ }
         }
+    }
+
+    /* ★ v2.6.194：沒送出去的 Telegram（最多 5 則、6 小時內有效） */
+    static final long TG_KEEP_MS = 6L * 3600000L;
+    static void queueTg(Context c, String text) {
+        synchronized (LOCK) {
+            try {
+                JSONObject st = readObj(c, K_STATE);
+                JSONArray q = st.optJSONArray("tgq"); if (q == null) q = new JSONArray();
+                q.put(new JSONObject().put("text", text).put("at", System.currentTimeMillis()));
+                st.put("tgq", tail(q, 5));
+                write(c, K_STATE, st);
+            } catch (Exception e) { /* */ }
+        }
+    }
+    static void flushTg(Context c, JSONObject cfg) {
+        JSONObject t = cfg.optJSONObject("tg");
+        JSONArray q;
+        synchronized (LOCK) { q = readObj(c, K_STATE).optJSONArray("tgq"); }
+        if (q == null || q.length() == 0) return;
+        JSONArray left = new JSONArray();
+        long now = System.currentTimeMillis();
+        boolean ok = t != null && t.optString("token", "").length() > 0 && t.optString("chat", "").length() > 0;
+        for (int i = 0; i < q.length(); i++) {
+            JSONObject it = q.optJSONObject(i);
+            if (it == null || now - it.optLong("at", 0) > TG_KEEP_MS) continue;
+            if (!ok) { left.put(it); continue; }
+            try {
+                JSONObject j = new JSONObject().put("chat_id", t.optString("chat")).put("text", it.optString("text"));
+                http("POST", "https://api.telegram.org/bot" + t.optString("token") + "/sendMessage", null, j.toString(), "application/json", 15000);
+            } catch (Exception e) { left.put(it); }
+        }
+        synchronized (LOCK) {
+            try { JSONObject st = readObj(c, K_STATE); st.put("tgq", left); write(c, K_STATE, st); } catch (Exception e) { /* */ }
+        }
+    }
+
+    /* ★ v2.6.194：雲端那份共用提醒設定比 JS 交來的新 → 開關、Telegram、起始／結束時間先用它（只在手機自己發時用得到） */
+    static JSONObject withShared(JSONObject cfg, JSONObject st) {
+        try {
+            JSONObject rc = st.optJSONObject("remCfg");
+            JSONObject d0 = cfg.optJSONObject("digest");
+            if (rc == null || d0 == null || rc.optJSONObject("cfg") == null) return cfg;
+            if (rc.optLong("at", 0) <= d0.optLong("remAt", 0)) return cfg;
+            JSONObject sc = rc.optJSONObject("cfg");
+            JSONObject out = new JSONObject(cfg.toString());
+            JSONObject d = out.optJSONObject("digest");
+            JSONObject t = out.optJSONObject("triage");
+            if (sc.has("enabled")) { d.put("enabled", sc.optBoolean("enabled")); if (t != null) t.put("on", sc.optBoolean("enabled")); }
+            if (sc.has("tg")) { d.put("tg", sc.optBoolean("tg")); if (t != null) t.put("tg", sc.optBoolean("tg")); }
+            String start = sc.optString("start", "");
+            if (start.matches("^\\d{2}:\\d{2}$")) { d.put("times", new JSONArray().put(start)); if (t != null) t.put("from", start); }
+            String until = sc.optString("until", "");
+            if (t != null && until.matches("^\\d{2}:\\d{2}$")) t.put("to", until);
+            return out;
+        } catch (Exception e) { return cfg; }
     }
 
     static void notifyUser(Context c, String kind, String title, String text) {
@@ -917,6 +987,7 @@ public final class NovaAway {
         if (cursor >= 0) body.put("cursor", cursor);
         boolean hold = cl.optBoolean("hold", false);   // ★ v2.6.188：鎖定中不取回提醒
         if (hold) body.put("hold", true);
+        if (cl.optJSONObject("remPatch") != null) body.put("rem_cfg", cl.optJSONObject("remPatch"));   // ★ v2.6.194
         boolean calSent = false;
         String calErr = "";
         JSONArray ids = cl.optJSONArray("calIds");
@@ -948,6 +1019,8 @@ public final class NovaAway {
             st.put("cloudOk", now); st.put("cloudAt", now); st.put("cloudErr", calErr);
             if (calSent) st.put("calAt", now);
             if (r.optJSONObject("digest") != null) st.put("cloudDigest", r.optJSONObject("digest"));
+            if (r.optJSONObject("rem_cfg") != null) st.put("remCfg", r.optJSONObject("rem_cfg"));   // ★ v2.6.194
+            if (r.has("rem_on") && !r.isNull("rem_on")) st.put("remOn", r.optBoolean("rem_on"));
             write(c, K_STATE, st);
         }
         return "雲端同步" + (n > 0 ? "：收到 " + n + " 則提醒" : "") + (calSent ? "（已上傳 Outlook 行事曆）" : "");
