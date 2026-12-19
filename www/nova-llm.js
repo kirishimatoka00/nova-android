@@ -1,7 +1,9 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-llm.js — NOVA Android 的「模型呼叫輔助層」（跟 index.html 放同一個資料夾 www/）
-   版本：v1.1.1
+   版本：v1.1.2
    版本紀錄：
+   v1.1.2 - App v2.6.197：_novaDrThinkingConfig 支援 gemini-helium（2026-12-18 正式版，接替 Hydrogen）：只送 thinkingLevel，
+            minimal 保留 MINIMAL（Helium 有 minimal，跟 Carbon／Hydrogen／Neon 不同）。
    v1.1.1 - App v2.6.184（對標桌面 nova-app-main.js v1.53.0）：_novaDrThinkingConfig 的 gemini-4-neon 比照 Carbon／Hydrogen 只送 thinkingLevel（minimal 升成 LOW）；
             _novaDrResolveGeminiModel 把已下架的 gemini-4-argon 換成 gemini-4-neon。
    v1.1.0 - App v2.6.151（對標桌面 nova-app-main.js v1.24.0「DeepSeek 導入各功能的模型選單」）：_novaCallModel 遇到 deepseek- 開頭（也接受 deepseek: 前綴）
@@ -38,6 +40,7 @@
         if (name.indexOf('image') !== -1 || name.indexOf('imagen') !== -1 || name.indexOf('lite') !== -1) return null;
         var isPro = name.indexOf('pro') !== -1;
         var lvl = ['minimal', 'low', 'medium', 'high'].indexOf(level) !== -1 ? level : 'low';
+        if (/^gemini-helium/.test(name)) return { thinkingLevel: lvl.toUpperCase() };   // v1.1.2：Helium 有 MINIMAL
         if (/^gemini-4-(carbon|hydrogen|neon)/.test(name)) return { thinkingLevel: lvl === 'minimal' ? 'LOW' : lvl.toUpperCase() };   // v1.0.2（v1.1.1：Neon 同）
         if (/^gemini-3/.test(name)) {
             if (lvl === 'minimal' && (isPro || /^gemini-3\.8/.test(name))) return { thinkingLevel: 'LOW' };

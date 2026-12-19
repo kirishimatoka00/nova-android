@@ -1,9 +1,13 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.55
+   目前版本：v1.5.56
    最後更新：2026-12-19
 
    版本紀錄：
+   v1.5.56 - App v2.6.197：gemini-helium 正式版（Google 2026-12-18 公告 GA，接替 gemini-4-hydrogen；免費與付費方案都能用；思考等級 minimal／low／medium／high〔預設〕／xhigh）。
+            Gemini 請求的 fetch 統一修正（v2.6.19 那段）把 gemini-helium 也算進去：拿掉 temperature／topP／topK；thinkingBudget 換成 thinkingLevel
+            （0→MINIMAL、≤1024→LOW、≤4096→MEDIUM、其餘 HIGH）。跟 Carbon／Hydrogen／Neon 不同，Helium 有 MINIMAL，所以不升成 LOW。
+            NOVA_APP_VERSION 2.6.197、NOVA_CHANGELOG 一筆。
    v1.5.55 - App v2.6.196：NOVA_APP_VERSION 2.6.196、NOVA_CHANGELOG 一筆。這個檔只改版本號；程式在新檔 nova-failover.js v1.0.0-android.1（模型備援）、
             nova-digest.js v2.7.0-android.1（🩺 測試雲端連線）、nova-termux.js v1.2.0（雲端 Python）、nova-safety.js v1.0.1-android.1、
             nova-thoughts.js v1.0.4 與 index.html／presentation_generator.html v47（gemini-helium 加入 Gemini 模型清單）。
@@ -278,10 +282,13 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.196';
+        const NOVA_APP_VERSION = '2.6.197';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.197', date: '2026-12-20', notes: [
+                'Gemini Helium（gemini-helium）已正式推出（接替 Gemini 4 Hydrogen，免費額度也能用）：NOVA 呼叫它時改用它支援的思考等級（含最省的 minimal），不送它不收的溫度參數；Pro 深度研究的模型標籤標成「均衡」新一代快速模型。'
+            ] },
             { v: '2.6.196', date: '2026-12-19', notes: [
                 '雲端分身大更新的對應：手機連雲端的方式沒變，照常連得上。設定 › Agent 與自主任務 › ☁️ 雲端分身 多「🩺 測試雲端連線」，一次確認網址、同步金鑰、雲端版本、金鑰代理、引擎分身、雲端向量資料庫與 Python 隔離環境的狀態。',
                 'AI 寫的 Python 可以改在雲端分身的隔離環境跑（設定 › 整合 › 🐍 AI 寫的 Python 在哪裡跑）：完整的 Python、網路只連允許的網域，要呼叫 AI API 時用雲端自己的金鑰（程式碼裡不放金鑰），產生的檔案存回手機 Documents/NOVA_Cloud。雲端連不上時自動改在手機跑。',
@@ -9586,7 +9593,7 @@ msg.files : (msg.file ? [msg.file] : []);
                     let url = typeof input === 'string' ? input : ((input && input.url) || '');
                     // v1.5.43：Argon 已下架——任何還帶著舊名稱的請求（例如還沒重新選過的專家、工作流節點）直接改打 Neon
                     if (typeof input === 'string' && /generativelanguage\.googleapis\.com\/[^?]*\/models\/gemini-4-argon[:?]/.test(input)) { input = input.replace('/models/gemini-4-argon', '/models/gemini-4-neon'); url = input; }
-                    if (init && typeof init.body === 'string' && /generativelanguage\.googleapis\.com\/[^?]*\/models\/(gemini-3\.8|gemini-4-carbon|gemini-4-hydrogen|gemini-4-neon)[^\/:?]*:/i.test(url)) {   // v1.5.43：Neon 比照 Carbon
+                    if (init && typeof init.body === 'string' && /generativelanguage\.googleapis\.com\/[^?]*\/models\/(gemini-3\.8|gemini-4-carbon|gemini-4-hydrogen|gemini-4-neon|gemini-helium)[^\/:?]*:/i.test(url)) {   // v1.5.43：Neon 比照 Carbon；v1.5.56：Helium 同
                         const j = JSON.parse(init.body);
                         const gc = j && j.generationConfig;
                         let changed = false;
@@ -9596,9 +9603,10 @@ msg.files : (msg.file ? [msg.file] : []);
                         // v2.6.130：4 Carbon／Hydrogen 只收 thinkingLevel LOW／MEDIUM／HIGH（／XHIGH），送 thinkingBudget 或 MINIMAL 會 HTTP 400——
                         //   在這一層統一換算（budget ≤1024→LOW、≤4096→MEDIUM、其餘 HIGH；MINIMAL→LOW），不用逐處改呼叫端。
                         const tc = gc && gc.thinkingConfig;
-                        if (tc && /gemini-4-(carbon|hydrogen|neon)/i.test(url)) {
-                            if (tc.thinkingBudget !== undefined) { const b = +tc.thinkingBudget; delete tc.thinkingBudget; if (!tc.thinkingLevel) tc.thinkingLevel = (b >= 0 && b <= 1024) ? 'LOW' : (b > 0 && b <= 4096) ? 'MEDIUM' : 'HIGH'; changed = true; }
-                            if (String(tc.thinkingLevel || '').toUpperCase() === 'MINIMAL') { tc.thinkingLevel = 'LOW'; changed = true; }
+                        const _he = /\/models\/gemini-helium/i.test(url);   // v1.5.56：Helium 有 MINIMAL
+                        if (tc && (_he || /gemini-4-(carbon|hydrogen|neon)/i.test(url))) {
+                            if (tc.thinkingBudget !== undefined) { const b = +tc.thinkingBudget; delete tc.thinkingBudget; if (!tc.thinkingLevel) tc.thinkingLevel = (_he && b === 0) ? 'MINIMAL' : (b >= 0 && b <= 1024) ? 'LOW' : (b > 0 && b <= 4096) ? 'MEDIUM' : 'HIGH'; changed = true; }
+                            if (!_he && String(tc.thinkingLevel || '').toUpperCase() === 'MINIMAL') { tc.thinkingLevel = 'LOW'; changed = true; }
                         }
                         if (changed) init = Object.assign({}, init, { body: JSON.stringify(j) });
                     }
