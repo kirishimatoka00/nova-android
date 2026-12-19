@@ -3,6 +3,10 @@
 // ==========================================
 
 // 版本紀錄（本檔）：
+// v2.6.195（2026-12-19；搭配新檔 nova-safety.js v1.0.0-android.1，對標桌面 telegram.js v3.176.0 的①）：
+//   處理一則 Telegram 訊息（交給 NovaDesk 或放進輸入框送出）的期間算「沒人在場」（NovaSafety.during('Telegram', …)）：
+//   這時要確認的事會推到通知與 Telegram、等不到就不做；高風險工具就算平常免確認也要先確認。放進輸入框那條路改成等送出處理完再讀下一則。
+//   手機的 Telegram 沒有 ✅／⛔ 按鈕（桌面有），要開 NOVA 按確認。
 // v2.6.191（2026-12-15；搭配 nova-digest.js 的 cloudFine()）：修「連上雲端分身後手機還一直向 Telegram 拿訊息」。
 //   ① 手機連上雲端分身、而且 1 小時內同步成功過（NovaDigest.cloudFine()）時不再呼叫 getUpdates：Telegram 由雲端接收
 //      （雲端用 webhook，手機再拿一定失敗；萬一雲端沒用 webhook 又會跟雲端搶同一則）。雲端連不上超過 1 小時才恢復手機自己收。
@@ -37,6 +41,8 @@ window.pushToTelegram = async function(text) {
     } catch(e) { console.warn('TG Push Error', e); }
 };
 
+// v2.6.195：Telegram 傳來的這一輪算「沒人在場」
+function _tgUnattended(fn) { return (window.NovaSafety && typeof window.NovaSafety.during === 'function') ? window.NovaSafety.during('Telegram', fn) : Promise.resolve(fn()); }
 let _tgBusy = false, _tgPauseUntil = 0;   // v2.6.191
 window.pollTelegramLocal = async function() {
     const s = _tgState();
@@ -65,13 +71,13 @@ window.pollTelegramLocal = async function() {
                 if (update.message && update.message.text) {
                     if (s.tgChatId && String(update.message.chat.id) !== String(s.tgChatId)) continue;
                     if (_toNotify && String(update.message.text).charAt(0) !== '/') {
-                        try { await window.NovaDesk.handle(String(update.message.text), { from: 'telegram' }); } catch (e) { console.warn('[NOVA][TG] 交辦處理失敗：', e); }
+                        try { await _tgUnattended(function () { return window.NovaDesk.handle(String(update.message.text), { from: 'telegram' }); }); } catch (e) { console.warn('[NOVA][TG] 交辦處理失敗：', e); }   // v2.6.195
                         continue;
                     }
                     const inputEl = document.getElementById('user-input');
                     if (inputEl) {
                         inputEl.value = update.message.text;
-                        if (typeof handleSendMessage === 'function') handleSendMessage();
+                        if (typeof handleSendMessage === 'function') { try { await _tgUnattended(function () { return handleSendMessage(); }); } catch (e) { console.warn('[NOVA][TG] 送出失敗：', e); } }   // v2.6.195
                     }
                 }
             }

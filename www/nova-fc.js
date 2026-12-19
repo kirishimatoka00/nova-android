@@ -1,10 +1,14 @@
 /* ═══════════════════════════════════════════════════════════
-   NOVA FC v1.1.1 — 前端 Function Calling 迴圈＋工具註冊表＋Context Caching
+   NOVA FC v1.2.0 — 前端 Function Calling 迴圈＋工具註冊表＋Context Caching
    ------------------------------------------------------------
    給 NOVA Android 用（手機沒有 sidecar，整個迴圈在 WebView 裡跑）。對外只露出 window.NovaFC（Node 下是 module.exports）；
    不碰 DOM、不碰 appState，所有外部依賴（fetch、金鑰、確認視窗）都由呼叫端注入，可用 node 直接測試。
 
    版本紀錄：
+     v1.2.0 (2026-12-19) - App v2.6.195：沒人在場時高風險工具一律先確認（對標桌面 nova-tool-guard.js v1.5.0；搭配新檔 nova-safety.js v1.0.0-android.1）。
+        execTool／execMany 多看 needConfirm(tool)：原本的 needsConfirm，或 window.NovaSafety.forceConfirm(tool) 說要（Telegram 傳來、排程觸發這類
+        沒人在場的一輪，Termux／Python、遠端 MCP、本地技能、工作資料夾的寫入，或名稱像寄送、刪除、執行、發佈的工具）。
+        確認框本身的逾時與通知由 nova-safety.js 包住 showConfirm 處理。API.VERSION 改成 1.2.0（原本一直寫 1.0.0）。
      v1.1.1 (2026-12-09) - App v2.6.184：Context Caching 遇到 gemini-4-neon 也直接略過（比照 Carbon，只靠隱式快取；對標桌面 nova-app-main.js v1.53.0）。
      v1.1.0 (2026-11-27) - App v2.6.162：工具呼叫跑滿 maxRounds 輪（預設 6）還沒有最終答案時，不再直接丟錯「超過 6 輪…強制停止」，
         改成多送一次「不能呼叫工具」的請求（Gemini 用 toolConfig.functionCallingConfig.mode:'NONE'；OpenAI 相容 tool_choice:'none'），請模型依目前已取得的工具結果直接回答、
@@ -30,7 +34,7 @@
 (function (root) {
   'use strict';
 
-  var API = { VERSION: '1.0.0' };
+  var API = { VERSION: '1.2.0' };
   var GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
   function sanitizeName(s, max) { return String(s == null ? '' : s).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, max || 63); }
@@ -183,12 +187,20 @@
   }
   function parseJsonSafe(s) { try { return JSON.parse(s); } catch (e) { return {}; } }
 
+  // v1.2.0：沒人在場時由 NovaSafety 決定高風險工具也要確認
+  function needConfirm(tool) {
+    if (!tool || tool.readOnly) return false;
+    if (tool.needsConfirm) return true;
+    try { var S = (typeof window !== 'undefined') ? window.NovaSafety : null; return !!(S && typeof S.forceConfirm === 'function' && S.forceConfirm(tool)); } catch (e) { return false; }
+  }
+  API._needConfirm = needConfirm;
+
   async function execTool(tool, args, opts, log, roundIdx) {
     var t0 = Date.now();
     var emit = function (e) { if (opts.onEvent) { try { opts.onEvent(e); } catch (x) {} } };
     var result;
     try {
-      if (tool.needsConfirm && !tool.readOnly && typeof opts.confirm === 'function') {
+      if (needConfirm(tool) && typeof opts.confirm === 'function') {
         var ok = await opts.confirm(tool, args);
         if (!ok) {
           result = { success: false, text: '使用者拒絕了這次工具呼叫（' + tool.name + '）。請改用其他方式，或詢問使用者要不要換個做法。' };
@@ -219,7 +231,7 @@
         if (!tool) { results[idx] = { success: false, text: '沒有這個工具：' + c.name }; return Promise.resolve(); }
         return execTool(tool, c.args, opts, log, roundIdx).then(function (r) { results[idx] = r; });
       };
-      if (tool && (tool.serial || (tool.needsConfirm && !tool.readOnly))) { chain = chain.then(job); return chain; }
+      if (tool && (tool.serial || needConfirm(tool))) { chain = chain.then(job); return chain; }
       return job();
     });
     await Promise.all(pending);

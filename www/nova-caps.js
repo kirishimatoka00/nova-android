@@ -1,9 +1,12 @@
 /* ═══════════════════════════════════════════════════════════════════
  * nova-caps.js — NOVA 功能目錄（手機版）：讓一般對話的 AI 認得 NOVA 自己的內建功能，並能實際調用
- *   目前版本：v1.0.0-android.1（對標桌面 nova-caps.js v1.0.0）
- *   最後更新：2026-12-17
+ *   目前版本：v1.1.0-android.1（對標桌面 nova-caps.js v1.0.0）
+ *   最後更新：2026-12-19
  *
  * 版本紀錄（只記這個檔案自己的變更）：
+ *   v1.1.0-android.1 (2026-12-19) App v2.6.195。沒人在場時的確認（搭配新檔 nova-safety.js v1.0.0-android.1）：高風險動作的底部確認面板
+ *     在沒人在場的一輪（Telegram 傳來、排程觸發，NovaSafety.unattended()）跳出時，同時推到「📮 NOVA 通知」、手機通知與 Telegram，
+ *     等待時間改照「執行安全」的設定（預設 30 分鐘），逾時＝拒絕並再通知一次；有人在場時照舊 5 分鐘、不通知。結果記進 nova_safety_log。
  *   v1.0.0-android.1 (2026-12-17) App v2.6.193。新檔，移植桌面 nova-caps.js v1.0.0（使用者要求：讓 AI 調用 NOVA 功能〔手機版功能清單〕；
  *     確認方式照桌面「低風險直接做，其他先問」；搭配 nova-app-main.js v1.5.52）。
  *     ① 功能目錄 CATALOG 改成手機有的功能：排程管理、每日提醒與需要你注意、App 關掉時也提醒、📮 通知對話與分串、交辦與看板、多 Bot、
@@ -27,7 +30,7 @@
 (function (global) {
   'use strict';
   if (global.NovaCapsTools) return;
-  var VERSION = '1.0.0-android.1';
+  var VERSION = '1.1.0-android.1';
 
   function S(v) { return v == null ? '' : String(v); }
   function clip(s, n) { s = S(s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; }
@@ -300,7 +303,12 @@
         function finish(v) { if (done) return; done = true; clearTimeout(timer); ov.remove(); pending = pending.filter(function (x) { return x !== rec; }); resolve(v); }
         rec.finish = finish; pending.push(rec);
         no.onclick = function () { finish(false); }; yes.onclick = function () { finish(true); };
-        timer = setTimeout(function () { finish(false); }, 5 * 60 * 1000);
+        // v1.1.0：沒人在場時先通知、等久一點（照執行安全的設定），逾時再通知
+        var S = global.NovaSafety, who = (S && S.guardOn && S.guardOn() && S.unattended) ? S.unattended() : '';
+        var what = info.feature + '：' + info.summary;
+        if (who) { try { S.notifyAsk(who, what); } catch (e) { /* */ } }
+        if (who) { var f0 = finish; finish = function (v) { if (!done) { try { S.audit(who, what, v ? 'approved' : 'denied'); } catch (e) { /* */ } } f0(v); }; rec.finish = finish; }
+        timer = setTimeout(function () { if (who && !done) { done = true; clearTimeout(timer); ov.remove(); pending = pending.filter(function (x) { return x !== rec; }); try { S.notifyTimeout(who, what); } catch (e) { /* */ } resolve(false); return; } finish(false); }, who ? S.waitMs() : 5 * 60 * 1000);
         foot.append(no, yes); card.append(head, body, foot); ov.appendChild(card); document.body.appendChild(ov);
       });
     });

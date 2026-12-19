@@ -1,9 +1,19 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.53
-   最後更新：2026-12-18
+   目前版本：v1.5.54
+   最後更新：2026-12-19
 
    版本紀錄：
+   v1.5.54 - App v2.6.195：執行安全（對標桌面 v1.75.0 的①②⑥，比照 Hermes Agent；搭配新檔 nova-safety.js v1.0.0-android.1、nova-fc.js v1.2.0、
+            nova-caps.js v1.1.0-android.1、telegram.js v2.6.195）：
+            ① 沒人在場：排程到時間的那一輪包在 NovaSafety.during('排程') 裡（只有真的有排程到期才包）；自主任務在第一個 await 之前記下
+               啟動時是不是沒人在場（runUnattended，Telegram／排程），novaAutoTask.unattended() 給 NovaSafety 看。
+            ② 自主任務續跑點：run() 每回合開始前 NovaSafety.saveResume()；結束時完成、做不到、你中止、回合用完、連續格式錯誤 → 刪掉；
+               回合逾時、出錯中止 → 留著並記原因（訊息多一句「可以輸入 /resume 從這一回合接著做」）；NOVA 被關掉、當機本來就留著。
+               opts.resume＝續跑點：不比對技能、不重新規劃（沿用原本的規劃）、歷史接回去並多一筆「從中斷處接著做」、從那一回合開始，
+               原本是畫面模式就直接進畫面模式；回合上限至少留 2 回合。新指令 /resume（handleSendMessage 攔截，不寫進對話、不送給模型），斜線選單也加上。
+            ⑥ window.NOVA_APP_VERSION（給更新後檢查比對 index.html 版本）。
+            ★ NOVA_APP_VERSION 2.6.195、NOVA_CHANGELOG。
    v1.5.53 - App v2.6.194：只改版本號與 NOVA_CHANGELOG（提醒設定全部裝置共用一份、卡片照實顯示雲端提醒開關、手機自己發也推 Telegram，
             在 nova-digest.js v2.6.0-android.1、原生 NovaAway v2.6.194〔要重新編譯 APK〕；搭配雲端 nova-cloud v0.11.0、桌面 nova-digest.js v2.3.0）。
    v1.5.52 - App v2.6.193：讓 AI 認得並調用 NOVA 自己的功能（對標桌面 v1.74.0 的①②；搭配新檔 nova-caps.js v1.0.0-android.1）：
@@ -265,10 +275,16 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.194';
+        const NOVA_APP_VERSION = '2.6.195';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.195', date: '2026-12-19', notes: [
+                '執行安全（比照電腦版）：Telegram 傳來或排程觸發、沒人在場的時候，如果有事要你確認（AI 要用高風險工具、改設定、交給 Bot…），會推到「📮 NOVA 通知」、手機通知和 Telegram，請打開 NOVA 按確認；等 30 分鐘沒人按就不做，並再通知一次。這時 Termux／Python、遠端 MCP、本地技能、寄送／刪除／發佈這類工具，就算平常設成免確認也會先問。有人在用 App 時照舊。',
+                '自主任務續跑點：NOVA 被系統關掉、當機，或任務因逾時、錯誤中止時，可以輸入 /resume（或開 App 後下方的提示）從中斷的那一回合接著做。手機畫面、開著的 App 不會還原，AI 會先確認目前畫面。',
+                '更新後自動檢查：版本更新後開 App 約 1 分鐘，自動檢查各模組有沒有載入、版本對不對（WebView 還在用舊檔會被抓出來），結果寫進「📮 NOVA 通知」。',
+                '以上三項的開關與「現在檢查一次」在 設定 › AI 自主任務 的「🛡️ 執行安全」。'
+            ] },
             { v: '2.6.194', date: '2026-12-18', notes: [
                 '提醒設定改成所有裝置共用一份：在電腦的「🔔 提醒」或手機的「每日提醒」改開關、時間、內容或 Telegram，其他電腦和手機都會套用，以最新改的為準（不再只看主力電腦的設定）。信箱和「App 關掉時也提醒」仍是手機自己的設定。',
                 '雲端分身卡片照實顯示：雲端提醒是關的時候會寫「⚠️ 雲端提醒目前是關的」，不再寫「雲端在發提醒」。',
@@ -6478,6 +6494,7 @@ appState.currentModel, time: getTime(), sources, files: filesArr, actionData };
             }
 
             let running = false;
+            let runUnattended = '';   // ★ v1.5.54（App v2.6.195）：這個任務是不是沒人在場時啟動的（Telegram／排程），NovaSafety.unattended() 會看
             // 使用者按下「⏹ 中斷任務」或輸入 /ap stop 時設為 true；round 迴圈會在每個檢查點看這個旗標，
             // 看到就儘快安全收尾停止，不會硬生生砍斷正在進行中的單一動作（避免留下不確定的中間狀態）。
             let cancelRequested = false;
@@ -7477,6 +7494,10 @@ ${elementsText ? '\n' + elementsText : ''}`;
 
             async function run(goal, opts) {
                 opts = opts || {};
+                // ★ v1.5.54（App v2.6.195）：沒人在場（Telegram／排程啟動）要在第一個 await 之前記下；續跑的是你按的，算有人在場
+                const _unatt = opts.resume ? '' : (opts.unattended || (window.NovaSafety && NovaSafety.unattended ? NovaSafety.unattended() : '') || '');
+                const _ck = opts.resume || null;
+                if (_ck) opts.noSkill = true;
                 // v2.6.30（批次 7a）：執行前先比對已存的技能；比對到就（經確認）直接重播，不用再讓 AI 一步步判斷
                 if (!opts.noSkill && !running && window.NovaSkillUI && typeof NovaSkillUI.tryMatchAndReplay === 'function') {
                     try { if (await NovaSkillUI.tryMatchAndReplay(goal)) return; } catch (_) { /* 比對失敗就照原本流程 */ }
@@ -7489,6 +7510,9 @@ ${elementsText ? '\n' + elementsText : ''}`;
                     }
                 } catch (_) {}
                 running = true;
+                runUnattended = _unatt;   // ★ v1.5.54
+                const _ckId = _ck ? _ck.id : ('r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));   // ★ v1.5.54：續跑點編號
+                let _ckKeep = '';   // 非空＝結束時留著續跑點（逾時、錯誤中止）
                 cancelRequested = false;
                 btwNotes = [];   // ★ v1.5.19
                 cuDisabledThisRun = false; try { if (window.NovaAutoCU) NovaAutoCU.reset(); } catch (_) {}   // v2.6.24
@@ -7503,9 +7527,12 @@ ${elementsText ? '\n' + elementsText : ''}`;
                 try { if (window.NovaAutoReport) NovaAutoReport.begin({ goal: String(goal).replace(/\n\n【目前定位[\s\S]*$/, '') }); } catch (_) {}   // v2.6.103：開始記錄 token 用量
                 _lastStatusText = '';
                 const settings = appState.autoTaskSettings || { maxRounds: 10, roundTimeoutSec: 120 };
-                const maxRounds = settings.maxRounds || 10;
+                let maxRounds = settings.maxRounds || 10;
+                const _startRound = _ck ? Math.max(1, +_ck.round || 1) : 1;   // ★ v1.5.54：續跑從那一回合開始
+                if (_ck) maxRounds = Math.max(maxRounds, _startRound + 2);
                 const roundTimeoutMs = (settings.roundTimeoutSec || 120) * 1000;
-                const history = [];
+                const history = _ck && Array.isArray(_ck.history) ? _ck.history.filter(h => !(h && h.action && h.action.type === 'resume')) : [];   // 之前續跑留下的標記不重複
+                if (_ck) history.push({ round: _startRound, action: { type: 'resume' }, result: '🔁 從中斷處接著做（' + (_ck.reason || 'NOVA 被關掉或當機') + '）。前面的回合已經做過，手機畫面可能已經變了：請先確認目前狀態，再決定下一步。' });
                 let doneRejects = 0;
                 const recorded = [];            // v2.6.30：成功執行的步驟（轉成技能用）
                 let finishedDone = false;
@@ -7535,9 +7562,9 @@ ${elementsText ? '\n' + elementsText : ''}`;
                 // 就把這個座標當成一個視覺參考點畫在這回合的截圖上，讓 AI 能直接看到「我上次點的地方
                 // 大概在這裡、但沒有效果」，比起每次都從零開始純視覺猜座標，能更快校正到正確位置。
                 let lastTapRelPos = null;
-                setStatus(`規劃中...`, null);
-                const taskPlan = await planTask(goal);
-                if (taskPlan) {
+                setStatus(_ck ? '從中斷處接著做…' : `規劃中...`, null);
+                const taskPlan = _ck ? (_ck.plan || '') : await planTask(goal);   // ★ v1.5.54：續跑沿用原本的規劃
+                if (taskPlan && !_ck) {
                     addMessage(`🗺️ 執行前先規劃大致步驟：\n${taskPlan}`, 'system');
                 }
                 setStatus(`執行中（0/${maxRounds} 回合）`, null);
@@ -7583,7 +7610,7 @@ ${elementsText ? '\n' + elementsText : ''}`;
                         return true;
                     };
                     // 畫面操作模式的起點：Computer Use 判斷器本身就是看圖的、設定關掉「純文字優先」、或接手技能重播失敗的任務，都直接從畫面模式開始。
-                    let screenMode = (settings.judge === 'cu') || settings.textFirst === false || !!opts.fromReplay || !!opts.forceScreen;
+                    let screenMode = (settings.judge === 'cu') || settings.textFirst === false || !!opts.fromReplay || !!opts.forceScreen || !!(_ck && _ck.screenMode);
                     const SCREEN_ONLY_TYPES = ['tap', 'tap_element', 'long_press', 'swipe', 'text', 'key', 'open_app', 'open_url'];
                     if (screenMode) {
                         if (!(await enterScreenMode())) return;
@@ -7591,12 +7618,14 @@ ${elementsText ? '\n' + elementsText : ''}`;
                         addMessage('🧠 純文字模式：不截圖、不啟用觸控服務，先用搜尋／Python／指令直接完成；真的需要操作畫面時會自動切換成畫面操作模式。', 'system');
                     }
 
-                    for (let round = 1; round <= maxRounds; round++) {
+                    for (let round = _startRound; round <= maxRounds; round++) {
                         if (cancelRequested) {
                             addMessage(`⏹ 自主任務已由使用者中斷（在第 ${round} 回合開始前停止）。`, 'system');
                             setStatus('⏹ 已由使用者中斷', false);
                             return;
                         }
+                        // ★ v1.5.54（App v2.6.195）：每回合開始前存續跑點（NOVA 被關掉後可以 /resume 接著做）
+                        try { if (window.NovaSafety && NovaSafety.saveResume) NovaSafety.saveResume({ id: _ckId, goal: goal, round: round, maxRounds: maxRounds, history: history, screenMode: screenMode, plan: taskPlan, src: _unatt }); } catch (_) { /* 存不了不影響任務 */ }
                         // ★ v1.5.19：/btw 插話——併進任務目標（之後的判斷、完成檢查都照新要求），並寫一筆歷史讓判斷模型重新安排
                         try {
                             const _bn = btwNotes.filter(function (n) { return !n.seen && n.text; });
@@ -7987,8 +8016,9 @@ ${elementsText ? '\n' + elementsText : ''}`;
                             if (roundErr.message === '__ROUND_TIMEOUT__' || (Date.now() - roundStart) >= roundTimeoutMs) {
                                 // 這裡指的是「動作都還沒執行成功」就逾時（例如截圖或 AI 判斷卡住太久），
                                 // 這種才是真的需要中止，因為我們甚至不知道這回合原本想做什麼、有沒有送出。
-                                addMessage(`⏱️ 第 ${round} 回合在動作執行成功前就超過 ${settings.roundTimeoutSec} 秒逾時限制，已中止自主任務。`, 'system');
+                                addMessage(`⏱️ 第 ${round} 回合在動作執行成功前就超過 ${settings.roundTimeoutSec} 秒逾時限制，已中止自主任務。（可以輸入 /resume 從這一回合接著做）`, 'system');
                                 setStatus('⏱️ 因逾時中止', false);
+                                _ckKeep = '第 ' + round + ' 回合逾時';
                                 running = false;
                                 return;
                             }
@@ -8008,8 +8038,9 @@ ${elementsText ? '\n' + elementsText : ''}`;
                                 continue;
                             }
                             malformedResponseStreak = 0;
-                            addMessage(`⚠️ 第 ${round} 回合發生錯誤，已中止自主任務：${roundErr.message}`, 'system');
+                            addMessage(`⚠️ 第 ${round} 回合發生錯誤，已中止自主任務：${roundErr.message}（可以輸入 /resume 從這一回合接著做）`, 'system');
                             setStatus('❌ 因錯誤中止', false);
+                            _ckKeep = '第 ' + round + ' 回合出錯：' + String(roundErr.message || '').slice(0, 60);
                             running = false;
                             return;
                         }
@@ -8019,6 +8050,9 @@ ${elementsText ? '\n' + elementsText : ''}`;
                     setStatus(`⏹️ 已達回合上限（${maxRounds}）`, false);
                 } finally {
                     running = false;
+                    runUnattended = '';
+                    // ★ v1.5.54：任務自己結束（完成、做不到、中止、回合用完）就刪掉續跑點；逾時或出錯中止的留著
+                    try { if (window.NovaSafety) { if (_ckKeep && !cancelRequested && !finishedDone) NovaSafety.keepResume(_ckId, _ckKeep); else NovaSafety.dropResume(_ckId); } } catch (_) { /* */ }
                     hideFloatingStopButton();
                     // v2.6.30：留下這次執行的紀錄，供「存成技能／存成半成品」使用
                     try {
@@ -8041,7 +8075,7 @@ ${elementsText ? '\n' + elementsText : ''}`;
                 }
             }
 
-            return { run, testConnection, isRunning: () => running, cancel, addNote, replay, getLastRun: () => lastRun, clearLastRun: () => { lastRun = null; }, toSkillStep, applyStepParams };
+            return { run, testConnection, isRunning: () => running, unattended: () => (running ? runUnattended : ''), cancel, addNote, replay, getLastRun: () => lastRun, clearLastRun: () => { lastRun = null; }, toSkillStep, applyStepParams };
         })();
 
 window.clearChatHistory = async function() {
@@ -8928,6 +8962,7 @@ msg.files : (msg.file ? [msg.file] : []);
             { c: '/mcp',  d: '強制用工具呼叫（內建／技能／遠端 MCP）完成', arg: true },
             { c: '/skill', d: '指定呼叫本地技能', arg: true },
             { c: '/btw',  d: '插話：回答中或自主任務進行中補充／修改要求（重構當前任務）', arg: true },   // v1.5.19
+            { c: '/resume', d: '接著做中斷的自主任務（可接編號開頭）', arg: true },   // v1.5.54
             { c: '/gat',  d: '切換：Gemini 智慧切換' },
             { c: '/g3.8f', d: '切換：Gemini 3.8 Flash' },
             { c: '/g3.6f', d: '切換：Gemini 3.6 Flash' },
@@ -16426,6 +16461,12 @@ window.startMultiAgentResearch = async function() {
                 NovaDigest.cloudSlash(text);
                 return;
             }
+            // ★ v1.5.54（App v2.6.195）：/resume → 列出中斷的自主任務（nova-safety.js）；/resume <編號開頭> 直接接著做。不寫進對話、不送給模型
+            if (text && window.NovaSafety && /^\/resume(\s|$)/i.test(text)) {
+                input.value = ''; try { autoResizeInput(input); updateSmartActionBtn(); } catch (e) { /* */ } try { chatInitialInput = ''; } catch (e) { /* */ }
+                NovaSafety.openResume(text.replace(/^\/resume/i, '').trim());
+                return;
+            }
             // ★ v1.5.50（App v2.6.191）：「請提醒我…」→ NovaRemind 先確認日期、時間、頻率再加到排程管理（一般對話與通知對話都適用）
             if (text && window.NovaRemind && NovaRemind.wants(text)) {
                 input.value = ''; try { autoResizeInput(input); updateSmartActionBtn(); } catch (e) { /* */ } try { chatInitialInput = ''; } catch (e) { /* */ }
@@ -19975,7 +20016,12 @@ if (t.repeatInterval && t.repeatInterval > 0) { t.alertTime += t.repeatInterval;
                     }
                 }
             };
-            setInterval(checkReminders, 10000);
+            // ★ v1.5.54（App v2.6.195）：有排程到時間時，這一輪算「沒人在場」（NovaSafety.during('排程')）：要確認的事先通知、等不到就不做
+            setInterval(function () {
+                let due = false;
+                try { const _n = Date.now(); due = (appState.todos || []).some(t => t && t.alertTime && t.alertEnabled !== false && !t.alerted && t.alertTime <= _n && !t.done); } catch (e) { /* */ }
+                return (due && window.NovaSafety && NovaSafety.during) ? NovaSafety.during('排程', checkReminders) : checkReminders();
+            }, 10000);
 
             window.stopAlarm = function() {
                 document.getElementById('alarm-modal').classList.add('hidden'); document.getElementById('alarm-modal').classList.remove('flex');
@@ -20724,5 +20770,6 @@ if (t.repeatInterval && t.repeatInterval > 0) { t.alertTime += t.repeatInterval;
 
         
 // v1.0.0：index.html 與主程式檔版本比對（不一致＝WebView 舊快取或檔案沒一起更新）
+try { window.NOVA_APP_VERSION = NOVA_APP_VERSION; } catch (e) { /* */ }   // ★ v1.5.54：給 NovaSafety 的更新後檢查比對
 try { if (window.NOVA_INDEX_VERSION && window.NOVA_INDEX_VERSION !== NOVA_APP_VERSION) console.warn('[NOVA] index.html（' + window.NOVA_INDEX_VERSION + '）與 nova-app-main.js（' + NOVA_APP_VERSION + '）版本不一致，可能是快取或檔案沒有一起更新'); } catch (e) { /* */ }
 window.NOVA_APP_MAIN_LOADED = true;
