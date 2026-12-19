@@ -1,9 +1,12 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.54
+   目前版本：v1.5.55
    最後更新：2026-12-19
 
    版本紀錄：
+   v1.5.55 - App v2.6.196：NOVA_APP_VERSION 2.6.196、NOVA_CHANGELOG 一筆。這個檔只改版本號；程式在新檔 nova-failover.js v1.0.0-android.1（模型備援）、
+            nova-digest.js v2.7.0-android.1（🩺 測試雲端連線）、nova-termux.js v1.2.0（雲端 Python）、nova-safety.js v1.0.1-android.1、
+            nova-thoughts.js v1.0.4 與 index.html／presentation_generator.html v47（gemini-helium 加入 Gemini 模型清單）。
    v1.5.54 - App v2.6.195：執行安全（對標桌面 v1.75.0 的①②⑥，比照 Hermes Agent；搭配新檔 nova-safety.js v1.0.0-android.1、nova-fc.js v1.2.0、
             nova-caps.js v1.1.0-android.1、telegram.js v2.6.195）：
             ① 沒人在場：排程到時間的那一輪包在 NovaSafety.during('排程') 裡（只有真的有排程到期才包）；自主任務在第一個 await 之前記下
@@ -275,10 +278,16 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.195';
+        const NOVA_APP_VERSION = '2.6.196';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.196', date: '2026-12-19', notes: [
+                '雲端分身大更新的對應：手機連雲端的方式沒變，照常連得上。設定 › Agent 與自主任務 › ☁️ 雲端分身 多「🩺 測試雲端連線」，一次確認網址、同步金鑰、雲端版本、金鑰代理、引擎分身、雲端向量資料庫與 Python 隔離環境的狀態。',
+                'AI 寫的 Python 可以改在雲端分身的隔離環境跑（設定 › 整合 › 🐍 AI 寫的 Python 在哪裡跑）：完整的 Python、網路只連允許的網域，要呼叫 AI API 時用雲端自己的金鑰（程式碼裡不放金鑰），產生的檔案存回手機 Documents/NOVA_Cloud。雲端連不上時自動改在手機跑。',
+                '模型備援（比照電腦版）：Gemini、DeepSeek、Grok 回用量上限或暫時故障時，先換同一家的備用金鑰，都不行再改用另一家回答（Gemini 會自動轉成另一家的格式，工具呼叫、圖片、Google 搜尋都照常）。備用金鑰與備援順序在 設定 › 模型與金鑰 › 🔁 模型備援。',
+                'Gemini 模型清單加入 gemini-helium（主聊天、筆記圖片辨識、AI 思考、簡報產生器）。'
+            ] },
             { v: '2.6.195', date: '2026-12-19', notes: [
                 '執行安全（比照電腦版）：Telegram 傳來或排程觸發、沒人在場的時候，如果有事要你確認（AI 要用高風險工具、改設定、交給 Bot…），會推到「📮 NOVA 通知」、手機通知和 Telegram，請打開 NOVA 按確認；等 30 分鐘沒人按就不做，並再通知一次。這時 Termux／Python、遠端 MCP、本地技能、寄送／刪除／發佈這類工具，就算平常設成免確認也會先問。有人在用 App 時照舊。',
                 '自主任務續跑點：NOVA 被系統關掉、當機，或任務因逾時、錯誤中止時，可以輸入 /resume（或開 App 後下方的提示）從中斷的那一回合接著做。手機畫面、開著的 App 不會還原，AI 會先確認目前畫面。',

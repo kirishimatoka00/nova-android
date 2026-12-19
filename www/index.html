@@ -6,7 +6,7 @@
     <!-- v2.6.126：基本 CSP（對標桌面 v3.121.0）。script-src 因為大量行內 onclick 與 Canvas（srcdoc 繼承母頁 CSP、要載 CDN）無法收緊，只擋 <object>／<embed> 與 <base> 改寫網址 -->
     <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'">
     <script>/* v2.6.195：記下載入時讀不到或執行出錯的檔案，給 nova-safety.js 的更新後檢查（NovaSafety.smoke）用 */window._novaLoadErr=[];addEventListener('error',function(e){try{var t=e.target;if(t&&t.tagName==='SCRIPT'&&t.src){if(_novaLoadErr.length<30)_novaLoadErr.push({kind:'load',src:t.src});}else if(!window._novaBooted&&e.filename){if(_novaLoadErr.length<30)_novaLoadErr.push({kind:'run',src:e.filename,msg:String(e.message||'')});}}catch(x){}},true);addEventListener('load',function(){window._novaBooted=Date.now();});</script>
-    <script charset="utf-8" src="./nova-interactions.js?v=1.0.1"></script>   <!-- v2.6.134：最先載入，Gemini generateContent 自動改走 Interactions API（要比任何會呼叫 Gemini 的程式先包住 fetch） -->
+    <script charset="utf-8" src="./nova-interactions.js?v=1.0.1"></script><script charset="utf-8" src="./nova-failover.js?v=1.0.0-android.1"></script>   <!-- v2.6.196：模型備援，要緊接在 nova-interactions.js 後面（包在它外層） -->   <!-- v2.6.134：最先載入，Gemini generateContent 自動改走 Interactions API（要比任何會呼叫 Gemini 的程式先包住 fetch） -->
     <script charset="utf-8" src="./vendor/purify.min.js?v=3.4.17"></script>
     <script>
     // v2.6.126：HTML／網址消毒工具（XSS 防護；自桌面 desktop-patch v3.121.0 原樣移植）。
@@ -14,7 +14,8 @@
     //   novaAttr(s)：放進 HTML 屬性值用的跳脫（含引號）。novaJsStr(s)：放進行內事件 JS 字串用的跳脫（再包一層 novaAttr）。
     //   novaSanitizeHtml(html)：外部或同步來的 HTML 進畫面前清掉 <script>、on* 事件、javascript: 網址；iframe 只留 YouTube／Vimeo 內嵌。
     //   優先用 vendor/purify.min.js（DOMPurify 3.4.17），沒載入時退回內建的簡易清理。緊急關閉：localStorage nova_sanitize = '0'。
-    window.NOVA_INDEX_VERSION = '2.6.195';   // v2.6.195：執行安全（沒人在場時的確認、自主任務續跑點、更新後自動檢查）——載入新檔 nova-safety.js v1.0.0-android.1（接在 nova-caps.js 之後）；<head> 最前面多一段記錄載入錯誤的小腳本；快取參數 nova-app-main.js 1.5.54、nova-fc.js 1.2.0、nova-caps.js 1.1.0-android.1、telegram.js 2.6.195
+    window.NOVA_INDEX_VERSION = '2.6.196';   // v2.6.196：雲端分身新版的對應（🩺 測試雲端連線、AI 寫的 Python 可在雲端隔離環境跑）、模型備援、gemini-helium——載入新檔 nova-failover.js v1.0.0-android.1（緊接在 nova-interactions.js 後面）；主聊天與筆記 OCR 的 Gemini 模型下拉加 gemini-helium；快取參數 nova-app-main.js 1.5.55、nova-digest.js 2.7.0-android.1、nova-termux.js 1.2.0、nova-safety.js 1.0.1-android.1、nova-thoughts.js 1.0.4
+    // window.NOVA_INDEX_VERSION = '2.6.195';   // v2.6.195：執行安全（沒人在場時的確認、自主任務續跑點、更新後自動檢查）——載入新檔 nova-safety.js v1.0.0-android.1（接在 nova-caps.js 之後）；<head> 最前面多一段記錄載入錯誤的小腳本；快取參數 nova-app-main.js 1.5.54、nova-fc.js 1.2.0、nova-caps.js 1.1.0-android.1、telegram.js 2.6.195
     // window.NOVA_INDEX_VERSION = '2.6.194';   // v2.6.194：提醒設定全部裝置共用一份＋手機自己發也推 Telegram——快取參數 nova-app-main.js 1.5.53、nova-digest.js 2.6.0-android.1（原生 NovaAway v2.6.194 要重新編譯 APK）
     // window.NOVA_INDEX_VERSION = '2.6.193';   // v2.6.193：重算排程時間＋通知分串＋AI 調用 NOVA 功能——載入新檔 nova-caps.js v1.0.0-android.1（接在 nova-remind.js 之後）；快取參數 nova-app-main.js 1.5.52、nova-digest.js 2.5.0-android.1、nova-notify.js 1.6.0-android.1、nova-desk.js 1.3.0-android.1、nova-remind.js 1.1.0
     // window.NOVA_INDEX_VERSION = '2.6.192';   // v2.6.192：每日提醒先同步排程管理——快取參數 nova-app-main.js 1.5.51、nova-digest.js 2.4.0-android.1、nova-google.js 1.9.2
@@ -1794,6 +1795,7 @@
                                      <option value="gemini-4-hydrogen">Gemini 4 Hydrogen</option>
                                      <option value="gemini-4-carbon">Gemini 4 Carbon</option>
                                      <option value="gemini-4-neon">Gemini 4 Neon</option>
+                                     <option value="gemini-helium">Gemini Helium</option>
                                      <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
                                      <option value="gemini-3.6-flash">Gemini 3.6 Flash</option>
                                      <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option>
@@ -2162,6 +2164,7 @@
                                         <option value="gemini-4-hydrogen">Gemini 4 Hydrogen</option>
                                         <option value="gemini-4-carbon">Gemini 4 Carbon</option>
                                         <option value="gemini-4-neon">Gemini 4 Neon</option>
+                                        <option value="gemini-helium">Gemini Helium</option>
                                         <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
                                         <option value="gemini-3.6-flash">Gemini 3.6 Flash</option>
                                         <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option>
@@ -2232,7 +2235,7 @@
     <div id="toast">✅ 訊息提示</div>
 
   <!-- ================= JavaScript 邏輯與功能實作 ================= -->
-    <script charset="utf-8" src="./nova-app-main.js?v=1.5.54" onerror="window._novaMainLoadFail=true"></script>
+    <script charset="utf-8" src="./nova-app-main.js?v=1.5.55" onerror="window._novaMainLoadFail=true"></script>
     <script>
     // v2.6.127：主程式（原本這裡的內嵌腳本）已搬到 nova-app-main.js；載入失敗時直接在畫面上說明，不會只剩空白畫面
     if (window._novaMainLoadFail) { (function () { var d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#0f172a;color:#fca5a5;padding:24px;font:15px/1.6 sans-serif;'; d.textContent = '⚠️ NOVA 主程式（nova-app-main.js）載入失敗：檔案不存在或讀不到。請確認 www 資料夾裡有 nova-app-main.js 並重新安裝／更新 App。'; (document.body || document.documentElement).appendChild(d); })(); }
@@ -2627,7 +2630,7 @@
 <script src="./nova-transit.js?v=1.0.1"></script><script src="./nova-social.js?v=1.0.4"></script><script src="./nova-notify.js?v=1.6.0-android.1"></script><script src="./nova-proactive-research.js?v=1.0.1"></script><script src="./nova-travel-core.js?v=1.3.0"></script><script src="./nova-travel.js?v=1.2.2"></script><script src="./nova-wake.js?v=1.0.1"></script><script src="./nova-deepseek.js?v=1.1.0"></script><script src="./nova-drawio.js?v=1.1.0"></script><script src="./nova-artifacts.js?v=1.1.0"></script><script src="./nova-bots.js?v=1.6.1-a134"></script><script src="./nova-bots-ui.js?v=1.4.0-a121"></script><script src="./nova-experts-glue.js?v=1.11.3"></script><script src="./nova-autoroute.js?v=1.1.4"></script><script src="./nova-workspace.js?v=1.1.0"></script><script src="./nova-ghost.js?v=1.0.0"></script><script src="./nova-private.js?v=1.3.0"></script>
 <script src="./nova-lean-llm.js?v=1.1.0"></script>
 <script src="./nova-projects.js?v=1.1.0"></script>
-<script src="./nova-thoughts.js?v=1.0.3"></script>
+<script src="./nova-thoughts.js?v=1.0.4"></script>
 <script>
 /* v2.6.64：專案視窗（nova-projects.js）與 AI 思考（nova-thoughts.js）接線——對標桌面版 v3.72.0／v3.73.0 */
 (function () {
@@ -2780,7 +2783,7 @@
     boot();
 })();
 </script>
-<script src="./nova-schedule-pro.js?v=1.2.0"></script><script src="./nova-chatmenu.js?v=1.1.0"></script><script src="./nova-memsync.js?v=1.2.0"></script><script src="./nova-research-core.js?v=1.3.0"></script><script src="./nova-research-lab.js?v=1.1.0"></script><script src="./nova-research-ui.js?v=1.4.1"></script><script src="./nova-insight-core.js?v=1.6.0"></script><script src="./nova-insight.js?v=1.6.0"></script><script src="./nova-vault-core.js?v=1.0.0"></script><script src="./nova-vault.js?v=1.1.0"></script><script charset="utf-8" src="./nova-fusion.js?v=1.1.0"></script><script charset="utf-8" src="./nova-ask-panel.js?v=1.0.0"></script><!-- v2.6.160 問問 Nova --><script charset="utf-8" src="./nova-github.js?v=1.0.1"></script><!-- v2.6.160 GitHub --><!-- v2.6.159 Nova Fusion（綜合模型） --><script src="./nova-google.js?v=1.9.2"></script><script src="./nova-digest.js?v=2.6.0-android.1"></script><script src="./nova-desk.js?v=1.3.0-android.1"></script><script src="./nova-remind.js?v=1.1.0"></script><script src="./nova-caps.js?v=1.1.0-android.1"></script><script src="./nova-safety.js?v=1.0.0-android.1"></script><!-- v2.6.185 每日提醒 --><script src="./nova-datasync.js?v=1.5.0"></script><script src="./nova-gdrive.js?v=1.0.3"></script><script src="./nova-recrestore.js?v=1.0.0"></script><script src="./nova-recguard.js?v=1.0.0"></script><script src="./nova-firstrun.js?v=1.0.0"></script><script src="./nova-nativerec.js?v=1.0.8"></script><script src="./nova-imagegen.js?v=1.2.0"></script><script src="./nova-termux.js?v=1.1.2"></script><script src="./nova-docs.js?v=1.0.0"></script><script src="./nova-imgsync.js?v=1.0.0"></script><script src="./nova-proactive.js?v=1.1.0"></script><script src="./nova-autoreport.js?v=1.2.1"></script><!-- v2.6.103：自主任務用量／快取／跳回 NOVA --><!-- v2.6.101：AI 主動說話 --><!-- v2.6.97：聊天圖片雲端備份／匯入 --><!-- v2.6.92：文件轉 Markdown／影片字幕 --><!-- v2.6.72：Termux 橋接／執行 Python --><!-- v2.6.68：生圖模式 --><!-- v2.6.39：任務管理對標桌面 -->
+<script src="./nova-schedule-pro.js?v=1.2.0"></script><script src="./nova-chatmenu.js?v=1.1.0"></script><script src="./nova-memsync.js?v=1.2.0"></script><script src="./nova-research-core.js?v=1.3.0"></script><script src="./nova-research-lab.js?v=1.1.0"></script><script src="./nova-research-ui.js?v=1.4.1"></script><script src="./nova-insight-core.js?v=1.6.0"></script><script src="./nova-insight.js?v=1.6.0"></script><script src="./nova-vault-core.js?v=1.0.0"></script><script src="./nova-vault.js?v=1.1.0"></script><script charset="utf-8" src="./nova-fusion.js?v=1.1.0"></script><script charset="utf-8" src="./nova-ask-panel.js?v=1.0.0"></script><!-- v2.6.160 問問 Nova --><script charset="utf-8" src="./nova-github.js?v=1.0.1"></script><!-- v2.6.160 GitHub --><!-- v2.6.159 Nova Fusion（綜合模型） --><script src="./nova-google.js?v=1.9.2"></script><script src="./nova-digest.js?v=2.7.0-android.1"></script><script src="./nova-desk.js?v=1.3.0-android.1"></script><script src="./nova-remind.js?v=1.1.0"></script><script src="./nova-caps.js?v=1.1.0-android.1"></script><script src="./nova-safety.js?v=1.0.1-android.1"></script><!-- v2.6.185 每日提醒 --><script src="./nova-datasync.js?v=1.5.0"></script><script src="./nova-gdrive.js?v=1.0.3"></script><script src="./nova-recrestore.js?v=1.0.0"></script><script src="./nova-recguard.js?v=1.0.0"></script><script src="./nova-firstrun.js?v=1.0.0"></script><script src="./nova-nativerec.js?v=1.0.8"></script><script src="./nova-imagegen.js?v=1.2.0"></script><script src="./nova-termux.js?v=1.2.0"></script><script src="./nova-docs.js?v=1.0.0"></script><script src="./nova-imgsync.js?v=1.0.0"></script><script src="./nova-proactive.js?v=1.1.0"></script><script src="./nova-autoreport.js?v=1.2.1"></script><!-- v2.6.103：自主任務用量／快取／跳回 NOVA --><!-- v2.6.101：AI 主動說話 --><!-- v2.6.97：聊天圖片雲端備份／匯入 --><!-- v2.6.92：文件轉 Markdown／影片字幕 --><!-- v2.6.72：Termux 橋接／執行 Python --><!-- v2.6.68：生圖模式 --><!-- v2.6.39：任務管理對標桌面 -->
 <script src="./nova-notes-pro.js?v=1.3.1"></script><script src="./nova-colorpal.js?v=1.0.0"></script><!-- v2.6.39：筆記本對標桌面 -->
 <script src="./nova-brain-graph.js?v=2.2.0"></script><!-- v2.6.39：大腦圖譜 --><!-- v2.6.23：多專家接線層（要放在所有內嵌腳本之後） -->
 </body>

@@ -1,7 +1,18 @@
 /* ═════════════════════════════════════════════════════════════════
    nova-termux.js — NOVA Android「執行 Python／指令」（跟 index.html 放同一個資料夾 www/）
-   版本：v1.1.2
+   版本：v1.2.0
    版本紀錄：
+   v1.2.0 - App v2.6.196。AI 寫的 Python 可以改在雲端分身的隔離環境跑（對標桌面 nova-safety.js v1.1.0～v1.2.1「AI 寫的 Python 在哪裡跑 › 雲端分身」；
+            搭配雲端 nova-cloud v0.13.0 以上〔/exec/python：bubblewrap 隔離、網路白名單；v0.14.0 起有 API 閘道〕、nova-digest.js v2.7.0-android.1〔NovaDigest.cloudApi〕）：
+            ① 設定：nova_py_where（phone＝手機〔Termux，連不上退回 Pyodide；原本的做法，預設〕／cloud＝雲端分身）、nova_py_cloud_net（allowlist〔預設〕／none／open）、
+               nova_py_cloud_allow（允許的網域，一行一個；預設 pypi、GitHub 那幾個）、nova_py_cloud_gw（AI API 閘道，預設開）。卡片在 設定 › 整合 › Termux 橋接 的下面。
+            ② runPython(code, 秒數, engine)：engine 多 'cloud'；選了雲端或 AI 指定 cloud 時送 POST /exec/python（逾時上限 600 秒），
+               雲端傳回的檔案（最多 50 個、合計 10MB）存到手機 Documents/NOVA_Cloud/<時間>/，回給 AI 的結果列出存放位置、被擋下的網域、用過的閘道。
+               雲端連不上時：AI 沒有指定 cloud → 退回手機（Termux／Pyodide）並在結果註明；AI 指定 cloud → 直接回報錯誤。
+            ③ 程式碼裡看起來有明文 API 金鑰（AIza…、sk-…、xai-…、ghp_…）就不送到雲端（比照桌面「程式碼有明文金鑰就不送進隔離環境」），請 AI 改用閘道。
+            ④ run_python 只要連上雲端分身就會出現（就算沒設 Termux、也關了 Pyodide）；說明裡告訴 AI 在雲端跑時怎麼用閘道（NOVA_GW_GEMINI 等環境變數）。
+            ⑤ 對外多 runCloudPython(code, 秒數)、pyWhere()、cloudPyCfg()。
+            【限制】雲端跑的程式碼看不到手機的檔案（要處理的資料請寫在程式碼裡或從網路抓）；沒有 Termux 指令（run_shell／pip_install 仍只在 Termux）。
    v1.1.2 - App v2.6.94。安裝 markitdown 改 --no-deps＋只裝純 Python 相依，不再編譯 pandas／onnxruntime。
    v1.1.1 - App v2.6.93。安裝文件／影片工具前，先用 pkg 安裝預編譯的 python-lxml／numpy／pillow／cryptography 與 libxml2／libxslt（pip 在 Termux 編譯 lxml 會失敗）。
    v1.1.0 - App v2.6.92。新增橋接選用工具的呼叫：toolPost(path, body, timeoutMs)（給 nova-docs.js 打 /markitdown、/subtitles）、toolsStatus()（GET /tools/status）、
@@ -18,7 +29,7 @@
             ② Pyodide 備援：橋接沒設定或連不上時，改在 App 內建的 Pyodide（Web Worker，有逾時）執行；只能做運算與文字處理，沒有網路與檔案。
             工具：run_python、run_shell、pip_install（後兩者只有設了橋接才出現）。預設每次執行前先問使用者，設定頁可改成自動允許。
             設定頁「🔌 工具」分頁新增「Termux 橋接」卡片：網址、Token、自動允許、Pyodide 備援、測試連線、安裝指令。
-   對外：window.NovaTermux = { configured, ping, runPython, runShell, pipInstall, agentRun, exportCfg, importCfg, version }
+   對外：window.NovaTermux = { configured, ping, runPython, runShell, pipInstall, agentRun, exportCfg, importCfg, runCloudPython, pyWhere, cloudPyCfg, renderCloudPy, version }
    依賴：window.novaFcRegistry（index.html）、可選 window.showConfirm／showToast
    ═════════════════════════════════════════════════════════════════ */
 (function () {
@@ -34,6 +45,49 @@
     function toast(m, t) { try { if (typeof W.showToast === 'function') W.showToast(m, t || 3500); } catch (e) { /* ignore */ } }
     function cfg() { return { url: (lsGet(K_URL, DEF_URL) || DEF_URL).replace(/\/+$/, ''), token: lsGet(K_TOKEN, '').trim(), auto: lsGet(K_AUTO, '0') === '1', pyodide: lsGet(K_PYO, '1') === '1' }; }
     function configured() { return !!cfg().token; }
+    /* ───────── v1.2.0：雲端分身的 Python 隔離環境 ───────── */
+    var K_WHERE = 'nova_py_where', K_CNET = 'nova_py_cloud_net', K_CALLOW = 'nova_py_cloud_allow', K_CGW = 'nova_py_cloud_gw';
+    var DEF_ALLOW = ['pypi.org', 'files.pythonhosted.org', 'github.com', 'raw.githubusercontent.com', 'objects.githubusercontent.com'];
+    function pyWhere() { return lsGet(K_WHERE, 'phone') === 'cloud' ? 'cloud' : 'phone'; }
+    function cloudPyCfg() {
+        var net = lsGet(K_CNET, 'allowlist'); if (['allowlist', 'none', 'open'].indexOf(net) < 0) net = 'allowlist';
+        var raw = lsGet(K_CALLOW, null), allow = raw == null ? DEF_ALLOW.slice() : String(raw).split(/[\s,]+/).map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 200);
+        return { net: net, allow: allow, gw: lsGet(K_CGW, '1') !== '0' };
+    }
+    function cloudApi() { var D = W.NovaDigest; return D && D.cloudApi && D.cloudApi.ready() ? D.cloudApi : null; }
+    var KEY_RE = /(AIza[0-9A-Za-z_\-]{30,}|\bsk-[A-Za-z0-9_\-]{20,}|\bxai-[A-Za-z0-9]{20,}|\bghp_[A-Za-z0-9]{30,}|\bsk-ant-[A-Za-z0-9_\-]{20,})/;
+    async function saveCloudFiles(files) {
+        var FS = W.Capacitor && W.Capacitor.Plugins && W.Capacitor.Plugins.Filesystem, out = [];
+        if (!files || !files.length) return out;
+        var d = new Date(), p2 = function (n) { return String(n).padStart(2, '0'); };
+        var dir = 'NOVA_Cloud/' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '_' + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds());
+        for (var i = 0; i < files.length; i++) {
+            var f = files[i], name = String(f.name || ('file' + i)).replace(/[\\/:*?"<>|]/g, '_').slice(0, 120);
+            if (!FS) { out.push({ name: name, size: f.size, path: '' }); continue; }
+            try { await FS.writeFile({ path: dir + '/' + name, data: f.b64 || '', directory: 'DOCUMENTS', recursive: true }); out.push({ name: name, size: f.size, path: 'Documents/' + dir + '/' + name }); }
+            catch (e) { out.push({ name: name, size: f.size, path: '', err: String((e && e.message) || e) }); }
+        }
+        return out;
+    }
+    async function runCloudPython(code, timeoutSec) {
+        var api = cloudApi();
+        if (!api) throw new Error('還沒連上雲端分身（設定 › Agent 與自主任務 › ☁️ 雲端分身：打勾「連上雲端分身」並填網址與同步金鑰）');
+        code = String(code || '');
+        var km = code.match(KEY_RE);
+        if (km) throw new Error('程式碼裡看起來有明文 API 金鑰（' + km[0].slice(0, 6) + '…），為了不外洩，不送到雲端執行。要呼叫 AI API 請改用 NOVA 閘道（環境變數 NOVA_GW_GEMINI 等，金鑰欄位填 "nova-gw"）。');
+        var t = Math.max(5, Math.min(+timeoutSec || 60, 600)), cc = cloudPyCfg(), t0 = Date.now();
+        var r = await api.post('/exec/python', { code: code, timeout: t, net: cc.net, allow: cc.allow, gateway: cc.gw }, (t + 45) * 1000);
+        var saved = await saveCloudFiles(r.files || []);
+        var o = ['【雲端 Python（隔離環境，網路：' + ({ allowlist: '只連允許的網域', none: '不連網路', open: '不限制' }[r.net || cc.net] || cc.net) + '）】'
+            + (r.timed_out ? '⏱️ 逾時被強制結束' : (r.ok ? '執行成功' : '執行失敗（退出碼 ' + r.returncode + '）')) + '，耗時 ' + (Date.now() - t0) + ' ms'];
+        if (r.stdout) o.push('— 標準輸出 —\n' + String(r.stdout).replace(/\s+$/, ''));
+        if (r.stderr) o.push('— 標準錯誤 —\n' + String(r.stderr).replace(/\s+$/, ''));
+        if (!r.stdout && !r.stderr) o.push('（沒有輸出；要看結果請用 print）');
+        if (r.blocked && r.blocked.length) o.push('— 被擋下的網域（不在允許清單；要用請使用者到 設定 › 整合 › 🐍 AI 寫的 Python 在哪裡跑 加入）—\n' + r.blocked.join('、'));
+        if (r.gateway && r.gateway.length) o.push('（用過 NOVA 閘道：' + r.gateway.join('、') + '）');
+        if (saved.length) o.push('— 雲端產生的檔案（已存到手機）—\n' + saved.map(function (f) { return f.name + '（' + f.size + ' bytes）' + (f.path ? '→ ' + f.path : (f.err ? '→ ⚠️ 存檔失敗：' + f.err : '')); }).join('\n'));
+        return o.join('\n');
+    }
     function soft(msg) { var e = new Error(msg); e.soft = true; return e; }   // 自主任務裡的「軟失敗」：回報給 AI，不中止任務
 
     /* ───────── 橋接呼叫 ───────── */
@@ -98,6 +152,18 @@
     }
     async function runPython(code, timeoutSec, engine) {
         var c = cfg(), want = engine || 'auto', t = Math.max(1, Math.min(+timeoutSec || 60, 600));
+        // v1.2.0：雲端分身
+        if (want === 'cloud' || (want === 'auto' && pyWhere() === 'cloud')) {
+            try { return await runCloudPython(code, t); }
+            catch (e) {
+                var em = String((e && e.message) || e);
+                if (want === 'cloud' || /明文 API 金鑰/.test(em) || (!c.token && !c.pyodide)) throw new Error('雲端 Python 無法執行：' + em);
+                var back = await runPython(code, t, 'phone');
+                return '⚠️ 雲端 Python 無法執行（' + em + '），已改在手機上跑。\n' + back;
+            }
+        }
+        if (want === 'phone') want = 'auto';
+        if (want === 'auto' && !c.token && !c.pyodide && cloudApi()) return await runCloudPython(code, t);   // 手機上沒有 Python 可用，只有雲端
         if (want !== 'pyodide' && c.token) {
             try { return fmt('Termux Python', await call('POST', '/run', { code: String(code), timeout: t }, (t + 15) * 1000)); }
             catch (e) {
@@ -167,9 +233,12 @@
         var c = cfg(), need = !c.auto;
         var base = function (o) { o.readOnly = false; o.needsConfirm = need; o.serial = true; return o; };
         var out = [];
-        if (c.token || c.pyodide) out.push(base({ name: 'run_python', label: '執行 Python',
-            description: '在手機上執行 Python 程式碼並回傳輸出（用 print 輸出結果）。適合：計算、處理與整理文字／JSON／表格、解析網頁或搜尋結果、產生檔案、呼叫 API。' + (c.token ? '預設在 Termux 的原生 Python 執行（有網路、可讀寫 ~/nova_work、可 pip 安裝套件）；橋接連不上時自動退回內建 Pyodide（沒有網路與檔案）。' : '目前只有內建 Pyodide（沒有網路與檔案系統、套件有限）。') + '一次寫完整程式，不要假設上一次呼叫的變數還在。',
-            parameters: { type: 'object', properties: { code: { type: 'string', description: '完整的 Python 程式碼' }, timeout_sec: { type: 'number', description: '逾時秒數，預設 60，最大 600' }, engine: { type: 'string', description: 'auto（預設）、termux、pyodide' } }, required: ['code'] },
+        var cl = !!cloudApi(), cloudNote = cl ? ('可以加 engine:"cloud" 改在雲端分身的隔離環境跑（' + (pyWhere() === 'cloud' ? '目前預設就在雲端跑；' : '') + '完整 CPython、看不到手機的檔案，產生的檔案會傳回手機；'
+            + (cloudPyCfg().net === 'none' ? '不能連網路' : (cloudPyCfg().net === 'allowlist' ? '只能連允許的網域：' + cloudPyCfg().allow.slice(0, 8).join('、') : '可以連網路'))
+            + (cloudPyCfg().gw && cloudPyCfg().net !== 'none' ? '；要呼叫 AI API 時用 NOVA 閘道：Gemini 用 os.environ["NOVA_GW_GEMINI"] + "/v1beta/models/<模型>:generateContent"，OpenAI／Anthropic SDK 已自動指向閘道，DeepSeek 用 NOVA_GW_DEEPSEEK、Grok 用 NOVA_GW_GROK，金鑰欄位填 "nova-gw"，不要把真金鑰寫進程式碼' : '') + '）。') : '';
+        if (c.token || c.pyodide || cl) out.push(base({ name: 'run_python', label: '執行 Python',
+            description: '在手機上執行 Python 程式碼並回傳輸出（用 print 輸出結果）。適合：計算、處理與整理文字／JSON／表格、解析網頁或搜尋結果、產生檔案、呼叫 API。' + (c.token ? '在手機時用 Termux 的原生 Python 執行（有網路、可讀寫 ~/nova_work、可 pip 安裝套件）；橋接連不上時自動退回內建 Pyodide（沒有網路與檔案）。' : (c.pyodide ? '在手機時只有內建 Pyodide（沒有網路與檔案系統、套件有限）。' : '手機上沒有 Python，一律在雲端跑。')) + cloudNote + '一次寫完整程式，不要假設上一次呼叫的變數還在。',
+            parameters: { type: 'object', properties: { code: { type: 'string', description: '完整的 Python 程式碼' }, timeout_sec: { type: 'number', description: '逾時秒數，預設 60，最大 600' }, engine: { type: 'string', description: 'auto（預設：照設定）、termux、pyodide' + (cl ? '、cloud（雲端分身的隔離環境）' : '') } }, required: ['code'] },
             run: async function (a) { return await runPython(a.code, a.timeout_sec, a.engine); } }));
         if (c.token) {
             out.push(base({ name: 'run_shell', label: '執行指令',
@@ -201,11 +270,13 @@
     }
     var snapTimer = null;
     function scheduleSnap() { clearTimeout(snapTimer); snapTimer = setTimeout(function () { try { if (typeof W._novaWalSnapshot === 'function') W._novaWalSnapshot(); } catch (e) { /* ignore */ } }, 2000); }
-    function exportCfg() { syncFromDom(); var c = cfg(); return { url: c.url, token: c.token, auto: c.auto ? '1' : '0', pyodide: c.pyodide ? '1' : '0' }; }
+    function exportCfg() { syncFromDom(); var c = cfg(), cc = cloudPyCfg(); return { url: c.url, token: c.token, auto: c.auto ? '1' : '0', pyodide: c.pyodide ? '1' : '0', pyWhere: pyWhere(), cloudNet: cc.net, cloudAllow: cc.allow.join('\n'), cloudGw: cc.gw ? '1' : '0' }; }
     function importCfg(o) {
         o = (o && typeof o === 'object') ? o : {};
         if (o.url) lsSet(K_URL, String(o.url)); if (typeof o.token === 'string') lsSet(K_TOKEN, o.token);
         if (o.auto != null) lsSet(K_AUTO, String(o.auto) === '1' || o.auto === true ? '1' : '0'); if (o.pyodide != null) lsSet(K_PYO, String(o.pyodide) === '0' || o.pyodide === false ? '0' : '1');
+        if (o.pyWhere) lsSet(K_WHERE, o.pyWhere === 'cloud' ? 'cloud' : 'phone'); if (o.cloudNet) lsSet(K_CNET, String(o.cloudNet)); if (typeof o.cloudAllow === 'string') lsSet(K_CALLOW, o.cloudAllow); if (o.cloudGw != null) lsSet(K_CGW, String(o.cloudGw) === '0' ? '0' : '1');   // v1.2.0
+        try { renderCloudPy(); } catch (e) { /* */ }
         var c = cfg(), set = function (id, f) { var el = D.getElementById(id); if (el) f(el); };
         set('ntx-url', function (el) { el.value = c.url; }); set('ntx-token', function (el) { el.value = c.token; el.dataset.touched = '0'; });
         set('ntx-auto', function (el) { el.checked = c.auto; }); set('ntx-pyo', function (el) { el.checked = c.pyodide; });
@@ -269,11 +340,36 @@
         return true;
     }
 
+    /* v1.2.0：設定卡片「🐍 AI 寫的 Python 在哪裡跑」（放在 Termux 橋接卡片下面） */
+    function renderCloudPy() {
+        var card = D.getElementById('nv-pywhere-card'); if (!card) return false;
+        var cc = cloudPyCfg(), w = pyWhere(), api = cloudApi();
+        card.innerHTML = '<h4>🐍 AI 寫的 Python 在哪裡跑</h4>'
+            + '<label class="nova-em-item"><input type="radio" name="npw" value="phone"' + (w === 'phone' ? ' checked' : '') + ' style="accent-color:#a855f7;"><span>手機（Termux；連不上退回內建 Pyodide）</span></label>'
+            + '<label class="nova-em-item"><input type="radio" name="npw" value="cloud"' + (w === 'cloud' ? ' checked' : '') + ' style="accent-color:#a855f7;"><span>雲端分身的隔離環境（完整 Python、跟手機與雲端其他資料隔開；產生的檔案傳回手機 Documents/NOVA_Cloud）</span></label>'
+            + '<p class="nv-muted" style="margin:2px 0 6px">' + (api ? '☁️ 已連上雲端分身。雲端連不上時自動改在手機跑。' : '⚠️ 還沒連上雲端分身（設定 › Agent 與自主任務 › ☁️ 雲端分身）；選了雲端也會先在手機跑。') + '雲端要 v0.13.0 以上（v0.14.0 起有 AI API 閘道）。</p>'
+            + '<div style="display:grid;gap:6px;">'
+            + '<label class="nv-muted">雲端的網路 <select id="npw-net" class="nv-input" style="width:auto;display:inline-block">' + [['allowlist', '只連允許的網域'], ['none', '不連網路'], ['open', '不限制']].map(function (o) { return '<option value="' + o[0] + '"' + (cc.net === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>'
+            + (cc.net === 'allowlist' ? '<label class="nv-muted">允許連線的網域（一行一個；*.example.com＝含子網域）<textarea id="npw-allow" rows="3" class="nv-input" style="font-family:monospace">' + esc(cc.allow.join('\n')) + '</textarea></label>' : '')
+            + '<label class="nova-em-item"><input id="npw-gw" type="checkbox"' + (cc.gw ? ' checked' : '') + ' style="accent-color:#a855f7;"><span>讓程式透過 NOVA 閘道呼叫 AI API（用雲端自己的金鑰；程式碼裡不必、也不會放金鑰）</span></label>'
+            + '<p class="nv-muted">程式碼裡有明文 API 金鑰就不會送到雲端。雲端跑的程式看不到手機的檔案。</p></div>';
+        Array.prototype.forEach.call(card.querySelectorAll('input[name="npw"]'), function (r) { r.onchange = function () { lsSet(K_WHERE, r.value); renderCloudPy(); }; });
+        var n = card.querySelector('#npw-net'); if (n) n.onchange = function () { lsSet(K_CNET, n.value); renderCloudPy(); };
+        var al = card.querySelector('#npw-allow'); if (al) al.onchange = function () { lsSet(K_CALLOW, al.value.split(/[\s,]+/).map(function (x) { return x.trim(); }).filter(Boolean).join('\n')); };
+        var gw = card.querySelector('#npw-gw'); if (gw) gw.onchange = function () { lsSet(K_CGW, gw.checked ? '1' : '0'); };
+        return true;
+    }
+    function injectPyWhere() {
+        var tc = D.getElementById('nv-termux-card'); if (!tc) return false;
+        if (!D.getElementById('nv-pywhere-card')) { var c = D.createElement('div'); c.className = 'nv-card'; c.id = 'nv-pywhere-card'; tc.parentNode.insertBefore(c, tc.nextSibling); }
+        return renderCloudPy();
+    }
     function boot(n) {
         n = n || 0;
         var a = register(), b = injectCard();
+        if (b) injectPyWhere();
         if ((!a || !b) && n < 40) setTimeout(function () { boot(n + 1); }, 500);
     }
-    W.NovaTermux = { configured: configured, ping: ping, runPython: runPython, runShell: runShell, pipInstall: pipInstall, agentRun: agentRun, toolPost: toolPost, toolsStatus: toolsStatus, installTools: installTools, exportCfg: exportCfg, importCfg: importCfg, installCommand: INSTALL_CMD, version: '1.1.2' };
+    W.NovaTermux = { configured: configured, ping: ping, runPython: runPython, runShell: runShell, pipInstall: pipInstall, agentRun: agentRun, toolPost: toolPost, toolsStatus: toolsStatus, installTools: installTools, exportCfg: exportCfg, importCfg: importCfg, runCloudPython: runCloudPython, pyWhere: pyWhere, cloudPyCfg: cloudPyCfg, renderCloudPy: renderCloudPy, installCommand: INSTALL_CMD, version: '1.2.0' };
     if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', function () { boot(0); }); else boot(0);
 })();

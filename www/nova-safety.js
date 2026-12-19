@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-safety.js — 執行安全（手機版）：沒人在場時的確認、自主任務續跑點、更新後自動檢查
-   目前版本：v1.0.0-android.1（對標桌面 nova-safety.js v1.0.0 的①②⑥）
+   目前版本：v1.0.1-android.1（對標桌面 nova-safety.js v1.0.0 的①②⑥）
    最後更新：2026-12-19
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.0.1-android.1 (2026-12-19) App v2.6.196。更新後自動檢查多看新檔 nova-failover.js（NovaFailover 有沒有載入、版本與快取參數是否一致），
+            另外檢查 window.fetch 有沒有被模型備援包住（沒有＝備援不會動作，列為提醒）。
    v1.0.0-android.1 (2026-12-19) App v2.6.195。新檔，移植桌面 nova-safety.js v1.0.0（比照 Hermes Agent 的執行安全）裡手機用得到的三項
             （使用者要求「照建議全做」；搭配 nova-app-main.js v1.5.54、nova-fc.js v1.2.0、nova-caps.js v1.1.0-android.1、telegram.js v2.6.195、
             index.html〔載入這個檔＋最前面記錄載入錯誤的小腳本〕）。手機不需要的：工具延遲載入、Python 隔離環境、匯入技能前掃描、改檔前檢查點。
@@ -39,7 +41,7 @@
 (function (W) {
     'use strict';
     if (W.NovaSafety) return;
-    var VERSION = '1.0.0-android.1';
+    var VERSION = '1.0.1-android.1';
     var ls = function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
     var lsSet = function (k, v) { try { localStorage.setItem(k, String(v)); return true; } catch (e) { return false; } };
     var lsJson = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v === null ? d : v; } catch (e) { return d; } };
@@ -231,11 +233,11 @@
     }
 
     /* ═══════════════ ⑥ 更新後自動檢查 ═══════════════ */
-    var MODS = [['nova-fc.js', 'NovaFC'], ['nova-notify.js', 'NovaNotify'], ['nova-desk.js', 'NovaDesk'], ['nova-remind.js', 'NovaRemind'], ['nova-caps.js', 'NovaCapsTools'],
+    var MODS = [['nova-failover.js', 'NovaFailover'], ['nova-fc.js', 'NovaFC'], ['nova-notify.js', 'NovaNotify'], ['nova-desk.js', 'NovaDesk'], ['nova-remind.js', 'NovaRemind'], ['nova-caps.js', 'NovaCapsTools'],
         ['nova-digest.js', 'NovaDigest'], ['nova-safety.js', 'NovaSafety'], ['nova-termux.js', 'NovaTermux'], ['nova-skills.js', 'NovaSkills'], ['nova-workspace.js', 'NovaWorkspace'],
         ['nova-autotask-cu.js', 'NovaAutoCU'], ['nova-acc-bridge.js', 'NovaAccBridge'], ['nova-memory-core.js', 'NovaMemoryCore'], ['nova-bots.js', 'NovaBots'],
         ['nova-experts-glue.js', 'NovaExpertsGlue'], ['nova-datasync.js', 'NovaDataSync'], ['nova-vault-core.js', 'NovaVault'], ['nova-notes-tools.js', 'NovaNotesTools']];
-    var VER_MODS = [['nova-notify.js', 'NovaNotify'], ['nova-desk.js', 'NovaDesk'], ['nova-remind.js', 'NovaRemind'], ['nova-caps.js', 'NovaCapsTools'], ['nova-digest.js', 'NovaDigest'], ['nova-safety.js', 'NovaSafety']];
+    var VER_MODS = [['nova-failover.js', 'NovaFailover'], ['nova-notify.js', 'NovaNotify'], ['nova-desk.js', 'NovaDesk'], ['nova-remind.js', 'NovaRemind'], ['nova-caps.js', 'NovaCapsTools'], ['nova-digest.js', 'NovaDigest'], ['nova-safety.js', 'NovaSafety']];
     function scriptOf(file) {
         var ss = document.getElementsByTagName('script');
         for (var i = 0; i < ss.length; i++) { var s = ss[i].getAttribute('src') || ''; if (s.replace(/^\.\//, '').split('?')[0] === file) return s; }
@@ -275,6 +277,7 @@
             if (need.length) warn.push('工具呼叫少了來源：' + need.join('、')); else pass.push('工具呼叫來源 ' + ids.length + ' 個');
         } catch (e) { warn.push('工具呼叫來源檢查失敗：' + clip(e.message, 80)); }
         // 確認框把關
+        if (scriptOf('nova-failover.js') !== null && W.NovaFailover) { if (W.NovaFailover.install && W.NovaFailover.install()) pass.push('模型備援已接上'); else warn.push('模型備援沒有接上（window.fetch 沒有被包住）'); }
         if (W.showConfirm && W.showConfirm._novaSafe) pass.push('沒人在場的確認已接上'); else warn.push('沒人在場的確認沒有接上（showConfirm 沒有被包住）');
         // ⑤ 原生
         try {
