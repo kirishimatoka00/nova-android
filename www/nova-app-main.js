@@ -1,9 +1,16 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.58
+   目前版本：v1.5.59
    最後更新：2026-12-20
 
    版本紀錄：
+   v1.5.59 - App v2.6.200（「☀️ 白晝2」實機回饋 6 項修正；搭配 nova-ag-theme.css v1.0.1、原生 NovaSystemBarsPlugin.java 更新、index.html v2.6.200、
+            knowledgebank.html v4.8.1、presentation_generator.html v49.1）：
+            ① 手機上下方與 App 介面完全融合：novaSyncSystemBars(theme) 在啟動樣式表尚未載完時即確保 ag-light 取用 #fdfdfe（不再誤讀 B 案 #fafbfd），
+               並在下一幀與 window load 再同步一次 StatusBar／NovaSystemBars；原生 NovaSystemBarsPlugin 一併同步 Android 15/16 Edge-to-Edge 的 Window／DecorView／根容器底色並關閉半透明遮罩（需安裝此分支新編譯的 APK）。
+            ② 修正 Agent 與自主任務「執行安全」字體過淡、「需要你注意 › 🔎 現在檢查一次」紅底黑字、全站各設定頁／多專家／多 Bot 核取方塊紫綠混色、
+               語音與錄音「常駐背景與語音喚醒」Toggle 開關看不見、多 Bot 面板紫色不協調等問題（樣式在 nova-ag-theme.css v1.0.1）。
+            ★ NOVA_APP_VERSION 2.6.200、NOVA_CHANGELOG。
    v1.5.58 - App v2.6.199（新增「☀️ 白晝2」Google Antigravity 風格全站配色；搭配新檔 nova-ag-theme.css v1.0.0、index.html v2.6.199、
             nova-settings-ui.js v1.4.2、nova-subpage.js v1.0.1-android.1、knowledgebank.html v4.8、presentation_generator.html v49）：
             ① 設定 › 一般與外觀 新增第三種主題「☀️ 白晝2」（theme === 'ag-light'），與既有「🌙 黑夜」（dark）、「☀️ 白晝」（light，B 案鈷藍）並列為三欄色票預覽卡（.nv-theme-grid）。
@@ -295,10 +302,15 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.199';
+        const NOVA_APP_VERSION = '2.6.200';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.200', date: '2026-12-20', notes: [
+                '「☀️ 白晝2」實機細節修正：① 手機頂部狀態列與底部導覽列（含 Android 15/16 全螢幕安全區、主畫面底部輸入外框與設定全螢幕視窗）與 App 暖白畫布（#fdfdfe）無縫融合（需安裝新編譯的 APK）。',
+                '② 設定 › Agent 與自主任務：「🛡️ 執行安全」區塊改為高對比深色字與白底選單，「🔔 需要你注意」的「🔎 現在檢查一次」修正為品牌鋼藍實心白字按鈕。',
+                '③ 全站一致性：一般與外觀、Agent 與自主任務、整合、多專家協作與多 Bot 設定的所有核取方塊（Checkbox）與 Toggle 開關統一為品牌鋼藍（#3b67b5）；修復語音與錄音「常駐背景與語音喚醒」開關看不見的問題；多 Bot／多專家面板由紫色改為品牌鋼藍配色。'
+            ] },
             { v: '2.6.199', date: '2026-12-20', notes: [
                 '設定 › 一般與外觀 新增第三種外觀模式「☀️ 白晝2」（參考 Google Antigravity 設計語彙）：三欄色票預覽卡並列「🌙 黑夜」「☀️ 白晝」「☀️ 白晝2」，原本的黑夜與白晝配色完全不變。',
                 '「☀️ 白晝2」全站視覺一致性：採用無重力暖白畫布（#fdfdfe）、品牌鋼藍主色（#3b67b5）、頂部極淡藍紫環境微光、AI 回覆純白極淡細框卡與使用者柔藍膠囊，並同步套用至側邊抽屜、＋展開面板、排程、筆記、錄音、NovaResearch、向量資料庫與簡報生成等所有子頁及系統狀態列。'
@@ -5065,19 +5077,33 @@ return html;
         };
         // v1.4.2（App v2.6.133）：系統狀態列（上）與導覽列（下）跟 App 背景同色——直接讀 nova-ui.css 的 --nv-canvas（B 案：黑夜 #131a24、白晝 #fafbfd），
         //   之後 token 再改也會自動跟上；原本寫死黑夜 #020617、白晝 #ffffff，跟 App 背景差一截。
-        window.novaSyncSystemBars = function(theme) {
-            var light = (theme === 'light' || theme === 'ag-light'), c = '';
+        window.novaSyncSystemBars = function(theme, _retry) {
+            theme = theme || (window.appState && appState.theme) || localStorage.getItem('nova_theme') || 'dark';
+            var light = (theme === 'light' || theme === 'ag-light');
+            var fallback = theme === 'ag-light' ? '#fdfdfe' : (light ? '#fafbfd' : '#131a24');
+            var c = '';
             try { c = getComputedStyle(document.documentElement).getPropertyValue('--nv-canvas').trim(); } catch(e) {}
-            if (!/^#[0-9a-fA-F]{6}$/.test(c)) c = theme === 'ag-light' ? '#fdfdfe' : (light ? '#fafbfd' : '#131a24');
+            if (!/^#[0-9a-fA-F]{6}$/.test(c) || (theme === 'ag-light' && c.toLowerCase() === '#fafbfd')) c = fallback;
+            try {
+                document.documentElement.style.setProperty('background-color', c, 'important');
+                if (document.body) document.body.style.setProperty('background-color', c, 'important');
+            } catch(e) {}
             try { if (window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.NovaSystemBars) Capacitor.Plugins.NovaSystemBars.setNavBar({ color: c, light: light }).catch(function(){}); } catch(e) {}
             if (window.Capacitor && typeof window.Capacitor.getPlatform === 'function' && window.Capacitor.getPlatform() === 'android') {
                 try {
                     var SB = Capacitor.Plugins && Capacitor.Plugins.StatusBar;
-                    if (SB) { SB.setBackgroundColor({ color: c }); SB.setStyle({ style: light ? 'LIGHT' : 'DARK' }); }
+                    if (SB) {
+                        SB.setOverlaysWebView({ overlay: false });
+                        SB.setBackgroundColor({ color: c });
+                        SB.setStyle({ style: light ? 'LIGHT' : 'DARK' });
+                    }
                 } catch(e) { console.warn('StatusBar 設定失敗:', e); }
             }
             var metaTheme = document.querySelector('meta[name="theme-color"]');
             if (metaTheme) metaTheme.setAttribute('content', c);
+            if (!_retry && typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(function () { try { window.novaSyncSystemBars(theme, true); } catch (e) {} });
+            }
             return c;
         };
         window.updateThemeButtons = function() {
