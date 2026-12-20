@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-ag-theme.css — NOVA Android「☀️ 白晝2」（Google Antigravity 風格，theme: 'ag-light'）
-   目前版本：v1.0.1
-   最後更新：2026-12-20（App v2.6.200）
+   目前版本：v1.0.2
+   最後更新：2026-12-20（App v2.6.201）
 
    版本紀錄：
+   v1.0.2 - App v2.6.201：比照白晝模式主畫面配色方案，將主對話區頂部導航列（∞、NOVA 通知標題、天氣、設定按鈕、三條橫槓按鈕那一列）與下方工具列改為純色 --nv-canvas (#fdfdfe) 並移除 main::before 頂端漸層，讓該列與手機上方狀態列及下方對話區完全同色無色差（其餘設定與樣式完全不變）。
    v1.0.1 - App v2.6.200（實機回饋 6 項修正）：
             ① 上下系統列與畫面無縫融合：補齊 color-scheme: light、#nova-composer-wrap／#view-dashboard 底部容器與全螢幕設定視窗／多專家視窗畫布底色統一為 #fdfdfe（搭配原生 NovaSystemBarsPlugin 同步 Window／DecorView／CoordinatorLayout 底色與關閉系統遮罩），微調頂端微光讓 y=0 頂邊與狀態列完全同色無接縫。
             ② 設定 › Agent 與自主任務：「🛡️ 執行安全」「💬 AI 主動說話」「每日提醒／需要你注意」等行內寫死淺灰字（#e2e8f0／#f1f5f9）與深色輸入框（#0f172a／#1e293b）全面轉為高對比深碳墨字與白底輸入框；「🔎 現在檢查一次」（#dg-tri）由紅底黑字修正為品牌鋼藍實心白字鈕，設定頁次要灰鈕補上清晰淺藍灰膠囊底框。
@@ -66,24 +67,24 @@ html.theme-light.theme-ag:root body #view-dashboard > div {
 html.theme-light.theme-ag:root body::after {
   background-color: var(--nv-canvas) !important;
 }
+/* 比照白晝模式主畫面：頂部導航列（∞／NOVA 通知／天氣／設定／三條橫槓）與下方工具列皆不套漸層、一律與主畫布 --nv-canvas (#fdfdfe) 同色 */
+html.theme-light.theme-ag:root body main,
 html.theme-light.theme-ag:root body #nova-mobile-topbar,
-html.theme-light.theme-ag:root .md\:hidden[class*="bg-transparent"] {
-  background-color: transparent !important;
+html.theme-light.theme-ag:root body main > .flex.items-center.justify-between,
+html.theme-light.theme-ag:root .md\:hidden[class*="bg-transparent"],
+html.theme-light.theme-ag:root body #view-dashboard .bg-transparent.flex.justify-between {
+  background-color: var(--nv-canvas) !important;
+  background-image: none !important;
   border-color: transparent !important;
+  box-shadow: none !important;
 }
-/* 頂端微光：y=0 處保持純淨 #fdfdfe 與手機頂部狀態列零色差銜接，向下柔和暈開 */
 html.theme-light.theme-ag:root main::before {
-  content: "";
-  position: absolute;
-  top: 10px; left: 0; right: 0;
-  height: 156px;
-  background: radial-gradient(95% 110px at 50% 42px, rgba(83, 127, 196, 0.075) 0%, rgba(126, 114, 212, 0.028) 55%, rgba(253, 253, 254, 0) 100%);
-  pointer-events: none;
-  z-index: 0;
+  content: none !important;
+  display: none !important;
 }
 
 /* 3. 覆寫 #light-theme-fix 與 nova-ui.css §25 寫死的 B 案色碼 */
-html.theme-light.theme-ag:root body .bg-slate-950,
+html.theme-light.theme-ag:root body .bg-slate-950:not(main),
 html.theme-light.theme-ag:root body #view-dashboard,
 html.theme-light.theme-ag:root body #view-schedule,
 html.theme-light.theme-ag:root body #view-notes,
