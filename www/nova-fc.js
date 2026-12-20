@@ -1,10 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
-   NOVA FC v1.2.0 — 前端 Function Calling 迴圈＋工具註冊表＋Context Caching
+   NOVA FC v1.2.1 — 前端 Function Calling 迴圈＋工具註冊表＋Context Caching
    ------------------------------------------------------------
    給 NOVA Android 用（手機沒有 sidecar，整個迴圈在 WebView 裡跑）。對外只露出 window.NovaFC（Node 下是 module.exports）；
    不碰 DOM、不碰 appState，所有外部依賴（fetch、金鑰、確認視窗）都由呼叫端注入，可用 node 直接測試。
 
    版本紀錄：
+     v1.2.1 (2026-12-20) - App v2.6.198：gemini-helium 也略過顯式快取（官方：explicit cachedContents 回 HTTP 400，只有隱式快取；同桌面 v1.80.0）。
      v1.2.0 (2026-12-19) - App v2.6.195：沒人在場時高風險工具一律先確認（對標桌面 nova-tool-guard.js v1.5.0；搭配新檔 nova-safety.js v1.0.0-android.1）。
         execTool／execMany 多看 needConfirm(tool)：原本的 needsConfirm，或 window.NovaSafety.forceConfirm(tool) 說要（Telegram 傳來、排程觸發這類
         沒人在場的一輪，Termux／Python、遠端 MCP、本地技能、工作資料夾的寫入，或名稱像寄送、刪除、執行、發佈的工具）。
@@ -34,7 +35,7 @@
 (function (root) {
   'use strict';
 
-  var API = { VERSION: '1.2.0' };
+  var API = { VERSION: '1.2.1' };
   var GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
   function sanitizeName(s, max) { return String(s == null ? '' : s).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, max || 63); }
@@ -147,7 +148,7 @@
     var now = Date.now();
     var emit = function (e) { if (o.onEvent) { try { o.onEvent(e); } catch (x) {} } };
     if (cacheBlocked[o.model] && cacheBlocked[o.model] > now) return null;
-    if (/^gemini-4-(carbon|hydrogen|neon)/.test(String(o.model || ''))) { emit({ type: 'cache_skipped', reason: o.model + ' 不支援顯式快取（只有隱式快取）' }); return null; }   // v1.0.1
+    if (/^gemini-(4-(carbon|hydrogen|neon)|helium)/.test(String(o.model || ''))) { emit({ type: 'cache_skipped', reason: o.model + ' 不支援顯式快取（只有隱式快取）' }); return null; }   // v1.0.1
     var body = {
       model: 'models/' + o.model,
       contents: o.contents,

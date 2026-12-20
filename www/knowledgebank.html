@@ -2,6 +2,11 @@
 <!--
   ═══ knowledgebank.html（NOVA Android 向量資料庫）v2（2026-10-11）═══
   版本紀錄：
+  v4.7 - 2026-12-20（App v2.6.198）：對應主畫面改成在上面疊一層開這一頁（新檔 nova-subpage.js v1.0.0-android.1，對標桌面 knowledgebank v1.7.0）：
+         ① 最前面多載入 nova-failover.js（模型備援，跟主畫面同一份）與 nova-subpage.js：從主畫面開時「返回」＝關掉這一層回主畫面
+            （主畫面不重新載入，資料保管的暗碼解鎖狀態保留）；讀 nova_key_* 時本機沒值就用主畫面記憶體裡的金鑰。
+         ② processPendingEmbeds（補算向量）跟主畫面的背景補算共用鎖 localStorage nova_kb_embed_lock（90 秒沒更新視為過期），不會兩邊同時重算；
+            補完一批就更新鎖的時間。
   v4.6 - 2026-12-09（App v2.6.184）：nova-interactions.js 連結改 ?v=1.0.1（Gemini 4 Neon 沒有 MINIMAL 思考等級；遇到已下架的 Argon 自動改用 Neon）。其餘不變。
   v4.5 - 2026-11-15（App v2.6.134）：最前面載入 nova-interactions.js v1.0.0（本頁的 Gemini generateContent 呼叫自動改走 Interactions API，失敗時退回舊介面）；本檔其餘不變。
   v4.4 - 2026-11-14（App v2.6.131）：nova-subpage-light.css 連結改 ?v=1.1.0（B 案配色：白晝冷色藍灰＋鈷藍、黑夜藍灰底與灰字提亮，對標桌面 knowledgebank v1.5.0～v1.6.0）；本檔其餘不變。
@@ -30,7 +35,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>NOVA 向量資料庫 v2</title>
 <link rel="stylesheet" href="./vendor/tailwind.css">
-<script src="./nova-interactions.js?v=1.0.1"></script>
+<script src="./nova-interactions.js?v=1.0.1"></script><script src="./nova-failover.js?v=1.0.0-android.1"></script><script src="./nova-subpage.js?v=1.0.0-android.1"></script>
 <script src="./vendor/phosphor-loader.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <!-- PDF / DOCX / XLSX 解析函式庫 (本機未內建向量資料庫所需的解析器，故透過 CDN 載入) -->
@@ -1045,17 +1050,23 @@ function applyKbTheme(theme) {
 let _kbPendingBusy = false;
 async function processPendingEmbeds() {
     if (_kbPendingBusy) return; _kbPendingBusy = true;
+    const LOCK = 'nova_kb_embed_lock', me = 'kbpage-' + Math.random().toString(36).slice(2, 8);   // v4.7：跟主畫面背景補算共用鎖
+    let mine = false;
     try {
         const pending = (await dbGetAll('chunks')).filter(c => !c.vector || !c.vector.length);
         if (!pending.length || !GEMINI_KEY()) return;
+        let l = null; try { l = JSON.parse(localStorage.getItem(LOCK) || 'null'); } catch (e) { l = null; }
+        if (l && Date.now() - (+l.at || 0) < 90000) { console.log('[NOVA][KB] 主畫面正在補算向量，這次略過'); return; }
+        try { localStorage.setItem(LOCK, JSON.stringify({ by: me, at: Date.now() })); mine = true; } catch (e) { /* */ }
         let done = 0;
         for (let i = 0; i < pending.length; i += EMBED_BATCH) {
             const batch = pending.slice(i, i + EMBED_BATCH);
             let vecs; try { vecs = await embedBatch(batch.map(c => formatDocumentText(c.text || '', c.docName || ''))); } catch (e) { console.warn('[NOVA][KB] 補算向量失敗，下次再試：', e); break; }
             for (let j = 0; j < batch.length; j++) { if (!vecs[j]) continue; const u = Object.assign({}, batch[j], { vector: vecs[j] }); delete u.pendingEmbed; await dbPut('chunks', u); done++; }
+            try { localStorage.setItem(LOCK, JSON.stringify({ by: me, at: Date.now() })); } catch (e) { /* */ }
         }
         if (done) { try { showKbToast('已補算 ' + done + ' 段向量'); renderDocList(); } catch (e) {} }
-    } catch (e) { console.warn('[NOVA][KB] processPendingEmbeds', e); } finally { _kbPendingBusy = false; }
+    } catch (e) { console.warn('[NOVA][KB] processPendingEmbeds', e); } finally { if (mine) { try { const l2 = JSON.parse(localStorage.getItem(LOCK) || 'null'); if (l2 && l2.by === me) localStorage.removeItem(LOCK); } catch (e) { /* */ } } _kbPendingBusy = false; }
 }
 window.addEventListener('DOMContentLoaded', async () => {
     applyKbTheme(localStorage.getItem('nova_theme') || 'dark');

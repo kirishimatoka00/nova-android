@@ -1,9 +1,15 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.56
+   目前版本：v1.5.57
    最後更新：2026-12-19
 
    版本紀錄：
+   v1.5.57 - App v2.6.198（對標桌面 nova-app-main.js v1.80.0～v1.81.0；搭配新檔 nova-subpage.js v1.0.0-android.1、knowledgebank.html v4.7、
+            presentation_generator.html v48、nova-fc.js v1.2.1、nova-autoreport.js v1.2.2）：
+            ① 新增 window.NovaKbBackfill：主畫面在背景補算還沒有向量的知識庫段落（從別台同步進來的），開 App 後約 90 秒第一次、之後每 10 分鐘，
+               從向量資料庫頁回來時也補一次；每批 16 段、間隔 0.3 秒，跟向量資料庫頁共用鎖 nova_kb_embed_lock；nova_kb_backfill='0' 關閉。
+            ② gemini-helium 後續（同桌面 v1.80.0）：斜線指令 /ghe；主聊天 404（帳號還沒開通）自動退回 3.6 Flash。
+            ★ NOVA_APP_VERSION 2.6.198、NOVA_CHANGELOG。
    v1.5.56 - App v2.6.197：gemini-helium 正式版（Google 2026-12-18 公告 GA，接替 gemini-4-hydrogen；免費與付費方案都能用；思考等級 minimal／low／medium／high〔預設〕／xhigh）。
             Gemini 請求的 fetch 統一修正（v2.6.19 那段）把 gemini-helium 也算進去：拿掉 temperature／topP／topK；thinkingBudget 換成 thinkingLevel
             （0→MINIMAL、≤1024→LOW、≤4096→MEDIUM、其餘 HIGH）。跟 Carbon／Hydrogen／Neon 不同，Helium 有 MINIMAL，所以不升成 LOW。
@@ -282,10 +288,16 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.197';
+        const NOVA_APP_VERSION = '2.6.198';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.198', date: '2026-12-20', notes: [
+                '向量資料庫、簡報生成改成在主畫面上面打開（不再整頁跳走）：按「返回」或手機的返回鍵就回到原本的畫面，聊天內容和資料保管的暗碼解鎖狀態都還在，不用重輸暗碼。',
+                '向量資料庫讀金鑰多一層保險：手機本機沒存到時，改用主畫面已載入的 Gemini 金鑰。',
+                '從別台同步來、還沒有向量的知識庫段落，主畫面會在背景自動補算（不用再打開向量資料庫頁）。',
+                'Gemini Helium：新增斜線指令 /ghe；帳號還沒開通時自動改用 3.6 Flash；自主任務的用量統計加入 Helium 價格。'
+            ] },
             { v: '2.6.197', date: '2026-12-20', notes: [
                 'Gemini Helium（gemini-helium）已正式推出（接替 Gemini 4 Hydrogen，免費額度也能用）：NOVA 呼叫它時改用它支援的思考等級（含最省的 minimal），不送它不收的溫度參數；Pro 深度研究的模型標籤標成「均衡」新一代快速模型。'
             ] },
@@ -8952,6 +8964,7 @@ msg.files : (msg.file ? [msg.file] : []);
             '/g4c':   { model: 'gemini', geminiModel: 'gemini-4-carbon',        label: 'Gemini 4 Carbon' },     // v2.6.130
             '/g4a':   { model: 'gemini', geminiModel: 'gemini-4-neon',          label: 'Gemini 4 Neon（Argon 已移除）' },   // v1.5.43：Argon 已下架，舊指令導向 Neon
             '/g4n':   { model: 'gemini', geminiModel: 'gemini-4-neon',          label: 'Gemini 4 Neon' },                  // v1.5.43
+            '/ghe':   { model: 'gemini', geminiModel: 'gemini-helium',          label: 'Gemini Helium' },                  // v1.5.57（同桌面 v1.80.0）
             '/g3f':   { model: 'gemini', geminiModel: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview' },
             '/g3.8f': { model: 'gemini', geminiModel: 'gemini-3.8-flash',       label: 'Gemini 3.8 Flash' },
             '/g3.6f': { model: 'gemini', geminiModel: 'gemini-3.6-flash',       label: 'Gemini 3.6 Flash' },
@@ -8986,6 +8999,7 @@ msg.files : (msg.file ? [msg.file] : []);
             { c: '/g4h',  d: '切換：Gemini 4 Hydrogen' },
             { c: '/g4c',  d: '切換：Gemini 4 Carbon（沒有免費額度）' },
             { c: '/g4n',  d: '切換：Gemini 4 Neon（沒有免費額度）' },
+            { c: '/ghe',  d: '切換：Gemini Helium' },   // v1.5.57
             { c: '/cloud', d: '交給雲端分身做（例如 /cloud 查某網站價格），可看即時畫面' },
             { c: '/g3.1p', d: '切換：Gemini 3.1 Pro Preview' },
             { c: '/gk',   d: '切換：Grok 智慧切換' },
@@ -16283,6 +16297,45 @@ window.startMultiAgentResearch = async function() {
             return (data.embeddings || []).map(e => e.values);
         }
 
+        // ★ v1.5.57（App v2.6.198）：主畫面在背景補算向量（對標桌面 nova-app-main.js v1.81.0 的 novaKbBackfillPending）。
+        //   從別台同步進來的段落只有文字、沒有向量，原本要打開向量資料庫頁才會補；現在主畫面自己補：開 App 後約 90 秒第一次，之後每 10 分鐘，
+        //   從向量資料庫頁回來時也補一次。每批 16 段、批次間隔 0.3 秒，嵌入文字格式跟 knowledgebank.html 相同（title: 文件名 | text: 段落），
+        //   出錯就停、下次再補。跟向量資料庫頁共用鎖 localStorage nova_kb_embed_lock（90 秒沒更新視為過期），不會兩邊同時重算。
+        //   localStorage nova_kb_backfill = '0' 關閉（預設開）。沒有 Gemini 金鑰時不做。
+        window.NovaKbBackfill = (function () {
+            let busy = false, timer = null, last = null;
+            const LOCK = 'nova_kb_embed_lock', me = 'main-' + Math.random().toString(36).slice(2, 8);
+            const lockGet = () => { try { return JSON.parse(localStorage.getItem(LOCK) || 'null'); } catch (e) { return null; } };
+            const lockTake = () => { const l = lockGet(); if (l && l.by !== me && Date.now() - (+l.at || 0) < 90000) return false; try { localStorage.setItem(LOCK, JSON.stringify({ by: me, at: Date.now() })); } catch (e) { /* */ } return true; };
+            const lockFree = () => { const l = lockGet(); if (l && l.by === me) try { localStorage.removeItem(LOCK); } catch (e) { /* */ } };
+            async function run() {
+                if (busy || localStorage.getItem('nova_kb_backfill') === '0' || !(appState.keys && appState.keys.gemini)) return { skipped: true };
+                busy = true;
+                let done = 0, err = '';
+                try {
+                    const pending = (await novaKbGetAllChunks()).filter(c => !c.vector || !c.vector.length);
+                    if (!pending.length) return { done: 0, pending: 0 };
+                    if (!lockTake()) return { skipped: true, reason: 'locked' };
+                    for (let i = 0; i < pending.length; i += 16) {
+                        const batch = pending.slice(i, i + 16);
+                        let vecs;
+                        try { vecs = await novaKbEmbedDocumentBatch(batch.map(c => `title: ${c.docName || 'none'} | text: ${c.text || ''}`)); }
+                        catch (e) { err = String((e && e.message) || e).slice(0, 160); break; }
+                        for (let j = 0; j < batch.length; j++) { if (!vecs[j]) continue; const u = Object.assign({}, batch[j], { vector: vecs[j] }); delete u.pendingEmbed; await novaKbPut('chunks', u); done++; }
+                        try { localStorage.setItem(LOCK, JSON.stringify({ by: me, at: Date.now() })); } catch (e) { /* */ }
+                        await new Promise(r => setTimeout(r, 300));
+                    }
+                    if (done) { console.log('[NOVA][KB] 背景補算向量 ' + done + ' 段'); try { window.dispatchEvent(new CustomEvent('nova-kb-changed', { detail: { backfilled: done } })); } catch (e) { /* */ } }
+                    if (err) console.warn('[NOVA][KB] 背景補算向量中斷，下次再試：', err);
+                    return { done, pending: pending.length, err };
+                } catch (e) { console.warn('[NOVA][KB] 背景補算向量', e); return { done, err: String(e) }; }
+                finally { lockFree(); busy = false; last = { at: Date.now(), done, err }; }
+            }
+            function kick(ms) { clearTimeout(timer); timer = setTimeout(() => { run().finally(() => { timer = setTimeout(() => kick(0), 10 * 60 * 1000); }); }, ms == null ? 0 : ms); }
+            setTimeout(() => kick(0), 90000);
+            return { run, kick, last: () => last, busy: () => busy };
+        })();
+
         async function novaKbEnsureNotesFolder() {
             const folders = await novaKbGetAllFolders();
             if (!folders.some(f => f.id === NOVA_KB_NOTES_FOLDER_ID)) {
@@ -18544,7 +18597,7 @@ if (appState.pendingAnalyzeContextId) {
                     // 🔄 一般 LLM model 404 fallback（明確排除 image model，避免誤觸發）
                     if (!res.ok && data.error && data.error.code === 404 &&
                         !isGeminiImageModel &&
-                        (selectedModelName.includes('preview') || selectedModelName.includes('3.') || /^gemini-4-(carbon|neon)/.test(selectedModelName))) {   // v1.5.43：Carbon／Neon 找不到也退回
+                        (selectedModelName.includes('preview') || selectedModelName.includes('3.') || /^gemini-(4-(carbon|neon)|helium)/.test(selectedModelName))) {   // v1.5.43：Carbon／Neon 找不到也退回；v1.5.57：Helium（帳號還沒開通）退回 3.6 Flash
                         console.warn(`[Auto-Fallback] Model ${selectedModelName} not found, retrying with 2.5 series.`);
                         let fallbackModel = 'gemini-3.6-flash';
                         if ((selectedModelName.includes('pro') && selectedModelName !== 'gemini-3.1-pro-preview') || /^gemini-4-(carbon|neon)/.test(selectedModelName)) fallbackModel = 'gemini-3.1-pro-preview';

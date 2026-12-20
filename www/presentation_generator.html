@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <!--
-  ═══ presentation_generator v47（Android；2026-12-19，App v2.6.196）═══
+  ═══ presentation_generator v48（Android；2026-12-20，App v2.6.198）═══
+  v48：主畫面改成在上面疊一層開這一頁（新檔 nova-subpage.js v1.0.0-android.1，對標桌面 presentation_generator v60）：在 nova-interactions.js 後面
+       多載入 nova-failover.js（模型備援）與 nova-subpage.js——從主畫面開時「返回」＝關掉這一層（主畫面不重新載入，資料保管的暗碼解鎖狀態保留）；
+       讀 nova_key_* 時本機沒值就用主畫面記憶體裡的金鑰。其餘不變。
   v47：四個文字模型下拉新增 gemini-helium（Gemini Helium，接在 Gemini 4 Neon 後面；使用者要求加入主對話及周邊功能的 Gemini 模型清單）。
   v46：模型清單異動（對標桌面 v57）：四個文字模型下拉新增 gemini-4-neon（Gemini 4 Neon）、移除已下架的 gemini-4-argon。
        之前存的 Argon 由主程式啟動時的設定搬移改成 Neon；本頁的 Gemini 呼叫走 nova-interactions.js v1.0.1，遇到 Argon 也會自動改用 Neon。
@@ -44,7 +47,7 @@
 
     <!-- Tailwind：CDN 為主（有網路），vendor/tailwind.css 為離線備援 -->
     <link rel="stylesheet" href="./vendor/tailwind.css">
-    <script src="./nova-interactions.js?v=1.0.1"></script>
+    <script src="./nova-interactions.js?v=1.0.1"></script><script src="./nova-failover.js?v=1.0.0-android.1"></script><script src="./nova-subpage.js?v=1.0.0-android.1"></script>
     <script src="https://cdn.tailwindcss.com" onerror="console.warn('[NOVA] Tailwind CDN 載入失敗，使用本地 CSS')"></script>
     <script src="./vendor/phosphor-loader.js"></script>
     <script src="./vendor/pptxgen.bundle.js"></script>
