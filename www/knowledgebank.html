@@ -2,6 +2,7 @@
 <!--
   ═══ knowledgebank.html（NOVA Android 向量資料庫）v2（2026-10-11）═══
   版本紀錄：
+  v4.8 - 2026-12-20（App v2.6.199）：支援新主題「☀️ 白晝2（ag-light，Google Antigravity 風格）」——連結 nova-ag-theme.css，applyKbTheme 同步掛上 theme-light theme-ag。
   v4.7 - 2026-12-20（App v2.6.198）：對應主畫面改成在上面疊一層開這一頁（新檔 nova-subpage.js v1.0.0-android.1，對標桌面 knowledgebank v1.7.0）：
          ① 最前面多載入 nova-failover.js（模型備援，跟主畫面同一份）與 nova-subpage.js：從主畫面開時「返回」＝關掉這一層回主畫面
             （主畫面不重新載入，資料保管的暗碼解鎖狀態保留）；讀 nova_key_* 時本機沒值就用主畫面記憶體裡的金鑰。
@@ -35,7 +36,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>NOVA 向量資料庫 v2</title>
 <link rel="stylesheet" href="./vendor/tailwind.css">
-<script src="./nova-interactions.js?v=1.0.1"></script><script src="./nova-failover.js?v=1.0.0-android.1"></script><script src="./nova-subpage.js?v=1.0.0-android.1"></script>
+<script src="./nova-interactions.js?v=1.0.1"></script><script src="./nova-failover.js?v=1.0.0-android.1"></script><script src="./nova-subpage.js?v=1.0.1-android.1"></script>
 <script src="./vendor/phosphor-loader.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <!-- PDF / DOCX / XLSX 解析函式庫 (本機未內建向量資料庫所需的解析器，故透過 CDN 載入) -->
@@ -86,6 +87,7 @@
   .theme-light ::-webkit-scrollbar-thumb { background:#cbd5e1; }
 </style>
 <link rel="stylesheet" href="./nova-subpage-light.css?v=1.1.0">
+<link rel="stylesheet" href="./nova-ag-theme.css?v=1.0.0">
 </head>
 <body class="bg-slate-950 text-white min-h-screen flex flex-col">
 
@@ -1038,11 +1040,12 @@ async function testKbSearch() {
 
 // ---------- 白晝/黑夜模式（自動與主程式同步，不提供獨立切換按鈕） ----------
 function applyKbTheme(theme) {
-    if (theme === 'light') {
+    if (theme === 'light' || theme === 'ag-light') {
         document.documentElement.classList.add('theme-light');
     } else {
         document.documentElement.classList.remove('theme-light');
     }
+    document.documentElement.classList.toggle('theme-ag', theme === 'ag-light');
 }
 
 // ---------- 初始化 ----------

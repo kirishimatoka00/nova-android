@@ -1,5 +1,8 @@
 <!DOCTYPE html>
 <!--
+  ═══ presentation_generator v49（Android；2026-12-20，App v2.6.199）═══
+  v49：支援新主題「☀️ 白晝2（ag-light，Google Antigravity 風格）」——連結 nova-ag-theme.css，applyPgTheme 認得 ag-light（同時掛 theme-light theme-ag）
+       且開啟本頁時不再將 ag-light 改寫回 light；nova-subpage.js 更新至 ?v=1.0.1-android.1。
   ═══ presentation_generator v48（Android；2026-12-20，App v2.6.198）═══
   v48：主畫面改成在上面疊一層開這一頁（新檔 nova-subpage.js v1.0.0-android.1，對標桌面 presentation_generator v60）：在 nova-interactions.js 後面
        多載入 nova-failover.js（模型備援）與 nova-subpage.js——從主畫面開時「返回」＝關掉這一層（主畫面不重新載入，資料保管的暗碼解鎖狀態保留）；
@@ -47,7 +50,7 @@
 
     <!-- Tailwind：CDN 為主（有網路），vendor/tailwind.css 為離線備援 -->
     <link rel="stylesheet" href="./vendor/tailwind.css">
-    <script src="./nova-interactions.js?v=1.0.1"></script><script src="./nova-failover.js?v=1.0.0-android.1"></script><script src="./nova-subpage.js?v=1.0.0-android.1"></script>
+    <script src="./nova-interactions.js?v=1.0.1"></script><script src="./nova-failover.js?v=1.0.0-android.1"></script><script src="./nova-subpage.js?v=1.0.1-android.1"></script>
     <script src="https://cdn.tailwindcss.com" onerror="console.warn('[NOVA] Tailwind CDN 載入失敗，使用本地 CSS')"></script>
     <script src="./vendor/phosphor-loader.js"></script>
     <script src="./vendor/pptxgen.bundle.js"></script>
@@ -119,6 +122,7 @@
         .img-pick-thumb .err-ph { width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#475569;font-size:10px; }
     </style>
 <link rel="stylesheet" href="./nova-subpage-light.css?v=1.1.0">
+<link rel="stylesheet" href="./nova-ag-theme.css?v=1.0.0">
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen">
 
@@ -944,20 +948,22 @@ window.importPgHistory = function(event) {
 
 // ── 主題同步（與主程式 nova_theme 連動，使用相同 invert 方案）──
 function applyPgTheme(theme) {
-    const isDark = theme !== 'light';
+    const isLight = (theme === 'light' || theme === 'ag-light');
+    const isDark = !isLight;
     const html = document.documentElement;
     if (isDark) {
-        html.classList.remove('pg-light-mode', 'theme-light');
+        html.classList.remove('pg-light-mode', 'theme-light', 'theme-ag');
     } else {
         html.classList.add('pg-light-mode', 'theme-light');
+        html.classList.toggle('theme-ag', theme === 'ag-light');
     }
     const icon = document.getElementById('pg-theme-icon');
     if (icon) icon.className = isDark ? 'ph-bold ph-moon' : 'ph-bold ph-sun';
     const iconMenu = document.getElementById('pg-theme-icon-menu');
     const label = document.getElementById('pg-theme-label');
     if (iconMenu) iconMenu.className = isDark ? 'ph-bold ph-moon' : 'ph-bold ph-sun';
-    if (label) label.textContent = isDark ? '黑夜模式（與主程式同步）' : '白晝模式（與主程式同步）';
-    localStorage.setItem('nova_theme', isDark ? 'dark' : 'light');
+    if (label) label.textContent = isDark ? '黑夜模式（與主程式同步）' : (theme === 'ag-light' ? '白晝2模式（與主程式同步）' : '白晝模式（與主程式同步）');
+    localStorage.setItem('nova_theme', isDark ? 'dark' : theme);
 }
 
 window.togglePgTheme = function() {

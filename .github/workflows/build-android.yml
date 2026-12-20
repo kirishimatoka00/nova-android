@@ -1,6 +1,7 @@
 name: Build Capacitor Android APK
 
 # 版本紀錄：
+#   2026-12-20（App v2.6.199，分支 feat/theme-light2）- 新增 push 觸發分支 "feat/theme-light2"（使用者選擇方式 B：推送該功能分支時自動編譯並上傳 Debug APK）。
 #   2026-12-18（App v2.6.194 之後）- Actions 升級到現行主版本，消除兩個警告（使用者要求）：
 #     checkout v4→v7、setup-node v4→v7、setup-java v4→v6、upload-artifact v4→v7（都改用 Node.js 24 執行環境，
 #     不再出現「Node.js 20 is deprecated」與「setup-java v4 is deprecated」）。設定參數不變；upload-artifact 的 archive 預設仍是 true，
@@ -8,7 +9,7 @@ name: Build Capacitor Android APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "feat/theme-light2" ]
   workflow_dispatch:
 
 jobs:

@@ -1,9 +1,16 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.57
-   最後更新：2026-12-19
+   目前版本：v1.5.58
+   最後更新：2026-12-20
 
    版本紀錄：
+   v1.5.58 - App v2.6.199（新增「☀️ 白晝2」Google Antigravity 風格全站配色；搭配新檔 nova-ag-theme.css v1.0.0、index.html v2.6.199、
+            nova-settings-ui.js v1.4.2、nova-subpage.js v1.0.1-android.1、knowledgebank.html v4.8、presentation_generator.html v49）：
+            ① 設定 › 一般與外觀 新增第三種主題「☀️ 白晝2」（theme === 'ag-light'），與既有「🌙 黑夜」（dark）、「☀️ 白晝」（light，B 案鈷藍）並列為三欄色票預覽卡（.nv-theme-grid）。
+            ② applyTheme(theme)：當 theme === 'ag-light' 時同時掛上 html.theme-light 與 html.theme-ag（沿用全站 15+ 個模組既有的 theme-light 判斷，再由 nova-ag-theme.css 以更高權重覆寫為無重力暖白 #fdfdfe 畫布、鋼藍 #3b67b5 主色、極淡白卡 AI 回覆細框與頂端微光）；#light-theme-fix 固定插在 nova-ag-theme.css 之前以確保層疊順序；既有 dark 與 light 視覺零變動。
+            ③ novaSyncSystemBars(theme)：狀態列、導覽列與 meta theme-color 支援 ag-light（讀取 --nv-canvas #fdfdfe，圖示切為深色 Style.Light）。
+            ④ updateThemeButtons() 與 initSettingsTabs() 支援 theme-btn-ag 三態切換與讀取。
+            ★ NOVA_APP_VERSION 2.6.199、NOVA_CHANGELOG。
    v1.5.57 - App v2.6.198（對標桌面 nova-app-main.js v1.80.0～v1.81.0；搭配新檔 nova-subpage.js v1.0.0-android.1、knowledgebank.html v4.7、
             presentation_generator.html v48、nova-fc.js v1.2.1、nova-autoreport.js v1.2.2）：
             ① 新增 window.NovaKbBackfill：主畫面在背景補算還沒有向量的知識庫段落（從別台同步進來的），開 App 後約 90 秒第一次、之後每 10 分鐘，
@@ -288,10 +295,14 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.198';
+        const NOVA_APP_VERSION = '2.6.199';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.199', date: '2026-12-20', notes: [
+                '設定 › 一般與外觀 新增第三種外觀模式「☀️ 白晝2」（參考 Google Antigravity 設計語彙）：三欄色票預覽卡並列「🌙 黑夜」「☀️ 白晝」「☀️ 白晝2」，原本的黑夜與白晝配色完全不變。',
+                '「☀️ 白晝2」全站視覺一致性：採用無重力暖白畫布（#fdfdfe）、品牌鋼藍主色（#3b67b5）、頂部極淡藍紫環境微光、AI 回覆純白極淡細框卡與使用者柔藍膠囊，並同步套用至側邊抽屜、＋展開面板、排程、筆記、錄音、NovaResearch、向量資料庫與簡報生成等所有子頁及系統狀態列。'
+            ] },
             { v: '2.6.198', date: '2026-12-20', notes: [
                 '向量資料庫、簡報生成改成在主畫面上面打開（不再整頁跳走）：按「返回」或手機的返回鍵就回到原本的畫面，聊天內容和資料保管的暗碼解鎖狀態都還在，不用重輸暗碼。',
                 '向量資料庫讀金鑰多一層保險：手機本機沒存到時，改用主畫面已載入的 Gemini 金鑰。',
@@ -5039,22 +5050,25 @@ return html;
                             background-color: #c03333 !important; color: #ffffff !important; border-color: #c03333 !important; box-shadow: none !important;
                         }
                 `;
-                document.head.appendChild(style);
+                const agLink = document.querySelector('link[href*="nova-ag-theme.css"]');
+                if (agLink && agLink.parentNode) agLink.parentNode.insertBefore(style, agLink);
+                else document.head.appendChild(style);
             }
 
-            if (theme === 'light') {
+            if (theme === 'light' || theme === 'ag-light') {
                 document.documentElement.classList.add('theme-light');
             } else {
                 document.documentElement.classList.remove('theme-light');
             }
+            document.documentElement.classList.toggle('theme-ag', theme === 'ag-light');
             window.novaSyncSystemBars(theme);   // v1.4.2：狀態列／導覽列跟 App 背景同色（取代原本寫死的 #ffffff／#020617）
         };
         // v1.4.2（App v2.6.133）：系統狀態列（上）與導覽列（下）跟 App 背景同色——直接讀 nova-ui.css 的 --nv-canvas（B 案：黑夜 #131a24、白晝 #fafbfd），
         //   之後 token 再改也會自動跟上；原本寫死黑夜 #020617、白晝 #ffffff，跟 App 背景差一截。
         window.novaSyncSystemBars = function(theme) {
-            var light = (theme === 'light'), c = '';
+            var light = (theme === 'light' || theme === 'ag-light'), c = '';
             try { c = getComputedStyle(document.documentElement).getPropertyValue('--nv-canvas').trim(); } catch(e) {}
-            if (!/^#[0-9a-fA-F]{6}$/.test(c)) c = light ? '#fafbfd' : '#131a24';
+            if (!/^#[0-9a-fA-F]{6}$/.test(c)) c = theme === 'ag-light' ? '#fdfdfe' : (light ? '#fafbfd' : '#131a24');
             try { if (window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.NovaSystemBars) Capacitor.Plugins.NovaSystemBars.setNavBar({ color: c, light: light }).catch(function(){}); } catch(e) {}
             if (window.Capacitor && typeof window.Capacitor.getPlatform === 'function' && window.Capacitor.getPlatform() === 'android') {
                 try {
@@ -5070,6 +5084,7 @@ return html;
             const t = appState.theme || 'dark';
             const darkBtn = document.getElementById('theme-btn-dark');
             const lightBtn = document.getElementById('theme-btn-light');
+            const agBtn = document.getElementById('theme-btn-ag');
             if (darkBtn) {
                 darkBtn.classList.toggle('border-blue-500', t === 'dark');
                 darkBtn.classList.toggle('border-slate-700', t !== 'dark');
@@ -5081,6 +5096,12 @@ return html;
                 lightBtn.classList.toggle('border-slate-700', t !== 'light');
                 lightBtn.classList.toggle('ring-2', t === 'light');
                 lightBtn.classList.toggle('ring-yellow-400', t === 'light');
+            }
+            if (agBtn) {
+                agBtn.classList.toggle('border-blue-500', t === 'ag-light');
+                agBtn.classList.toggle('border-slate-700', t !== 'ag-light');
+                agBtn.classList.toggle('ring-2', t === 'ag-light');
+                agBtn.classList.toggle('ring-blue-500', t === 'ag-light');
             }
         };
 
@@ -5111,8 +5132,9 @@ return html;
                 <div>
                     <label class="block text-sm font-medium text-slate-300 mb-2">介面主題配色 (自動套用於全設備)</label>
                     <select id="key-theme-mode" class="w-full bg-slate-800 text-white border border-slate-700 rounded-lg p-3 text-sm focus:outline-none focus:border-blue-500 mb-4">
-                        <option value="dark">🌙 黑夜模式 (Dark Mode)</option>
-                        <option value="light">☀️ 白晝模式 (Light Mode)</option>
+                        <option value="dark">🌙 黑夜 (Dark Mode)</option>
+                        <option value="light">☀️ 白晝 (Light Mode)</option>
+                        <option value="ag-light">☀️ 白晝2 (Google Antigravity)</option>
                     </select>
                     <label class="block text-sm font-medium text-slate-300 mb-2">主色調 (UI 顏色)</label>
                     <select id="key-ui-color" class="w-full bg-slate-800 text-white border border-slate-700 rounded-lg p-3 text-sm focus:outline-none focus:border-blue-500">
