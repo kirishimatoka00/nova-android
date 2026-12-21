@@ -1,6 +1,7 @@
 name: Build Capacitor Android APK
 
 # 版本紀錄：
+#   2026-12-21（App v2.6.205 之後）- 分支 feat/theme-light2 已合併進 main、不再使用（使用者要求）：拿掉推送該分支時自動編譯的觸發，只剩 main。
 #   2026-12-20（App v2.6.199，分支 feat/theme-light2）- 新增 push 觸發分支 "feat/theme-light2"（使用者選擇方式 B：推送該功能分支時自動編譯並上傳 Debug APK）。
 #   2026-12-18（App v2.6.194 之後）- Actions 升級到現行主版本，消除兩個警告（使用者要求）：
 #     checkout v4→v7、setup-node v4→v7、setup-java v4→v6、upload-artifact v4→v7（都改用 Node.js 24 執行環境，
@@ -9,7 +10,7 @@ name: Build Capacitor Android APK
 
 on:
   push:
-    branches: [ "main", "feat/theme-light2" ]
+    branches: [ "main" ]
   workflow_dispatch:
 
 jobs:
