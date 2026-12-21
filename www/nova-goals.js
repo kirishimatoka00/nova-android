@@ -1,11 +1,14 @@
 /* ═══════════════════════════════════════════════════════════
    nova-goals.js（Android）— 🎯 長期目標（給一個目標，NOVA 分次推進；可交給雲端分身代跑）
-   目前版本：v1.1.1-android.1（概念對標桌面 nova-goals.js v1.1.0 與 Meta Muse 的「目標 → 計畫 → 持續推進」）
+   目前版本：v1.1.2-android.1（概念對標桌面 nova-goals.js v1.1.0 與 Meta Muse 的「目標 → 計畫 → 持續推進」）
    最後更新：2026-12-21
 
    版本紀錄（只記這個檔案自己的變更）：
-   v1.1.1-android.1 (2026-12-21) App v2.6.205。合併「☀️ 白晝2」主題時發現：輸入框與底部小視窗用的顏色變數 --nv-input／--nv-elev 全站沒有定義，
-            白晝與白晝2 會顯示成深色底。改用各主題都有定義的 --nv-card（黑夜 #1a2230、白晝與白晝2 #ffffff）。
+   v1.1.2-android.1 (2026-12-21) App v2.6.207。更正 v1.1.1-android.1 的說法：--nv-input 在 nova-ui.css（黑夜 #0f141c、白晝 #ffffff）與 nova-ag-theme.css（#ffffff）都有定義，
+            當時改成 --nv-card 不必要。輸入框改回 --nv-input，底部小視窗維持 --nv-card。
+            設定頁卡片裡的輸入框本來就被 nova-ui.css 的 #settings-modal .ns-sec-body 規則統一成 --nv-card（!important），兩種寫法畫面上一樣；實際有差的是「💬 回答」底部小視窗裡的文字框：改回 --nv-input 後黑夜下比小視窗底色深一階（白晝、白晝2 都是白色）。
+   v1.1.1-android.1 (2026-12-21) App v2.6.205。合併「☀️ 白晝2」主題時把輸入框與底部小視窗的顏色變數 --nv-input／--nv-elev 改成 --nv-card。
+            （更正：當時說兩個都「全站沒有定義」有誤——--nv-elev 確實沒定義，小視窗的修正有效；--nv-input 其實有定義，見 v1.1.2-android.1。）
    v1.1.0-android.1 (2026-12-21) App v2.6.204。App 關掉時也推進（要新 APK，原生 NovaTrig.java）：
             ① 新增 handoff()：雲端代跑開著、雲端有設定、總開關開著時，挑下一個要推進的目標，先算好這一步要送的文字與預估用量
                （每天上限、目標累計上限都先檢查；超過就不交接），時間調進活動時段，交給 nova-triggers.js 傳給原生端。
@@ -35,7 +38,7 @@
 (function (W) {
     'use strict';
     if (W.NovaGoals) return;
-    var VERSION = '1.1.1-android.1';
+    var VERSION = '1.1.2-android.1';
     var K = 'nova_goals';
     var ls = function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
     var lsJ = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
@@ -259,7 +262,7 @@
         var h = document.createElement('div'); h.style.cssText = 'font-weight:600'; h.textContent = '🎯 ' + g.title;
         var q = document.createElement('div'); q.style.cssText = 'font-size:13px;opacity:.85;margin:6px 0;white-space:pre-wrap'; q.textContent = g.ask || '（補充說明給 NOVA）';
         var ta = document.createElement('textarea'); ta.rows = 4;
-        ta.style.cssText = 'width:100%;background:var(--nv-card,#020617);color:inherit;border:1px solid var(--nv-line,#334155);border-radius:10px;padding:8px;font-size:14px';
+        ta.style.cssText = 'width:100%;background:var(--nv-input,#020617);color:inherit;border:1px solid var(--nv-line,#334155);border-radius:10px;padding:8px;font-size:14px';
         var row = document.createElement('div'); row.style.cssText = 'display:flex;gap:8px;margin-top:8px';
         var ok = document.createElement('button'); ok.type = 'button'; ok.textContent = '送出並繼續'; ok.style.cssText = 'flex:1;padding:10px;border-radius:10px;border:none;background:#0284c7;color:#fff';
         var no = document.createElement('button'); no.type = 'button'; no.textContent = '取消'; no.style.cssText = 'flex:1;padding:10px;border-radius:10px;border:1px solid var(--nv-line,#334155);background:transparent;color:inherit';
@@ -304,7 +307,7 @@
     function renderSettings() {
         var box = document.getElementById('nova-goals-box'); if (!box) return;
         var ae = document.activeElement; if (ae && box.contains(ae) && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA')) return;
-        var IN = 'background:var(--nv-card,#0f172a);border:1px solid var(--nv-line,#334155);border-radius:8px;padding:4px 6px;font-size:12px;color:inherit';
+        var IN = 'background:var(--nv-input,#0f172a);border:1px solid var(--nv-line,#334155);border-radius:8px;padding:4px 6px;font-size:12px;color:inherit';
         var B = 'padding:4px 9px;border-radius:8px;border:none;font-size:11px;';
         var cl = !!cloud(), G = list();
         box.innerHTML = '<label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" id="ng-cloud"' + (enabled() ? ' checked' : '') + ' style="width:18px;height:18px"> 交給雲端分身代跑（24 小時推進，可上網、跑程式）</label>'

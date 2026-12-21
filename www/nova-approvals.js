@@ -1,11 +1,13 @@
 /* ═══════════════════════════════════════════════════════════
    nova-approvals.js（Android）— 🗳 等你決定（批准清單）與 NOVA 行動紀錄
-   目前版本：v1.1.1-android.1（概念對標桌面「等你決定」與 Muse 的完整稽核紀錄）
+   目前版本：v1.1.2-android.1（概念對標桌面「等你決定」與 Muse 的完整稽核紀錄）
    最後更新：2026-12-21
 
    版本紀錄（只記這個檔案自己的變更）：
-   v1.1.1-android.1 (2026-12-21) App v2.6.205。合併「☀️ 白晝2」主題時發現：輸入框與底部小視窗用的顏色變數 --nv-input／--nv-elev 全站沒有定義，
-            白晝與白晝2 會顯示成深色底。改用各主題都有定義的 --nv-card（黑夜 #1a2230、白晝與白晝2 #ffffff）。
+   v1.1.2-android.1 (2026-12-21) App v2.6.207。更正 v1.1.1-android.1 的說法：--nv-input 在 nova-ui.css（黑夜 #0f141c、白晝 #ffffff）與 nova-ag-theme.css（#ffffff）都有定義，
+            當時改成 --nv-card 不必要。這個檔沒有輸入框，只有底部小視窗（維持 --nv-card），程式不變。
+   v1.1.1-android.1 (2026-12-21) App v2.6.205。合併「☀️ 白晝2」主題時把輸入框與底部小視窗的顏色變數 --nv-input／--nv-elev 改成 --nv-card。
+            （更正：當時說兩個都「全站沒有定義」有誤——--nv-elev 確實沒定義，小視窗的修正有效；--nv-input 其實有定義，見 v1.1.2-android.1。）
    v1.1.0-android.1 (2026-12-21) App v2.6.204。通知上的允許／拒絕按鈕（要新 APK，原生 NovaTrig.java）：
             App 不在前景時新增的「等你決定」，另外跳一則有「✅ 允許／⛔ 拒絕」按鈕的系統通知（NovaAway.apprNotify）；按了之後由 nova-triggers.js 取回交給 decide()。
             在 App 裡處理掉的，順手把那則系統通知收掉（apprCancel）。舊 APK 沒有這些方法就略過。
@@ -27,7 +29,7 @@
 (function (W) {
     'use strict';
     if (W.NovaApprovals) return;
-    var VERSION = '1.1.1-android.1';
+    var VERSION = '1.1.2-android.1';
     var K_Q = 'nova_approvals', K_LOG = 'nova_action_log';
     var ls = function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
     var lsJ = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };

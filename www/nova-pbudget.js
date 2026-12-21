@@ -1,11 +1,14 @@
 /* ═══════════════════════════════════════════════════════════
    nova-pbudget.js（Android）— 主動功能的總開關、安靜時段、每天 token 用量上限與共用的模型呼叫
-   目前版本：v1.0.1-android.1
+   目前版本：v1.0.2-android.1
    最後更新：2026-12-21
 
    版本紀錄（只記這個檔案自己的變更）：
-   v1.0.1-android.1 (2026-12-21) App v2.6.205。合併「☀️ 白晝2」主題時發現：輸入框與底部小視窗用的顏色變數 --nv-input／--nv-elev 全站沒有定義，
-            白晝與白晝2 會顯示成深色底。改用各主題都有定義的 --nv-card（黑夜 #1a2230、白晝與白晝2 #ffffff）。
+   v1.0.2-android.1 (2026-12-21) App v2.6.207。更正 v1.0.1-android.1 的說法：--nv-input 在 nova-ui.css（黑夜 #0f141c、白晝 #ffffff）與 nova-ag-theme.css（#ffffff）都有定義，
+            當時改成 --nv-card 不必要。輸入框改回 --nv-input，底部小視窗維持 --nv-card。
+            設定頁卡片裡的輸入框本來就被 nova-ui.css 的 #settings-modal .ns-sec-body 規則統一成 --nv-card（!important），兩種寫法畫面上一樣；這個檔只有設定卡片裡的輸入框，改回 --nv-input 只是讓寫法與其他檔一致，畫面不變。
+   v1.0.1-android.1 (2026-12-21) App v2.6.205。合併「☀️ 白晝2」主題時把輸入框與底部小視窗的顏色變數 --nv-input／--nv-elev 改成 --nv-card。
+            （更正：當時說兩個都「全站沒有定義」有誤——--nv-elev 確實沒定義，小視窗的修正有效；--nv-input 其實有定義，見 v1.0.2-android.1。）
    v1.0.0-android.1 (2026-12-21) App v2.6.202。新檔（使用者要求讓 NOVA 像 Meta 的 Muse 一樣主動；三階段都做，長期目標要有開關與 token 上限）。
             給 nova-ideas.js（主動建議、提過一次就記下）、nova-goals.js（長期目標）、nova-triggers.js（情境觸發）共用：
             ① 總開關 nova_pro_on（預設開；關掉＝這三個功能都不主動做事，手動按「現在…」照樣可以）。
@@ -24,7 +27,7 @@
 (function (W) {
     'use strict';
     if (W.NovaProactiveBudget) return;
-    var VERSION = '1.0.1-android.1';
+    var VERSION = '1.0.2-android.1';
     var FEATS = { ideas: '主動建議', goals: '長期目標', triggers: '情境觸發' };
     var DEF_CAP = { total: 300000, ideas: 60000, goals: 200000, triggers: 40000 };
     var ls = function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
@@ -92,7 +95,7 @@
         var box = document.getElementById('nova-proactive-budget-box'); if (!box) return;
         var ae = document.activeElement; if (ae && box.contains(ae) && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT')) return;
         var c = caps(), t = today();
-        var IN = 'width:110px;background:var(--nv-card,#0f172a);border:1px solid var(--nv-line,#334155);border-radius:8px;padding:4px 6px;font-size:12px;color:inherit';
+        var IN = 'width:110px;background:var(--nv-input,#0f172a);border:1px solid var(--nv-line,#334155);border-radius:8px;padding:4px 6px;font-size:12px;color:inherit';
         var row = function (k, label) {
             var pct = c[k] ? Math.min(100, Math.round((k === 'total' ? t.total : t[k]) * 100 / c[k])) : 0;
             return '<div style="display:flex;align-items:center;gap:8px;font-size:12px;margin:4px 0"><span style="flex:1">' + label + '：今天 ' + fmtN(k === 'total' ? t.total : t[k]) + (k !== 'total' && t[k + '_est'] ? '（其中估 ' + fmtN(t[k + '_est']) + '）' : '')
