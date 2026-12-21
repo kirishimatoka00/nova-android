@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-triggers.js（Android）— 📍 情境觸發（到家／到公司、開始充電、連上 Wi-Fi、行程快開始）＋與原生 NovaTrig 的交接
-   目前版本：v1.0.0-android.1（概念對標 Meta Muse 的「在對的時候主動出現」）
+   目前版本：v1.0.1-android.1（概念對標 Meta Muse 的「在對的時候主動出現」）
    最後更新：2026-12-21
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.0.1-android.1 (2026-12-21) App v2.6.205。合併「☀️ 白晝2」主題時發現：輸入框與底部小視窗用的顏色變數 --nv-input／--nv-elev 全站沒有定義，
+            白晝與白晝2 會顯示成深色底。改用各主題都有定義的 --nv-card（黑夜 #1a2230、白晝與白晝2 #ffffff）。
    v1.0.0-android.1 (2026-12-21) App v2.6.204。新檔（主動 NOVA 第三階段，要新 APK：NovaTrig.java、NovaTrigReceiver.java、NovaTrigJob.java）。
             【規則】設定 › 主動與提醒 › 📍 情境觸發（#nova-triggers-box），存 localStorage nova_trig_rules：
               kind：place（到了某地點；「用目前位置」設定座標，半徑預設 200 公尺）、charging（開始充電）、wifi（連上 Wi-Fi）、cal_soon（手機行事曆行程快開始，預設 30 分鐘前）；
@@ -21,7 +23,7 @@
 (function (W) {
     'use strict';
     if (W.NovaTriggers) return;
-    var VERSION = '1.0.0-android.1';
+    var VERSION = '1.0.1-android.1';
     var K_R = 'nova_trig_rules', K_F = 'nova_trig_fires';
     var ls = function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
     var lsJ = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
@@ -151,7 +153,7 @@
     function renderSettings() {
         var box = document.getElementById('nova-triggers-box'); if (!box) return;
         var ae = document.activeElement; if (ae && box.contains(ae) && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA')) return;
-        var IN = 'background:var(--nv-input,#0f172a);border:1px solid var(--nv-line,#334155);border-radius:8px;padding:5px 7px;font-size:12px;color:inherit';
+        var IN = 'background:var(--nv-card,#0f172a);border:1px solid var(--nv-line,#334155);border-radius:8px;padding:5px 7px;font-size:12px;color:inherit';
         var B = 'padding:4px 9px;border-radius:8px;border:none;font-size:11px;';
         var R = rules(), na = !!NA(), hasPlace = R.some(function (r) { return r.kind === 'place'; });
         var h = '<label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" id="nt-on"' + (on() ? ' checked' : '') + ' style="width:18px;height:18px"> 開啟情境觸發</label>'

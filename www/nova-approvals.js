@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-approvals.js（Android）— 🗳 等你決定（批准清單）與 NOVA 行動紀錄
-   目前版本：v1.1.0-android.1（概念對標桌面「等你決定」與 Muse 的完整稽核紀錄）
+   目前版本：v1.1.1-android.1（概念對標桌面「等你決定」與 Muse 的完整稽核紀錄）
    最後更新：2026-12-21
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.1.1-android.1 (2026-12-21) App v2.6.205。合併「☀️ 白晝2」主題時發現：輸入框與底部小視窗用的顏色變數 --nv-input／--nv-elev 全站沒有定義，
+            白晝與白晝2 會顯示成深色底。改用各主題都有定義的 --nv-card（黑夜 #1a2230、白晝與白晝2 #ffffff）。
    v1.1.0-android.1 (2026-12-21) App v2.6.204。通知上的允許／拒絕按鈕（要新 APK，原生 NovaTrig.java）：
             App 不在前景時新增的「等你決定」，另外跳一則有「✅ 允許／⛔ 拒絕」按鈕的系統通知（NovaAway.apprNotify）；按了之後由 nova-triggers.js 取回交給 decide()。
             在 App 裡處理掉的，順手把那則系統通知收掉（apprCancel）。舊 APK 沒有這些方法就略過。
@@ -25,7 +27,7 @@
 (function (W) {
     'use strict';
     if (W.NovaApprovals) return;
-    var VERSION = '1.1.0-android.1';
+    var VERSION = '1.1.1-android.1';
     var K_Q = 'nova_approvals', K_LOG = 'nova_action_log';
     var ls = function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
     var lsJ = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
@@ -141,7 +143,7 @@
         var ov = document.createElement('div'); ov.id = 'nova-approvals-sheet';
         ov.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:2147483330;display:flex;justify-content:center;pointer-events:none';
         var c = document.createElement('div');
-        c.style.cssText = 'pointer-events:auto;width:100%;max-width:560px;max-height:75vh;overflow:auto;background:var(--nv-elev,#0f172a);color:inherit;border:1px solid var(--nv-line,#334155);border-bottom:none;border-radius:16px 16px 0 0;padding:14px;box-shadow:0 -6px 24px rgba(0,0,0,.4)';
+        c.style.cssText = 'pointer-events:auto;width:100%;max-width:560px;max-height:75vh;overflow:auto;background:var(--nv-card,#0f172a);color:inherit;border:1px solid var(--nv-line,#334155);border-bottom:none;border-radius:16px 16px 0 0;padding:14px;box-shadow:0 -6px 24px rgba(0,0,0,.4)';
         c.innerHTML = '<div style="display:flex;align-items:center"><b style="flex:1">🗳 等你決定（' + pending().length + '）</b><button type="button" data-x="1" style="background:none;border:none;font-size:20px;color:inherit">×</button></div>'
             + rowsHtml(pending()) + '<div style="font-size:13px;font-weight:600;margin-top:10px">NOVA 最近做了什麼</div>' + logHtml(20);
         ov.appendChild(c); document.body.appendChild(ov); SHEET = ov;

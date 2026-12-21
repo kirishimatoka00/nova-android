@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-ideas.js（Android）— 💡 主動建議＋「提過一次就記下」
-   目前版本：v1.0.0-android.1（概念對標 Meta Muse 的主動建議；手機自己跑，不靠電腦或雲端）
+   目前版本：v1.0.1-android.1（概念對標 Meta Muse 的主動建議；手機自己跑，不靠電腦或雲端）
    最後更新：2026-12-21
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.0.1-android.1 (2026-12-21) App v2.6.205。合併「☀️ 白晝2」主題時發現：輸入框與底部小視窗用的顏色變數 --nv-input／--nv-elev 全站沒有定義，
+            白晝與白晝2 會顯示成深色底。改用各主題都有定義的 --nv-card（黑夜 #1a2230、白晝與白晝2 #ffffff）。
    v1.0.0-android.1 (2026-12-21) App v2.6.202。新檔（主動 NOVA 第一階段）。
             【提過一次就記下】包住 window.addMessage：你在對話（含 📮 NOVA 通知）裡打的話，像「想要／打算／之後要／找時間／改天／有空再／
               想去／想買／想學／應該要／得要／別忘了／記得要」這類「想做但還沒做」的句子，記成候選（localStorage nova_ideas_cands，最多 60 筆、留 30 天）。
@@ -22,7 +24,7 @@
 (function (W) {
     'use strict';
     if (W.NovaIdeas) return;
-    var VERSION = '1.0.0-android.1';
+    var VERSION = '1.0.1-android.1';
     var K_C = 'nova_ideas_cands', K_I = 'nova_ideas_list', K_FB = 'nova_ideas_fb', K_LAST = 'nova_ideas_last';
     var ls = function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
     var lsJ = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
@@ -215,10 +217,10 @@
         var ov = document.createElement('div'); ov.id = 'nova-idea-edit';
         ov.style.cssText = 'position:fixed;inset:0;z-index:2147483340;background:rgba(2,6,23,.6);display:flex;align-items:flex-end;justify-content:center';
         var c = document.createElement('div');
-        c.style.cssText = 'width:100%;max-width:560px;background:var(--nv-elev,#0f172a);color:inherit;border:1px solid var(--nv-line,#334155);border-bottom:none;border-radius:16px 16px 0 0;padding:14px';
+        c.style.cssText = 'width:100%;max-width:560px;background:var(--nv-card,#0f172a);color:inherit;border:1px solid var(--nv-line,#334155);border-bottom:none;border-radius:16px 16px 0 0;padding:14px';
         var h = document.createElement('div'); h.style.cssText = 'font-weight:600;margin-bottom:6px'; h.textContent = '✏️ ' + x.title;
         var ta = document.createElement('textarea'); ta.value = x.action; ta.rows = 4;
-        ta.style.cssText = 'width:100%;background:var(--nv-input,#020617);color:inherit;border:1px solid var(--nv-line,#334155);border-radius:10px;padding:8px;font-size:14px';
+        ta.style.cssText = 'width:100%;background:var(--nv-card,#020617);color:inherit;border:1px solid var(--nv-line,#334155);border-radius:10px;padding:8px;font-size:14px';
         var row = document.createElement('div'); row.style.cssText = 'display:flex;gap:8px;margin-top:8px';
         var ok = document.createElement('button'); ok.type = 'button'; ok.textContent = '▶ 交給 NOVA'; ok.style.cssText = 'flex:1;padding:10px;border-radius:10px;border:none;background:#0284c7;color:#fff';
         var no = document.createElement('button'); no.type = 'button'; no.textContent = '取消'; no.style.cssText = 'flex:1;padding:10px;border-radius:10px;border:1px solid var(--nv-line,#334155);background:transparent;color:inherit';
@@ -240,7 +242,7 @@
         var box = document.getElementById('nova-ideas-box'); if (!box) return;
         var ae = document.activeElement; if (ae && box.contains(ae) && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT')) return;
         var c = cfg(), cs = cands(), last = lsJ(K_LAST, null), L = list();
-        var IN = 'background:var(--nv-input,#0f172a);border:1px solid var(--nv-line,#334155);border-radius:8px;padding:4px 6px;font-size:12px;color:inherit';
+        var IN = 'background:var(--nv-card,#0f172a);border:1px solid var(--nv-line,#334155);border-radius:8px;padding:4px 6px;font-size:12px;color:inherit';
         var DN = ['日', '一', '二', '三', '四', '五', '六'];
         var stat = { go: 0, edit: 0, no: 0 }; L.forEach(function (x) { if (stat[x.st] != null) stat[x.st]++; });
         box.innerHTML = '<label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" id="ni-on"' + (c.on ? ' checked' : '') + ' style="width:18px;height:18px"> 每天主動提出建議（放進 📮 NOVA 通知）</label>'

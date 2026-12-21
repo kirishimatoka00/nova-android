@@ -14,9 +14,13 @@
     //   novaAttr(s)：放進 HTML 屬性值用的跳脫（含引號）。novaJsStr(s)：放進行內事件 JS 字串用的跳脫（再包一層 novaAttr）。
     //   novaSanitizeHtml(html)：外部或同步來的 HTML 進畫面前清掉 <script>、on* 事件、javascript: 網址；iframe 只留 YouTube／Vimeo 內嵌。
     //   優先用 vendor/purify.min.js（DOMPurify 3.4.17），沒載入時退回內建的簡易清理。緊急關閉：localStorage nova_sanitize = '0'。
-    window.NOVA_INDEX_VERSION = '2.6.204';   // v2.6.204：主動 NOVA 第三階段（情境觸發、通知上的允許／拒絕、App 關著也推進長期目標；要新 APK）——載入新檔 nova-triggers.js v1.0.0-android.1（接在 nova-goals.js 之後）；快取參數 nova-app-main.js 1.5.60、nova-goals.js 1.1.0-android.1、nova-approvals.js 1.1.0-android.1、nova-safety.js 1.0.4-android.1
+    window.NOVA_INDEX_VERSION = '2.6.205';   // v2.6.205：合併分支 feat/theme-light2（「☀️ 白晝2」主題，原 v2.6.199～v2.6.201）到主線；快取參數 nova-app-main.js 1.5.61、nova-settings-ui.js 1.5.1、nova-approvals.js 1.1.1-android.1、nova-goals.js 1.1.1-android.1、nova-ideas.js 1.0.1-android.1、nova-pbudget.js 1.0.1-android.1、nova-triggers.js 1.0.1-android.1（白晝主題下輸入框配色）（nova-ag-theme.css 1.0.2、nova-subpage.js 1.0.1-android.1 沿用分支）
+    // window.NOVA_INDEX_VERSION = '2.6.204';   // v2.6.204：主動 NOVA 第三階段（情境觸發、通知上的允許／拒絕、App 關著也推進長期目標；要新 APK）——載入新檔 nova-triggers.js v1.0.0-android.1（接在 nova-goals.js 之後）；快取參數 nova-app-main.js 1.5.60、nova-goals.js 1.1.0-android.1、nova-approvals.js 1.1.0-android.1、nova-safety.js 1.0.4-android.1
     // window.NOVA_INDEX_VERSION = '2.6.203';   // v2.6.203：主動 NOVA 第二階段（長期目標）——載入新檔 nova-goals.js v1.0.0-android.1（接在 nova-health.js 之後）；快取參數 nova-app-main.js 1.5.59、nova-safety.js 1.0.3-android.1
     // window.NOVA_INDEX_VERSION = '2.6.202';   // v2.6.202：主動 NOVA 第一階段＋設定頁照桌面分類細分——載入新檔 nova-pbudget.js、nova-approvals.js、nova-ideas.js、nova-health.js（v1.0.0-android.1，接在 nova-subpage.js 之後）；快取參數 nova-app-main.js 1.5.58、nova-settings-ui.js 1.5.0、nova-safety.js 1.0.2-android.1
+    // window.NOVA_INDEX_VERSION = '2.6.201';   // （分支 feat/theme-light2）v2.6.201：「☀️ 白晝2」主對話區頂部導航列比照白晝模式主畫面與上下介面同色（#fdfdfe）；快取參數 nova-ag-theme.css 1.0.2、nova-app-main.js 1.5.60
+    // window.NOVA_INDEX_VERSION = '2.6.200';   // （分支 feat/theme-light2）v2.6.200：「☀️ 白晝2」實機回饋 6 項修正——上下系統列與安全區無縫融合（原生 NovaSystemBarsPlugin＋novaSyncSystemBars）、執行安全字體與現在檢查一次按鈕、全站核取方塊與常駐語音喚醒開關統一鋼藍、多 Bot／多專家面板去紫色化；快取參數 nova-ag-theme.css 1.0.1、nova-app-main.js 1.5.59
+    // window.NOVA_INDEX_VERSION = '2.6.199';   // v2.6.199：新增「☀️ 白晝2」（Google Antigravity 風格）全站配色——載入新檔 nova-ag-theme.css v1.0.0；設定 › 一般與外觀 改為三欄色票預覽卡（🌙 黑夜／☀️ 白晝／☀️ 白晝2）；快取參數 nova-app-main.js 1.5.58、nova-settings-ui.js 1.4.2、nova-subpage.js 1.0.1-android.1
     // window.NOVA_INDEX_VERSION = '2.6.198';   // v2.6.198：向量資料庫、簡報生成改在主畫面上面疊一層開（載入新檔 nova-subpage.js v1.0.0-android.1，接在 nova-safety.js 後面；回主畫面不再重新載入、資料保管不會重新鎖定）；快取參數 nova-app-main.js 1.5.57、nova-fc.js 1.2.1、nova-autoreport.js 1.2.2
     // window.NOVA_INDEX_VERSION = '2.6.197';   // v2.6.197：gemini-helium 正式版的思考設定（只換快取參數：nova-app-main.js 1.5.56、nova-llm.js 1.1.2、nova-dr-glue.js 1.2.2）
     // window.NOVA_INDEX_VERSION = '2.6.196';   // v2.6.196：雲端分身新版的對應（🩺 測試雲端連線、AI 寫的 Python 可在雲端隔離環境跑）、模型備援、gemini-helium——載入新檔 nova-failover.js v1.0.0-android.1（緊接在 nova-interactions.js 後面）；主聊天與筆記 OCR 的 Gemini 模型下拉加 gemini-helium；快取參數 nova-app-main.js 1.5.55、nova-digest.js 2.7.0-android.1、nova-termux.js 1.2.0、nova-safety.js 1.0.1-android.1、nova-thoughts.js 1.0.4
@@ -576,6 +580,7 @@
     <!-- ✅ 本地化函式庫（不依賴 CDN，離線也能用）-->
     <link rel="stylesheet" href="./vendor/tailwind.css">
     <link rel="stylesheet" href="./nova-ui.css?v=1.20.1">
+    <link rel="stylesheet" href="./nova-ag-theme.css?v=1.0.2">
     <link rel="stylesheet" href="./vendor/katex/katex.min.css">
     <script src="./vendor/katex/katex.min.js"></script>
     <script src="./nova-mcp-remote.js"></script><script src="./nova-fc.js?v=1.2.1"></script><script src="./nova-notes-tools.js?v=1.1.0-a1"></script><!-- v2.6.22：遠端 MCP 客戶端與 Function Calling 迴圈 -->
@@ -1127,25 +1132,43 @@
                         </div>
 
                         <!-- 分頁四：外觀/主題 -->
-                        <div id="tab-ui" class="space-y-4 hidden">
-                            <p class="text-xs text-slate-400 text-center">選擇後即時套用，按「儲存」永久保留</p>
-                            <!-- 快速切換按鈕 -->
-                            <div class="flex gap-3">
-                                <button id="theme-btn-dark" onclick="applyTheme('dark'); document.getElementById('key-theme-mode').value='dark'; updateThemeButtons(); showToast('🌙 已切換為黑夜模式');" class="flex-1 flex flex-col items-center justify-center gap-2 p-4 rounded-xl border-2 border-slate-700 bg-slate-900 hover:border-blue-500 transition-all active:scale-95">
-                                    <span class="text-3xl">🌙</span>
-                                    <span class="text-xs font-bold text-slate-300">黑夜模式</span>
-                                    <span class="text-[10px] text-slate-500">Dark Mode</span>
+                        <div id="tab-ui" class="space-y-3 hidden">
+                            <p class="text-xs text-slate-400 text-center">選擇後即時套用全站配色，按「儲存」永久保留</p>
+                            <!-- 快速切換按鈕（三欄主題卡：🌙 黑夜 / ☀️ 白晝 / ☀️ 白晝2） -->
+                            <div class="nv-theme-grid">
+                                <button id="theme-btn-dark" onclick="applyTheme('dark'); document.getElementById('key-theme-mode').value='dark'; updateThemeButtons(); showToast('🌙 已切換為黑夜模式');" class="flex flex-col items-center justify-between gap-2 p-3 rounded-xl border-2 border-slate-700 bg-slate-900 hover:border-blue-500 transition-all active:scale-95">
+                                    <div style="width:100%;height:42px;border-radius:8px;background:#131a24;border:1px solid #253043;padding:5px;display:flex;flex-direction:column;justify-content:space-between;">
+                                        <div style="display:flex;align-items:center;gap:4px;"><span style="width:8px;height:8px;border-radius:99px;background:#5b8def;display:inline-block;"></span><span style="height:4px;width:55%;border-radius:3px;background:#334058;display:inline-block;"></span></div>
+                                        <div style="height:12px;border-radius:5px;background:#1a2230;border:1px solid #334058;"></div>
+                                    </div>
+                                    <div class="text-center leading-tight py-0.5">
+                                        <span class="block text-xs font-bold text-slate-300">🌙 黑夜</span>
+                                    </div>
                                 </button>
-                                <button id="theme-btn-light" onclick="applyTheme('light'); document.getElementById('key-theme-mode').value='light'; updateThemeButtons(); showToast('☀️ 已切換為白晝模式');" class="flex-1 flex flex-col items-center justify-center gap-2 p-4 rounded-xl border-2 border-slate-700 bg-slate-900 hover:border-yellow-400 transition-all active:scale-95">
-                                    <span class="text-3xl">☀️</span>
-                                    <span class="text-xs font-bold text-slate-300">白晝模式</span>
-                                    <span class="text-[10px] text-slate-500">Light Mode</span>
+                                <button id="theme-btn-light" onclick="applyTheme('light'); document.getElementById('key-theme-mode').value='light'; updateThemeButtons(); showToast('☀️ 已切換為白晝模式');" class="flex flex-col items-center justify-between gap-2 p-3 rounded-xl border-2 border-slate-700 bg-slate-900 hover:border-blue-500 transition-all active:scale-95">
+                                    <div style="width:100%;height:42px;border-radius:8px;background:#fafbfd;border:1px solid #cdd5e1;padding:5px;display:flex;flex-direction:column;justify-content:space-between;">
+                                        <div style="display:flex;align-items:center;gap:4px;"><span style="width:8px;height:8px;border-radius:99px;background:#2f63d6;display:inline-block;"></span><span style="height:4px;width:55%;border-radius:3px;background:#cbd5e1;display:inline-block;"></span></div>
+                                        <div style="height:12px;border-radius:5px;background:#f1f4f8;border:1px solid #cdd5e1;"></div>
+                                    </div>
+                                    <div class="text-center leading-tight py-0.5">
+                                        <span class="block text-xs font-bold text-slate-300">☀️ 白晝</span>
+                                    </div>
+                                </button>
+                                <button id="theme-btn-ag" onclick="applyTheme('ag-light'); document.getElementById('key-theme-mode').value='ag-light'; updateThemeButtons(); showToast('☀️ 已切換為白晝2模式');" class="flex flex-col items-center justify-between gap-2 p-3 rounded-xl border-2 border-slate-700 bg-slate-900 hover:border-blue-500 transition-all active:scale-95">
+                                    <div style="width:100%;height:42px;border-radius:8px;background:radial-gradient(120% 28px at 50% 0%,rgba(83,127,196,.20),#fdfdfe 75%);border:1px solid #d5dae4;padding:5px;display:flex;flex-direction:column;justify-content:space-between;">
+                                        <div style="display:flex;align-items:center;gap:4px;"><span style="width:8px;height:8px;border-radius:99px;background:#3b67b5;display:inline-block;"></span><span style="height:4px;width:55%;border-radius:3px;background:#d8e2f3;display:inline-block;"></span></div>
+                                        <div style="height:12px;border-radius:6px;background:#ffffff;border:1px solid #dce1ec;box-shadow:0 1px 3px rgba(59,103,181,.10);"></div>
+                                    </div>
+                                    <div class="text-center leading-tight py-0.5">
+                                        <span class="block text-xs font-bold text-slate-300">☀️ 白晝2</span>
+                                    </div>
                                 </button>
                             </div>
                             <!-- 隱藏的 select（供 saveKeys 讀取） -->
                             <select id="key-theme-mode" class="hidden">
                                 <option value="dark">黑夜</option>
                                 <option value="light">白晝</option>
+                                <option value="ag-light">白晝2</option>
                             </select>
                         </div>
 
@@ -2240,7 +2263,7 @@
     <div id="toast">✅ 訊息提示</div>
 
   <!-- ================= JavaScript 邏輯與功能實作 ================= -->
-    <script charset="utf-8" src="./nova-app-main.js?v=1.5.60" onerror="window._novaMainLoadFail=true"></script>
+    <script charset="utf-8" src="./nova-app-main.js?v=1.5.61" onerror="window._novaMainLoadFail=true"></script>
     <script>
     // v2.6.127：主程式（原本這裡的內嵌腳本）已搬到 nova-app-main.js；載入失敗時直接在畫面上說明，不會只剩空白畫面
     if (window._novaMainLoadFail) { (function () { var d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#0f172a;color:#fca5a5;padding:24px;font:15px/1.6 sans-serif;'; d.textContent = '⚠️ NOVA 主程式（nova-app-main.js）載入失敗：檔案不存在或讀不到。請確認 www 資料夾裡有 nova-app-main.js 並重新安裝／更新 App。'; (document.body || document.documentElement).appendChild(d); })(); }
@@ -2630,7 +2653,7 @@
     <!-- 由 JS 動態插入到 chat-container -->
 
 
-<script src="./nova-settings-ui.js?v=1.5.0"></script><!-- v2.6.28：單一展開式模型選單 -->
+<script src="./nova-settings-ui.js?v=1.5.1"></script><!-- v2.6.28：單一展開式模型選單 -->
 <script src="./nova-dr-glue.js?v=1.2.2"></script><!-- v2.6.26：Pro 深度研究接線層 -->
 <script src="./nova-transit.js?v=1.0.1"></script><script src="./nova-social.js?v=1.0.4"></script><script src="./nova-notify.js?v=1.6.0-android.1"></script><script src="./nova-proactive-research.js?v=1.0.1"></script><script src="./nova-travel-core.js?v=1.3.0"></script><script src="./nova-travel.js?v=1.2.2"></script><script src="./nova-wake.js?v=1.0.1"></script><script src="./nova-deepseek.js?v=1.1.0"></script><script src="./nova-drawio.js?v=1.1.0"></script><script src="./nova-artifacts.js?v=1.1.0"></script><script src="./nova-bots.js?v=1.6.1-a134"></script><script src="./nova-bots-ui.js?v=1.4.0-a121"></script><script src="./nova-experts-glue.js?v=1.11.3"></script><script src="./nova-autoroute.js?v=1.1.4"></script><script src="./nova-workspace.js?v=1.1.0"></script><script src="./nova-ghost.js?v=1.0.0"></script><script src="./nova-private.js?v=1.3.0"></script>
 <script src="./nova-lean-llm.js?v=1.1.0"></script>
@@ -2788,7 +2811,7 @@
     boot();
 })();
 </script>
-<script src="./nova-schedule-pro.js?v=1.2.0"></script><script src="./nova-chatmenu.js?v=1.1.0"></script><script src="./nova-memsync.js?v=1.2.0"></script><script src="./nova-research-core.js?v=1.3.0"></script><script src="./nova-research-lab.js?v=1.1.0"></script><script src="./nova-research-ui.js?v=1.4.1"></script><script src="./nova-insight-core.js?v=1.6.0"></script><script src="./nova-insight.js?v=1.6.0"></script><script src="./nova-vault-core.js?v=1.0.0"></script><script src="./nova-vault.js?v=1.1.0"></script><script charset="utf-8" src="./nova-fusion.js?v=1.1.0"></script><script charset="utf-8" src="./nova-ask-panel.js?v=1.0.0"></script><!-- v2.6.160 問問 Nova --><script charset="utf-8" src="./nova-github.js?v=1.0.1"></script><!-- v2.6.160 GitHub --><!-- v2.6.159 Nova Fusion（綜合模型） --><script src="./nova-google.js?v=1.9.2"></script><script src="./nova-digest.js?v=2.7.0-android.1"></script><script src="./nova-desk.js?v=1.3.0-android.1"></script><script src="./nova-remind.js?v=1.1.0"></script><script src="./nova-caps.js?v=1.1.0-android.1"></script><script src="./nova-safety.js?v=1.0.4-android.1"></script><script src="./nova-subpage.js?v=1.0.0-android.1"></script><script src="./nova-pbudget.js?v=1.0.0-android.1"></script><script src="./nova-approvals.js?v=1.1.0-android.1"></script><script src="./nova-ideas.js?v=1.0.0-android.1"></script><script src="./nova-health.js?v=1.0.0-android.1"></script><script src="./nova-goals.js?v=1.1.0-android.1"></script><script src="./nova-triggers.js?v=1.0.0-android.1"></script><!-- v2.6.185 每日提醒 --><script src="./nova-datasync.js?v=1.5.0"></script><script src="./nova-gdrive.js?v=1.0.3"></script><script src="./nova-recrestore.js?v=1.0.0"></script><script src="./nova-recguard.js?v=1.0.0"></script><script src="./nova-firstrun.js?v=1.0.0"></script><script src="./nova-nativerec.js?v=1.0.8"></script><script src="./nova-imagegen.js?v=1.2.0"></script><script src="./nova-termux.js?v=1.2.0"></script><script src="./nova-docs.js?v=1.0.0"></script><script src="./nova-imgsync.js?v=1.0.0"></script><script src="./nova-proactive.js?v=1.1.0"></script><script src="./nova-autoreport.js?v=1.2.2"></script><!-- v2.6.103：自主任務用量／快取／跳回 NOVA --><!-- v2.6.101：AI 主動說話 --><!-- v2.6.97：聊天圖片雲端備份／匯入 --><!-- v2.6.92：文件轉 Markdown／影片字幕 --><!-- v2.6.72：Termux 橋接／執行 Python --><!-- v2.6.68：生圖模式 --><!-- v2.6.39：任務管理對標桌面 -->
+<script src="./nova-schedule-pro.js?v=1.2.0"></script><script src="./nova-chatmenu.js?v=1.1.0"></script><script src="./nova-memsync.js?v=1.2.0"></script><script src="./nova-research-core.js?v=1.3.0"></script><script src="./nova-research-lab.js?v=1.1.0"></script><script src="./nova-research-ui.js?v=1.4.1"></script><script src="./nova-insight-core.js?v=1.6.0"></script><script src="./nova-insight.js?v=1.6.0"></script><script src="./nova-vault-core.js?v=1.0.0"></script><script src="./nova-vault.js?v=1.1.0"></script><script charset="utf-8" src="./nova-fusion.js?v=1.1.0"></script><script charset="utf-8" src="./nova-ask-panel.js?v=1.0.0"></script><!-- v2.6.160 問問 Nova --><script charset="utf-8" src="./nova-github.js?v=1.0.1"></script><!-- v2.6.160 GitHub --><!-- v2.6.159 Nova Fusion（綜合模型） --><script src="./nova-google.js?v=1.9.2"></script><script src="./nova-digest.js?v=2.7.0-android.1"></script><script src="./nova-desk.js?v=1.3.0-android.1"></script><script src="./nova-remind.js?v=1.1.0"></script><script src="./nova-caps.js?v=1.1.0-android.1"></script><script src="./nova-safety.js?v=1.0.4-android.1"></script><script src="./nova-subpage.js?v=1.0.1-android.1"></script><script src="./nova-pbudget.js?v=1.0.1-android.1"></script><script src="./nova-approvals.js?v=1.1.1-android.1"></script><script src="./nova-ideas.js?v=1.0.1-android.1"></script><script src="./nova-health.js?v=1.0.0-android.1"></script><script src="./nova-goals.js?v=1.1.1-android.1"></script><script src="./nova-triggers.js?v=1.0.1-android.1"></script><!-- v2.6.185 每日提醒 --><script src="./nova-datasync.js?v=1.5.0"></script><script src="./nova-gdrive.js?v=1.0.3"></script><script src="./nova-recrestore.js?v=1.0.0"></script><script src="./nova-recguard.js?v=1.0.0"></script><script src="./nova-firstrun.js?v=1.0.0"></script><script src="./nova-nativerec.js?v=1.0.8"></script><script src="./nova-imagegen.js?v=1.2.0"></script><script src="./nova-termux.js?v=1.2.0"></script><script src="./nova-docs.js?v=1.0.0"></script><script src="./nova-imgsync.js?v=1.0.0"></script><script src="./nova-proactive.js?v=1.1.0"></script><script src="./nova-autoreport.js?v=1.2.2"></script><!-- v2.6.103：自主任務用量／快取／跳回 NOVA --><!-- v2.6.101：AI 主動說話 --><!-- v2.6.97：聊天圖片雲端備份／匯入 --><!-- v2.6.92：文件轉 Markdown／影片字幕 --><!-- v2.6.72：Termux 橋接／執行 Python --><!-- v2.6.68：生圖模式 --><!-- v2.6.39：任務管理對標桌面 -->
 <script src="./nova-notes-pro.js?v=1.3.1"></script><script src="./nova-colorpal.js?v=1.0.0"></script><!-- v2.6.39：筆記本對標桌面 -->
 <script src="./nova-brain-graph.js?v=2.2.0"></script><!-- v2.6.39：大腦圖譜 --><!-- v2.6.23：多專家接線層（要放在所有內嵌腳本之後） -->
 </body>

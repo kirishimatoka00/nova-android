@@ -1,0 +1,593 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   nova-ag-theme.css — NOVA Android「☀️ 白晝2」（Google Antigravity 風格，theme: 'ag-light'）
+   目前版本：v1.0.2
+   最後更新：2026-12-20（App v2.6.201）
+
+   版本紀錄：
+   v1.0.2 - App v2.6.201：比照白晝模式主畫面配色方案，將主對話區頂部導航列（∞、NOVA 通知標題、天氣、設定按鈕、三條橫槓按鈕那一列）與下方工具列改為純色 --nv-canvas (#fdfdfe) 並移除 main::before 頂端漸層，讓該列與手機上方狀態列及下方對話區完全同色無色差（其餘設定與樣式完全不變）。
+   v1.0.1 - App v2.6.200（實機回饋 6 項修正）：
+            ① 上下系統列與畫面無縫融合：補齊 color-scheme: light、#nova-composer-wrap／#view-dashboard 底部容器與全螢幕設定視窗／多專家視窗畫布底色統一為 #fdfdfe（搭配原生 NovaSystemBarsPlugin 同步 Window／DecorView／CoordinatorLayout 底色與關閉系統遮罩），微調頂端微光讓 y=0 頂邊與狀態列完全同色無接縫。
+            ② 設定 › Agent 與自主任務：「🛡️ 執行安全」「💬 AI 主動說話」「每日提醒／需要你注意」等行內寫死淺灰字（#e2e8f0／#f1f5f9）與深色輸入框（#0f172a／#1e293b）全面轉為高對比深碳墨字與白底輸入框；「🔎 現在檢查一次」（#dg-tri）由紅底黑字修正為品牌鋼藍實心白字鈕，設定頁次要灰鈕補上清晰淺藍灰膠囊底框。
+            ③ 全站核取方塊（一般與外觀、Agent 與自主任務、整合、多專家協作、多 Bot 設定、簡報生成）強制 accent-color: var(--nv-accent) !important，消除紫／綠／琥珀混色。
+            ④ 設定 › 語音與錄音：「🛡 常駐背景與語音喚醒」（及 DeepSeek 設定卡）的 button[role="switch"] 開關防呆保護（不被 .nv-ghost 洗成透明），軌道／白色滑塊陰影與全站 peer toggle 完全一致。
+            ⑤ 多 Bot／多專家面板（#nova-experts-bar）、輸入區多專家快捷鈕（#composer-experts-btn.nova-exp-on）、多專家協作管理視窗（#nova-experts-modal）與任務看板／進度面板全面由紫色改為品牌鋼藍（#3b67b5／#eaf0fa／#d4e0f3）一致設計。
+   v1.0.0 - App v2.6.199：初版。保留現有「🌙 黑夜（dark）」與「☀️ 白晝（light，B 案鈷藍）」完全不動，
+            新增第三種主題「☀️ 白晝2（ag-light）」，套用時 <html> 同時掛上 .theme-light.theme-ag。
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* 1. 核心 Design Tokens（覆寫 html.theme-light 的 B 案色票） */
+html.theme-light.theme-ag {
+  color-scheme: light !important;
+  --nv-chrome: #f4f6f9;
+  --nv-canvas: #fdfdfe;
+  --nv-card: #ffffff;
+  --nv-card-2: #eef1f6;
+  --nv-line: #e6e9f0;
+  --nv-line-strong: #d5dae4;
+  --nv-text: #121317;
+  --nv-text-2: #2a2d35;
+  --nv-muted: #45474d;
+  --nv-faint: #61656e;
+  --nv-hover: rgba(18, 19, 23, 0.045);
+  --nv-active: rgba(83, 127, 196, 0.11);
+  --nv-accent: #3b67b5;
+  --nv-accent-brand: #537fc4;
+  --nv-accent-text: #2b5299;
+  --nv-accent-soft: rgba(83, 127, 196, 0.13);
+  --nv-on-accent: #ffffff;
+  --nv-danger: #c5221f;
+  --nv-danger-soft: rgba(197, 34, 31, 0.09);
+  --nv-ok: #18794e;
+  --nv-ok-soft: rgba(24, 121, 78, 0.10);
+  --nv-warn: #946200;
+  --nv-warn-soft: rgba(181, 121, 0, 0.11);
+  --nv-input-bg: #ffffff;
+  --nv-switch-off: #cfd5e0;
+  --nv-knob: #ffffff;
+  --nv-divider: #e8ebf2;
+  --nv-bg: #fdfdfe;
+  --nv-border: #d5dae4;
+  --nv-input: #ffffff;
+  --nv-shadow: 0 2px 6px rgba(18, 19, 23, 0.04), 0 12px 32px rgba(61, 104, 178, 0.07);
+  --nv-shadow-sm: 0 1px 3px rgba(18, 19, 23, 0.035), 0 4px 12px rgba(61, 104, 178, 0.035);
+}
+
+/* 2. 全域基底與上下安全區無縫融合（頂列、主區、底部輸入外層皆為 #fdfdfe，與狀態列／導覽列融為一體） */
+html.theme-light.theme-ag:root,
+html.theme-light.theme-ag:root body,
+html.theme-light.theme-ag:root .flex.h-\[100dvh\],
+html.theme-light.theme-ag:root main,
+html.theme-light.theme-ag:root body #nova-composer-wrap,
+html.theme-light.theme-ag:root body #chat-file-preview-container,
+html.theme-light.theme-ag:root body #view-dashboard > div {
+  background-color: var(--nv-canvas) !important;
+  color: var(--nv-text) !important;
+  color-scheme: light !important;
+}
+html.theme-light.theme-ag:root body::after {
+  background-color: var(--nv-canvas) !important;
+}
+/* 比照白晝模式主畫面：頂部導航列（∞／NOVA 通知／天氣／設定／三條橫槓）與下方工具列皆不套漸層、一律與主畫布 --nv-canvas (#fdfdfe) 同色 */
+html.theme-light.theme-ag:root body main,
+html.theme-light.theme-ag:root body #nova-mobile-topbar,
+html.theme-light.theme-ag:root body main > .flex.items-center.justify-between,
+html.theme-light.theme-ag:root .md\:hidden[class*="bg-transparent"],
+html.theme-light.theme-ag:root body #view-dashboard .bg-transparent.flex.justify-between {
+  background-color: var(--nv-canvas) !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+html.theme-light.theme-ag:root main::before {
+  content: none !important;
+  display: none !important;
+}
+
+/* 3. 覆寫 #light-theme-fix 與 nova-ui.css §25 寫死的 B 案色碼 */
+html.theme-light.theme-ag:root body .bg-slate-950:not(main),
+html.theme-light.theme-ag:root body #view-dashboard,
+html.theme-light.theme-ag:root body #view-schedule,
+html.theme-light.theme-ag:root body #view-notes,
+html.theme-light.theme-ag:root body #view-audio {
+  background-color: transparent !important;
+}
+html.theme-light.theme-ag:root body .bg-slate-900.rounded-2xl,
+html.theme-light.theme-ag:root body [class*="bg-slate-900"][class*="rounded-2xl"],
+html.theme-light.theme-ag:root body [class*="bg-slate-900"][class*="rounded-xl"],
+html.theme-light.theme-ag:root body [data-todo-card] {
+  background-color: var(--nv-card) !important;
+  border: 1px solid var(--nv-line) !important;
+  box-shadow: var(--nv-shadow-sm) !important;
+}
+html.theme-light.theme-ag:root body .bg-slate-800,
+html.theme-light.theme-ag:root body .bg-slate-800\/60,
+html.theme-light.theme-ag:root body .bg-slate-800\/50 {
+  background-color: var(--nv-card-2) !important;
+}
+html.theme-light.theme-ag:root body .text-white,
+html.theme-light.theme-ag:root body .text-slate-100,
+html.theme-light.theme-ag:root body .text-slate-200 {
+  color: var(--nv-text) !important;
+}
+html.theme-light.theme-ag:root body .text-slate-300 {
+  color: var(--nv-text-2) !important;
+}
+html.theme-light.theme-ag:root body .text-slate-400 {
+  color: var(--nv-muted) !important;
+}
+html.theme-light.theme-ag:root body .text-slate-500,
+html.theme-light.theme-ag:root body .text-slate-600 {
+  color: var(--nv-faint) !important;
+}
+
+/* 3b. 修正各模組寫死在行內 style 的淺灰白字（如 nova-safety.js 執行安全、nova-digest.js 需要你注意、nova-proactive.js、nova-imgsync.js）與深色輸入欄位 */
+html.theme-light.theme-ag:root body #nova-safety-box,
+html.theme-light.theme-ag:root body #nova-safety-box label,
+html.theme-light.theme-ag:root body #nova-safety-box div:not([class*="text-slate-"]),
+html.theme-light.theme-ag:root body #settings-modal :not(button):is(
+  [style*="color:#e2e8f0"], [style*="color: #e2e8f0"], [style*="color: rgb(226, 232, 240)"],
+  [style*="color:#f1f5f9"], [style*="color: #f1f5f9"], [style*="color: rgb(241, 245, 249)"],
+  [style*="color:#f8fafc"], [style*="color: #f8fafc"], [style*="color: rgb(248, 250, 252)"],
+  [style*="color:#cbd5e1"], [style*="color: #cbd5e1"], [style*="color: rgb(203, 213, 225)"]
+) {
+  color: var(--nv-text) !important;
+}
+html.theme-light.theme-ag:root body :is(#settings-modal, #nova-experts-modal, #nova-dispatch-modal) :is(input, select, textarea),
+html.theme-light.theme-ag:root body :is(input, select, textarea):is(
+  [style*="#0f172a"], [style*="15, 23, 42"],
+  [style*="#1e293b"], [style*="30, 41, 59"],
+  [style*="#020617"], [style*="2, 6, 23"]
+):not(#nova-canvas-source) {
+  background-color: #ffffff !important;
+  border: 1px solid var(--nv-line-strong) !important;
+  color: var(--nv-text) !important;
+  color-scheme: light !important;
+}
+
+/* 3c. 全站核取方塊（Checkbox／Radio）與所有 Toggle 開關（peer toggle 與 button[role="switch"]）100% 統一品牌鋼藍 (#3b67b5) */
+html.theme-light.theme-ag:root body input[type="checkbox"],
+html.theme-light.theme-ag:root body input[type="radio"],
+html.theme-light.theme-ag:root body #settings-modal input[type="checkbox"],
+html.theme-light.theme-ag:root body #settings-modal input[type="radio"],
+html.theme-light.theme-ag:root body #nova-experts-modal input[type="checkbox"],
+html.theme-light.theme-ag:root body #nova-dispatch-modal input[type="checkbox"] {
+  accent-color: var(--nv-accent) !important;
+  color-scheme: light !important;
+}
+/* Tailwind peer toggle 統一鋼藍／冷灰軌道與純白滑塊 */
+html.theme-light.theme-ag:root body label > input.peer + div[class][class],
+html.theme-light.theme-ag:root body #settings-modal label > input.peer + div[class][class] {
+  background-color: var(--nv-switch-off) !important;
+  border: 1px solid #bfc7d6 !important;
+  transition: background-color .18s, border-color .18s !important;
+}
+html.theme-light.theme-ag:root body label > input.peer:checked + div[class][class],
+html.theme-light.theme-ag:root body #settings-modal label > input.peer:checked + div[class][class],
+html.theme-light.theme-ag:root body .peer:checked ~ div[class*="peer-checked:bg-"] {
+  background-color: var(--nv-accent) !important;
+  border-color: var(--nv-accent) !important;
+  box-shadow: inset 0 1px 2px rgba(18, 19, 23, 0.10) !important;
+}
+html.theme-light.theme-ag:root body label > input.peer + div[class][class]::after,
+html.theme-light.theme-ag:root body #settings-modal label > input.peer + div[class][class]::after {
+  background-color: #ffffff !important;
+  border-color: #ffffff !important;
+  box-shadow: 0 1px 3px rgba(18, 19, 23, 0.25) !important;
+}
+/* 常駐背景與語音喚醒（nova-wake.js）及 DeepSeek（nova-deepseek.js）的 button[role="switch"]：防止被 .nv-ghost 透明化，外觀對齊全站 toggle */
+html.theme-light.theme-ag:root body button[role="switch"],
+html.theme-light.theme-ag:root body button[role="switch"].nv-ghost,
+html.theme-light.theme-ag:root body #settings-modal button[role="switch"],
+html.theme-light.theme-ag:root body #settings-modal button[role="switch"].nv-ghost {
+  width: 44px !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 !important;
+  border-radius: 9999px !important;
+  background-color: var(--nv-switch-off) !important;
+  background-image: none !important;
+  border: 1px solid #bfc7d6 !important;
+  box-shadow: inset 0 1px 2px rgba(18, 19, 23, 0.08) !important;
+}
+html.theme-light.theme-ag:root body button[role="switch"][aria-checked="true"],
+html.theme-light.theme-ag:root body button[role="switch"][aria-checked="true"].nv-ghost,
+html.theme-light.theme-ag:root body #settings-modal button[role="switch"][aria-checked="true"],
+html.theme-light.theme-ag:root body #settings-modal button[role="switch"][aria-checked="true"].nv-ghost {
+  background-color: var(--nv-accent) !important;
+  border-color: var(--nv-accent) !important;
+  box-shadow: inset 0 1px 2px rgba(18, 19, 23, 0.12) !important;
+}
+html.theme-light.theme-ag:root body button[role="switch"] > span,
+html.theme-light.theme-ag:root body #settings-modal button[role="switch"] > span {
+  top: 1px !important;
+  width: 20px !important;
+  height: 20px !important;
+  border-radius: 9999px !important;
+  background-color: #ffffff !important;
+  box-shadow: 0 1px 3px rgba(18, 19, 23, 0.28) !important;
+}
+html.theme-light.theme-ag:root body #nova-wake-card [style*="background:#10b981"],
+html.theme-light.theme-ag:root body #nova-wake-card [style*="background: rgb(16, 185, 129)"] {
+  background-color: var(--nv-accent) !important;
+}
+
+/* 4. 統一主要實心按鈕為品牌鋼藍 (#3b67b5)，壓過 B 案 #2f63d6 與設定頁 .text-white 深字規則 */
+html.theme-light.theme-ag:root body button:is(
+  [class~="bg-sky-500"], [class~="bg-sky-600"], [class~="bg-sky-700"],
+  [class~="bg-blue-500"], [class~="bg-blue-600"], [class~="bg-blue-700"],
+  [class~="bg-indigo-500"], [class~="bg-indigo-600"], [class~="bg-indigo-700"],
+  [class~="bg-violet-500"], [class~="bg-violet-600"], [class~="bg-violet-700"],
+  [class~="bg-purple-500"], [class~="bg-purple-600"], [class~="bg-purple-700"],
+  [class~="bg-fuchsia-500"], [class~="bg-fuchsia-600"], [class~="bg-fuchsia-700"],
+  [class~="bg-pink-500"], [class~="bg-pink-600"], [class~="bg-pink-700"],
+  [class~="bg-emerald-500"], [class~="bg-emerald-600"], [class~="bg-emerald-700"],
+  [class~="bg-green-500"], [class~="bg-green-600"], [class~="bg-green-700"],
+  [class~="bg-teal-500"], [class~="bg-teal-600"], [class~="bg-teal-700"],
+  [class~="bg-cyan-500"], [class~="bg-cyan-600"], [class~="bg-cyan-700"],
+  [class~="bg-amber-500"], [class~="bg-amber-600"], [class~="bg-amber-700"],
+  [class~="bg-orange-500"], [class~="bg-orange-600"], [class~="bg-orange-700"],
+  [class~="bg-lime-500"], [class~="bg-lime-600"], [class~="bg-lime-700"],
+  [class*="bg-gradient-to-"],
+  [style*="background:#9333ea"], [style*="background: rgb(147, 51, 234)"],
+  [style*="background:#7c3aed"], [style*="background: rgb(124, 58, 237)"],
+  [style*="background:#6d28d9"], [style*="background: rgb(109, 40, 217)"],
+  [style*="background:#6366f1"], [style*="background: rgb(99, 102, 241)"],
+  [style*="background:#4f46e5"], [style*="background: rgb(79, 70, 229)"],
+  [style*="background:#2563eb"], [style*="background: rgb(37, 99, 235)"],
+  [style*="background:#1d4ed8"], [style*="background: rgb(29, 78, 216)"],
+  [style*="background:#0284c7"], [style*="background: rgb(2, 132, 199)"],
+  [style*="background:#0891b2"], [style*="background: rgb(8, 145, 178)"],
+  [style*="background:#0d9488"], [style*="background: rgb(13, 148, 136)"],
+  [style*="background:#059669"], [style*="background: rgb(5, 150, 105)"],
+  [style*="background:#047857"], [style*="background: rgb(4, 120, 87)"],
+  [style*="background:#16a34a"], [style*="background: rgb(22, 163, 74)"]
+),
+html.theme-light.theme-ag:root body #settings-modal button:is(
+  [class~="bg-sky-500"], [class~="bg-sky-600"], [class~="bg-sky-700"],
+  [class~="bg-blue-500"], [class~="bg-blue-600"], [class~="bg-blue-700"],
+  [class~="bg-indigo-500"], [class~="bg-indigo-600"], [class~="bg-indigo-700"],
+  [class~="bg-violet-500"], [class~="bg-violet-600"], [class~="bg-violet-700"],
+  [class~="bg-purple-500"], [class~="bg-purple-600"], [class~="bg-purple-700"],
+  [class~="bg-fuchsia-500"], [class~="bg-fuchsia-600"], [class~="bg-fuchsia-700"],
+  [class~="bg-pink-500"], [class~="bg-pink-600"], [class~="bg-pink-700"],
+  [class~="bg-emerald-500"], [class~="bg-emerald-600"], [class~="bg-emerald-700"],
+  [class~="bg-green-500"], [class~="bg-green-600"], [class~="bg-green-700"],
+  [class~="bg-teal-500"], [class~="bg-teal-600"], [class~="bg-teal-700"],
+  [class~="bg-cyan-500"], [class~="bg-cyan-600"], [class~="bg-cyan-700"],
+  [class~="bg-amber-500"], [class~="bg-amber-600"], [class~="bg-amber-700"],
+  [class~="bg-orange-500"], [class~="bg-orange-600"], [class~="bg-orange-700"],
+  [class~="bg-lime-500"], [class~="bg-lime-600"], [class~="bg-lime-700"]
+),
+html.theme-light.theme-ag:root body #settings-modal button#dg-tri,
+html.theme-light.theme-ag:root body button#dg-tri,
+html.theme-light.theme-ag:root body label:is(
+  [class~="bg-teal-500"], [class~="bg-teal-600"], [class~="bg-teal-700"],
+  [class~="bg-emerald-500"], [class~="bg-emerald-600"], [class~="bg-emerald-700"],
+  [class~="bg-blue-500"], [class~="bg-blue-600"], [class~="bg-blue-700"],
+  [class~="bg-indigo-500"], [class~="bg-indigo-600"], [class~="bg-indigo-700"]
+),
+html.theme-light.theme-ag:root body #btn-generate {
+  background-color: var(--nv-accent) !important;
+  background-image: none !important;
+  border-color: var(--nv-accent) !important;
+  color: #ffffff !important;
+  box-shadow: 0 1px 2px rgba(59, 103, 181, 0.22) !important;
+}
+html.theme-light.theme-ag:root body #settings-modal button#dg-tri :is(i, span),
+html.theme-light.theme-ag:root body #settings-modal button:is(
+  [class~="bg-sky-500"], [class~="bg-sky-600"], [class~="bg-sky-700"],
+  [class~="bg-blue-500"], [class~="bg-blue-600"], [class~="bg-blue-700"],
+  [class~="bg-indigo-500"], [class~="bg-indigo-600"], [class~="bg-indigo-700"],
+  [class~="bg-violet-500"], [class~="bg-violet-600"], [class~="bg-violet-700"],
+  [class~="bg-purple-500"], [class~="bg-purple-600"], [class~="bg-purple-700"],
+  [class~="bg-emerald-500"], [class~="bg-emerald-600"], [class~="bg-emerald-700"],
+  [class~="bg-teal-500"], [class~="bg-teal-600"], [class~="bg-teal-700"],
+  [class~="bg-amber-500"], [class~="bg-amber-600"], [class~="bg-amber-700"],
+  [class~="bg-orange-500"], [class~="bg-orange-600"], [class~="bg-orange-700"]
+) :is(i, span) {
+  color: #ffffff !important;
+}
+/* 危險刪除類按鈕（排除檢查類的 #dg-tri）維持紅底純白字，並加上 #settings-modal 同權重避免白字變深色 */
+html.theme-light.theme-ag:root body button:not(#dg-tri):is([class~="bg-red-500"], [class~="bg-red-600"], [class~="bg-red-700"], [class~="bg-rose-500"], [class~="bg-rose-600"], [class~="bg-rose-700"]),
+html.theme-light.theme-ag:root body #settings-modal button:not(#dg-tri):is([class~="bg-red-500"], [class~="bg-red-600"], [class~="bg-red-700"], [class~="bg-rose-500"], [class~="bg-rose-600"], [class~="bg-rose-700"]) {
+  background-color: var(--nv-danger) !important;
+  border-color: var(--nv-danger) !important;
+  color: #ffffff !important;
+}
+html.theme-light.theme-ag:root body #settings-modal button:not(#dg-tri):is([class~="bg-red-500"], [class~="bg-red-600"], [class~="bg-red-700"], [class~="bg-rose-500"], [class~="bg-rose-600"], [class~="bg-rose-700"]) :is(i, span) {
+  color: #ffffff !important;
+}
+/* 設定頁內的次要操作鈕（如中斷的任務、工作看板、去開啟、5 秒後測試喚醒）保留柔和邊框與淡底，不被 .nv-ghost 洗成純文字 */
+html.theme-light.theme-ag:root body #settings-modal .ns-sec button:not([role="switch"]):not([id^="theme-btn-"]):is([class~="bg-slate-700"], [class~="bg-slate-800"]) {
+  background-color: #f1f4fa !important;
+  border: 1px solid #d5deec !important;
+  color: #223556 !important;
+}
+
+/* 5. 主對話區版面：使用者柔藍膠囊卡 (#eaf0fa) ＋ AI 回覆極淡純白細框卡 (#ffffff / #e8ecf4) */
+html.theme-light.theme-ag:root body #chat-container .msg-group.rounded-br-none {
+  background-color: #eaf0fa !important;
+  border: 1px solid #d4e0f3 !important;
+  color: var(--nv-text) !important;
+  border-radius: 20px 20px 6px 20px !important;
+  box-shadow: 0 1px 2px rgba(59, 103, 181, 0.06) !important;
+}
+html.theme-light.theme-ag:root body #chat-container .msg-group.rounded-tl-none {
+  background-color: #ffffff !important;
+  border: 1px solid #e8ecf4 !important;
+  border-radius: 6px 20px 20px 20px !important;
+  box-shadow: 0 1px 4px rgba(18, 19, 23, 0.035) !important;
+  color: var(--nv-text) !important;
+}
+html.theme-light.theme-ag:root body #chat-container .group > div.w-8.h-8.rounded-full {
+  background-color: #edf2fb !important;
+  border: 1px solid #d8e3f6 !important;
+  color: var(--nv-accent) !important;
+}
+html.theme-light.theme-ag:root body #chat-container .group > div.w-8.h-8.rounded-full i {
+  color: var(--nv-accent) !important;
+}
+html.theme-light.theme-ag:root body code {
+  background-color: #eef2f8 !important;
+  color: #24437d !important;
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+html.theme-light.theme-ag:root body pre,
+html.theme-light.theme-ag:root body .msg-content pre {
+  background-color: #f5f7fb !important;
+  border: 1px solid #e1e6f0 !important;
+  border-radius: 12px !important;
+  color: #1c2029 !important;
+}
+html.theme-light.theme-ag:root body [data-enc] {
+  background: #f6f8fc !important;
+  border: 1px solid #dce3f0 !important;
+  border-radius: 14px !important;
+}
+
+/* 6. 懸浮輸入艙（Floating Composer）、頂列與多 Bot／多專家面板（去紫色化，統一品牌鋼藍） */
+html.theme-light.theme-ag:root body #nova-composer {
+  background-color: #ffffff !important;
+  border: 1px solid #dadfeb !important;
+  border-radius: 24px !important;
+  box-shadow: 0 4px 22px rgba(18, 19, 23, 0.055), 0 1px 3px rgba(83, 127, 196, 0.08) !important;
+}
+html.theme-light.theme-ag:root body #nova-mobile-topbar .ph-infinity,
+html.theme-light.theme-ag:root body .md\:hidden i.ph-infinity {
+  color: var(--nv-accent) !important;
+}
+html.theme-light.theme-ag:root body #nv-top-weather {
+  background-color: rgba(238, 241, 246, 0.75) !important;
+  border: 1px solid var(--nv-line) !important;
+  border-radius: 999px !important;
+  padding: 3px 10px !important;
+}
+/* 輸入區多專家快捷鈕（開啟狀態由紫圈改為鋼藍 Tonal 圓鈕） */
+html.theme-light.theme-ag:root body #nova-composer > #composer-experts-btn.nova-exp-on,
+html.theme-light.theme-ag:root body #experts-mode-toggle-btn.nova-exp-on {
+  background: #e8effb !important;
+  background-image: none !important;
+  border-color: rgba(59, 103, 181, 0.36) !important;
+  color: var(--nv-accent) !important;
+  box-shadow: none !important;
+  animation: none !important;
+}
+html.theme-light.theme-ag:root body #nova-composer > #composer-experts-btn.nova-exp-on i {
+  color: var(--nv-accent) !important;
+  opacity: 1 !important;
+}
+/* 輸入框上方多專家／多 Bot 面板（#nova-experts-bar） */
+html.theme-light.theme-ag:root body #nova-experts-bar {
+  background: #ffffff !important;
+  border: 1px solid #d4e0f3 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 2px 12px rgba(59, 103, 181, 0.075) !important;
+  color: var(--nv-text) !important;
+}
+html.theme-light.theme-ag:root body #nova-experts-bar .nova-exp-seg {
+  background: #f2f5fb !important;
+  border: 1px solid #d3ddef !important;
+  border-radius: 10px !important;
+}
+html.theme-light.theme-ag:root body #nova-experts-bar .nova-exp-seg button {
+  color: var(--nv-text-2) !important;
+}
+html.theme-light.theme-ag:root body #nova-experts-bar .nova-exp-seg button.nova-exp-seg-on {
+  background: var(--nv-accent) !important;
+  color: #ffffff !important;
+}
+html.theme-light.theme-ag:root body #nova-experts-bar button.nova-exp-collapse {
+  background: #eaf0fa !important;
+  border: 1px solid #cfddf3 !important;
+  color: var(--nv-accent) !important;
+}
+html.theme-light.theme-ag:root body #nova-experts-bar button.nova-exp-collapse:active {
+  background: #dce7f8 !important;
+}
+html.theme-light.theme-ag:root body #nova-experts-bar > button:not(.nova-exp-collapse):is([style*="147, 51, 234"], [style*="147,51,234"]) {
+  background: #e8effb !important;
+  border-color: rgba(59, 103, 181, 0.42) !important;
+  color: #1f4282 !important;
+}
+html.theme-light.theme-ag:root body #nova-experts-bar > button:not(.nova-exp-collapse):is([style*="#9333ea"]) {
+  background: var(--nv-accent) !important;
+  border-color: var(--nv-accent) !important;
+  color: #ffffff !important;
+}
+/* 多專家協作／多 Bot 全螢幕管理視窗、派工視窗、進度面板與任務看板 */
+html.theme-light.theme-ag:root body #nova-experts-modal > div,
+html.theme-light.theme-ag:root body #nova-dispatch-modal > div,
+html.theme-light.theme-ag:root body #nova-roster-modal > div {
+  background-color: var(--nv-canvas) !important;
+  color: var(--nv-text) !important;
+}
+html.theme-light.theme-ag:root body #nova-experts-modal .nova-exp-tabs button {
+  background: #ffffff !important;
+  border: 1px solid var(--nv-line-strong) !important;
+  color: var(--nv-muted) !important;
+}
+html.theme-light.theme-ag:root body #nova-experts-modal .nova-exp-tabs button.nova-exp-tab-on {
+  background: var(--nv-accent) !important;
+  border-color: var(--nv-accent) !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+}
+html.theme-light.theme-ag:root body #nova-experts-modal [style*="168, 85, 247"],
+html.theme-light.theme-ag:root body #nova-experts-modal [style*="168,85,247"],
+html.theme-light.theme-ag:root body #nova-exp-panel,
+html.theme-light.theme-ag:root body #nova-tasks-board {
+  border-color: #cfddf3 !important;
+  background-color: #ffffff !important;
+}
+html.theme-light.theme-ag:root body #nova-exp-panel [style*="#a855f7"],
+html.theme-light.theme-ag:root body #nova-exp-panel [style*="168, 85, 247"] {
+  border-color: var(--nv-accent) !important;
+  border-top-color: transparent !important;
+}
+
+/* 7. 設定頁（全螢幕畫布改為 --nv-canvas #fdfdfe，讓手機上下方在設定頁內也完全同色融合）、三欄主題選擇網格與膠囊分頁 */
+.nv-theme-grid {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+}
+html:root body #settings-modal .nv-theme-grid > button {
+  min-width: 0;
+  padding: 10px 8px !important;
+}
+html:root body #settings-modal > div > .mt-4 button[onclick="saveKeys()"] {
+  white-space: nowrap !important;
+  padding-left: 18px !important;
+  padding-right: 18px !important;
+  min-width: 72px;
+}
+html.theme-light.theme-ag:root body #settings-modal > div {
+  background-color: var(--nv-canvas) !important;
+}
+html.theme-light.theme-ag:root body #settings-modal .ns-sec {
+  background-color: #ffffff !important;
+  border: 1px solid #e2e7f1 !important;
+  box-shadow: 0 1px 3px rgba(18, 19, 23, 0.03), 0 4px 12px rgba(61, 104, 178, 0.04) !important;
+  border-radius: 16px !important;
+}
+html.theme-light.theme-ag:root body #settings-modal .ns-search input {
+  background-color: #f6f8fc !important;
+  border: 1px solid var(--nv-line-strong) !important;
+  border-radius: 12px !important;
+}
+html.theme-light.theme-ag:root body #settings-modal .ns-nav-item {
+  background-color: #f6f8fc !important;
+  border: 1px solid var(--nv-line) !important;
+  color: var(--nv-muted) !important;
+}
+html.theme-light.theme-ag:root body #settings-modal .ns-nav-item.active {
+  background-color: #e8effb !important;
+  border-color: rgba(59, 103, 181, 0.42) !important;
+  color: #1f4282 !important;
+  font-weight: 700 !important;
+}
+html.theme-light.theme-ag:root body #settings-modal .ns-nav-item.active i {
+  color: var(--nv-accent) !important;
+}
+html:root body #settings-modal :is(#theme-btn-light, #theme-btn-dark, #theme-btn-ag)[class~="ring-2"] {
+  background: var(--nv-accent-soft) !important;
+  border-color: var(--nv-accent) !important;
+  box-shadow: 0 0 0 3px var(--nv-accent-soft) !important;
+  --tw-ring-color: transparent !important;
+}
+html:root body #settings-modal :is(#theme-btn-light, #theme-btn-dark, #theme-btn-ag):not([class~="ring-2"]) {
+  background: var(--nv-card-2) !important;
+  border-color: var(--nv-line) !important;
+}
+
+/* 8. 抽屜、＋選單、筆記卡片與疊層子頁一致性覆寫 */
+html.theme-light.theme-ag:root body #mobile-menu {
+  background-color: #fdfdfe !important;
+  border-left: 1px solid var(--nv-line) !important;
+}
+html.theme-light.theme-ag:root body #mobile-menu button[onclick*="createNewChat"] {
+  background-color: #f6f8fc !important;
+  border: 1px solid var(--nv-line-strong) !important;
+  box-shadow: var(--nv-shadow-sm) !important;
+  color: var(--nv-text) !important;
+}
+html.theme-light.theme-ag:root body .nova-chat-item-active,
+html.theme-light.theme-ag:root body #mobile-menu #mobile-chat-history-list > div.nova-chat-item-active[class][class],
+html.theme-light.theme-ag:root body #mobile-menu nav button.bg-slate-800[class][class] {
+  background-color: #e8effb !important;
+  border-radius: 12px !important;
+}
+html.theme-light.theme-ag:root body .nova-chat-item-active span,
+html.theme-light.theme-ag:root body #mobile-menu #mobile-chat-history-list > div.nova-chat-item-active span,
+html.theme-light.theme-ag:root body #mobile-menu nav button.bg-slate-800 span,
+html.theme-light.theme-ag:root body #mobile-menu nav button.bg-slate-800 i,
+html.theme-light.theme-ag:root body #mobile-menu nav button.text-blue-400 {
+  color: #1f4282 !important;
+  filter: none !important;
+  font-weight: 650 !important;
+}
+html.theme-light.theme-ag:root body #plus-menu {
+  background-color: #f8f9fc !important;
+  border-top: 1px solid var(--nv-line) !important;
+  box-shadow: 0 -10px 28px rgba(18, 19, 23, 0.08) !important;
+}
+html.theme-light.theme-ag:root body #plus-menu > :is(button, a, label).nv-pm,
+html.theme-light.theme-ag:root body #plus-menu > :is(button, a, label)[class~="bg-slate-800"] {
+  background: #ffffff !important;
+  border: 1px solid var(--nv-line) !important;
+  box-shadow: 0 1px 2px rgba(18, 19, 23, 0.03) !important;
+  border-radius: 14px !important;
+}
+html.theme-light.theme-ag:root body #full-note-list .nova-ib-row-bottom {
+  border-top: 1px solid var(--nv-line) !important;
+}
+html.theme-light.theme-ag:root body .nova-tag-chip,
+html.theme-light.theme-ag:root body .bg-emerald-900\/30.text-emerald-300,
+html.theme-light.theme-ag:root body #full-note-list [class*="bg-emerald-900"] {
+  background-color: #eaf0fa !important;
+  border-color: #cfddf3 !important;
+  color: #284c8f !important;
+}
+html.theme-light.theme-ag:root body .nova-tag-chip i,
+html.theme-light.theme-ag:root body .nova-tag-chip button {
+  color: #284c8f !important;
+}
+html.theme-light.theme-ag:root body #view-notes .text-emerald-400,
+html.theme-light.theme-ag:root body #view-notes .text-purple-400,
+html.theme-light.theme-ag:root body #view-notes .text-violet-400,
+html.theme-light.theme-ag:root body #view-notes [onclick*="BrainGraph"] {
+  color: var(--nv-accent-text) !important;
+}
+
+/* 9. 疊層子頁（knowledgebank.html / presentation_generator.html）共用一致性規則 */
+html.theme-light.theme-ag body .sticky.top-0,
+html.theme-light.theme-ag body header {
+  background-color: rgba(253, 253, 254, 0.96) !important;
+  backdrop-filter: blur(10px);
+  border-color: var(--nv-line) !important;
+}
+html.theme-light.theme-ag:root body .drop-zone,
+html.theme-light.theme-ag:root body #file-drop-zone,
+html.theme-light.theme-ag:root body #kb-drop-zone,
+html.theme-light.theme-ag:root body [class*="border-dashed"] {
+  border-color: #c8d2e4 !important;
+  background-color: #f8faff !important;
+}
+html.theme-light.theme-ag:root body header .text-emerald-400,
+html.theme-light.theme-ag:root body .text-emerald-400:not(.nv-keep-green),
+html.theme-light.theme-ag:root body .text-emerald-300:not(.nv-keep-green),
+html.theme-light.theme-ag:root body .text-purple-400,
+html.theme-light.theme-ag:root body .text-indigo-400,
+html.theme-light.theme-ag:root body .text-amber-400 {
+  color: var(--nv-accent) !important;
+}
+html.theme-light.theme-ag:root body .kb-doctype-pill,
+html.theme-light.theme-ag:root body button[data-doctype],
+html.theme-light.theme-ag:root body [id*="kb-"] button[class*="border-slate-"],
+html.theme-light.theme-ag:root body button[style*="#334155"],
+html.theme-light.theme-ag:root body button[style*="51, 65, 85"] {
+  border-color: var(--nv-line-strong) !important;
+  background-color: #ffffff !important;
+  color: var(--nv-text-2) !important;
+}

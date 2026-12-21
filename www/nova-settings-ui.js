@@ -1,7 +1,8 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-settings-ui.js — NOVA Android 設定頁重新分類（跟 index.html 放同一個資料夾 www/）
-   版本：v1.5.0
+   版本：v1.5.1
    版本紀錄：
+   v1.5.1 - App v2.6.205：合併分支 feat/theme-light2——「一般與外觀 › 外觀與主題」說明改成「選擇黑夜、白晝或白晝2模式。」（分支 v1.4.2 的改動）。
    v1.5.0 - App v2.6.202：依桌面最新的設定分類細分（使用者要求「參考 nova-desktop 的最新設定分類方式做細分」）。
             ① 分類比照桌面 9 類：一般與外觀／模型與金鑰／Agent 與自主任務／技能／記憶／整合／語音與錄音／系統健康／進階；
                另把桌面放在「Agent 與自主任務 › 自主任務」裡一張張堆著的主動類卡片獨立成「主動與提醒」分類（手機的細分）。
@@ -15,6 +16,7 @@
             ③ 區塊多的分類（≥4）頂端多一排「跳到」小按鈕。switchSettingsTab(tab-xxx) 照舊可用，新區塊也能用（例如 switchSettingsTab('tab-goals')）。
             ④ 分類切換時呼叫各模組的重畫：主動與提醒（NovaIdeas／NovaApprovals／NovaGoals／NovaTriggers／NovaProactiveBudget.renderSettings）、
                系統健康（NovaHealth.render）、進階（NovaVaultApp.renderPanel）。
+   v1.4.2（分支 feat/theme-light2）- App v2.6.199：「一般與外觀 › 外觀與主題」說明更新為「選擇黑夜、白晝或白晝2模式。」（對應新增 Google Antigravity 風格白晝2主題）。
    v1.4.1 - App v2.6.160：切到「整合」分類時一併更新 GitHub 卡片的狀態（NovaGitHub._t.render()；卡片在 工具與 MCP 區塊，#nova-github-box）。
    v1.4.0 - App v2.6.159：「模型與金鑰」分類新增「⚛ Nova Fusion（綜合模型）」區塊（tab-fusion，內容 #nova-fusion-box 由 nova-fusion.js 繪製，對標桌面 desktop-patch v3.147.0）；
             切到「模型與金鑰」時呼叫 NovaFusion.renderSettings() 重畫（金鑰剛填好就能看到新可用的模型）。
@@ -33,7 +35,7 @@
     'use strict';
     var W = window, $ = function (id) { return document.getElementById(id); };
     var CATS = [
-        { id: 'general', icon: 'ph-sliders-horizontal', name: '一般與外觀', desc: '介面主題、資料備份與儲存位置。', secs: [['ui', '外觀與主題', '選擇黑夜或白晝模式。'], ['data', '資料與備份', '記憶、儲存位置與完整備份。']] },
+        { id: 'general', icon: 'ph-sliders-horizontal', name: '一般與外觀', desc: '介面主題、資料備份與儲存位置。', secs: [['ui', '外觀與主題', '選擇黑夜、白晝或白晝2模式。'], ['data', '資料與備份', '記憶、儲存位置與完整備份。']] },
         { id: 'models', icon: 'ph-lock-key', name: '模型與金鑰', desc: 'API 金鑰、本機模型、模型備援，以及主畫面可選的模型。', secs: [['keys', 'API 金鑰與 Local API', '各家 AI 與搜尋服務的金鑰，只存在這支手機。'], ['failover', '🔁 模型備援', '模型到用量上限或故障時，換備用金鑰、再換另一家。'], ['models', '啟用的模型', '取消勾選的模型不會出現在主畫面選單。'], ['fusion', '⚛ Nova Fusion（綜合模型）', '把多個模型組成一個：每題分派給最適合的模型，或同時問好幾個再整合。組成清單可以自己改。']] },
         { id: 'agent', icon: 'ph-robot', name: 'Agent 與自主任務', desc: 'AI 操作手機的執行器、判斷器、執行安全與 Python 環境。', secs: [['autotask', 'AI 自主任務', '執行器、判斷器、回合數與逾時。'], ['autoroute', '智慧分派', '一般對話時，由 AI 判斷要不要派專家或改用自主任務。'], ['safety', '🛡️ 執行安全', '沒人在場時的確認、自主任務續跑點、更新後自動檢查。'], ['jev', '⚡ 快速判斷（Jev／Gemini Decision）', '小決策模型：完成複查、技能比對、參數建議、智慧分派。'], ['py', '🐍 Python 與 Termux', 'AI 寫的 Python 在哪裡跑：手機（Termux／Pyodide）或雲端隔離環境。']] },
         { id: 'proactive', icon: 'ph-lightbulb', name: '主動與提醒', desc: 'NOVA 主動找你：建議、長期目標、情境觸發、每日提醒與雲端分身。', secs: [['pbudget', '🪙 主動功能總開關與用量上限', '主動建議、長期目標、情境觸發共用的開關、安靜時段與每天 token 上限。'], ['ideas', '💡 主動建議', '依你的記憶、排程、行事曆與最近的對話，提出今天可以幫你做的事。'], ['approvals', '🗳 等你決定與行動紀錄', '需要你批准的事集中在這裡，也看得到 NOVA 最近做了什麼。'], ['goals', '🎯 長期目標', '跨天的目標交給雲端分身分次推進，需要你決定時停下來問。'], ['triggers', '📍 情境觸發', '到家、到公司、開始充電、連上 Wi‑Fi、行程快開始時主動提醒。'], ['digest', '☀️ 每日提醒與雲端分身', '每日提醒、需要你注意、雲端分身連線與雲端任務。'], ['research', '🔭 主動研究（唯讀）', '背景定時查你關心的主題，有新進展才通知。']] },
