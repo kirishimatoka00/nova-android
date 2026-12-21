@@ -1,9 +1,12 @@
 /* ═══════════════════════════════════════════════════════════
    nova-goals.js（Android）— 🎯 長期目標（給一個目標，NOVA 分次推進；可交給雲端分身代跑）
-   目前版本：v1.1.2-android.1（概念對標桌面 nova-goals.js v1.1.0 與 Meta Muse 的「目標 → 計畫 → 持續推進」）
+   目前版本：v1.2.0-android.1（概念對標桌面 nova-goals.js v1.1.0 與 Meta Muse 的「目標 → 計畫 → 持續推進」）
    最後更新：2026-12-21
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.2.0-android.1 (2026-12-21) App v2.6.208。跨裝置同步（搭配新檔 nova-pro-sync.js v1.0.0）：目標存檔時發出 nova-goals-changed 事件，
+            nova-pro-sync.js 收到後安排同步——電腦版就看得到這支手機的長期目標（標題、狀態、要問你的事、最近的進度筆記、下次時間），
+            也能從電腦遠端「暫停／繼續／立即推進／回答」，指令同步過來後由這支手機執行（setStatus／answer／step），結果再同步回去。目標本身的邏輯沒有改。
    v1.1.2-android.1 (2026-12-21) App v2.6.207。更正 v1.1.1-android.1 的說法：--nv-input 在 nova-ui.css（黑夜 #0f141c、白晝 #ffffff）與 nova-ag-theme.css（#ffffff）都有定義，
             當時改成 --nv-card 不必要。輸入框改回 --nv-input，底部小視窗維持 --nv-card。
             設定頁卡片裡的輸入框本來就被 nova-ui.css 的 #settings-modal .ns-sec-body 規則統一成 --nv-card（!important），兩種寫法畫面上一樣；實際有差的是「💬 回答」底部小視窗裡的文字框：改回 --nv-input 後黑夜下比小視窗底色深一階（白晝、白晝2 都是白色）。
@@ -38,7 +41,7 @@
 (function (W) {
     'use strict';
     if (W.NovaGoals) return;
-    var VERSION = '1.1.2-android.1';
+    var VERSION = '1.2.0-android.1';
     var K = 'nova_goals';
     var ls = function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
     var lsJ = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
@@ -61,7 +64,7 @@
     function capGoalDefault() { var v = parseInt(ls('nova_goals_cap_goal', '80000'), 10); return isFinite(v) && v >= 0 ? v : 80000; }
     function capOf(g) { return g && g.cap != null && g.cap >= 0 ? g.cap : capGoalDefault(); }
     function list() { var a = lsJ(K, []); return Array.isArray(a) ? a : []; }
-    function save(a) { lsSet(K, a.slice(-50)); try { renderSettings(); } catch (e) { /* */ } try { syncNative(); } catch (e) { /* */ } }
+    function save(a) { lsSet(K, a.slice(-50)); try { renderSettings(); } catch (e) { /* */ } try { syncNative(); } catch (e) { /* */ } try { W.dispatchEvent(new CustomEvent('nova-goals-changed')); } catch (e) { /* v1.2.0：跨裝置同步 */ } }
     function get(id) { return list().filter(function (g) { return g.id === id; })[0]; }
     function patch(id, f) { var a = list(), g = null; a.forEach(function (x) { if (x.id === id) { f(x); g = x; } }); save(a); return g; }
     function A() { return W.NovaApprovals; }

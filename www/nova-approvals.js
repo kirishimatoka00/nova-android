@@ -1,9 +1,13 @@
 /* ═══════════════════════════════════════════════════════════
    nova-approvals.js（Android）— 🗳 等你決定（批准清單）與 NOVA 行動紀錄
-   目前版本：v1.1.2-android.1（概念對標桌面「等你決定」與 Muse 的完整稽核紀錄）
+   目前版本：v1.2.0-android.1（概念對標桌面「等你決定」與 Muse 的完整稽核紀錄）
    最後更新：2026-12-21
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.2.0-android.1 (2026-12-21) App v2.6.208。跨裝置同步（搭配新檔 nova-pro-sync.js v1.0.0；電腦版 nova-approvals.js v1.0.0 同步更新）：
+            每筆「等你決定」與行動紀錄多記 id、dev／devName（哪一台）；「事後也能執行」的那類與行動紀錄經 Google Drive 跟電腦版同步，
+            在任一台允許／拒絕，另一台顯示結果（並收掉這支手機的系統通知）；另一台建立的事在這台允許時由這台執行，這台沒有那種執行方式就提示到原本那台處理。
+            「當下這一輪在等」的那類（執行安全的確認）只留在這支手機。畫面上另一台的項目標出裝置名稱。
    v1.1.2-android.1 (2026-12-21) App v2.6.207。更正 v1.1.1-android.1 的說法：--nv-input 在 nova-ui.css（黑夜 #0f141c、白晝 #ffffff）與 nova-ag-theme.css（#ffffff）都有定義，
             當時改成 --nv-card 不必要。這個檔沒有輸入框，只有底部小視窗（維持 --nv-card），程式不變。
    v1.1.1-android.1 (2026-12-21) App v2.6.205。合併「☀️ 白晝2」主題時把輸入框與底部小視窗的顏色變數 --nv-input／--nv-elev 改成 --nv-card。
@@ -29,7 +33,11 @@
 (function (W) {
     'use strict';
     if (W.NovaApprovals) return;
-    var VERSION = '1.1.2-android.1';
+    var VERSION = '1.2.0-android.1';
+    var PS = function () { return W.NovaProSync || null; };
+    var me = function () { try { return PS() ? PS().dev() : { id: '', name: '' }; } catch (e) { return { id: '', name: '' }; } };
+    var psTouch = function () { try { if (PS()) PS().touch(); } catch (e) { /* */ } };
+    var lvLocked = function () { try { var lv = W.NovaLocalVault; return !!(lv && lv.active && lv.active() && !lv.isReady()); } catch (e) { return false; } };
     var K_Q = 'nova_approvals', K_LOG = 'nova_action_log';
     var ls = function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
     var lsJ = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
@@ -44,7 +52,7 @@
     var SRC = { safety: '🛡️ 執行安全', caps: '🧩 NOVA 功能', ideas: '💡 主動建議', goals: '🎯 長期目標', triggers: '📍 情境觸發', desk: '📮 交辦', approvals: '🗳 等你決定', system: '⚙️ 系統' };
 
     function load() { var a = lsJ(K_Q, []); return Array.isArray(a) ? a : []; }
-    function save(a) { lsSet(K_Q, a.slice(-200)); }
+    function save(a) { lsSet(K_Q, a.slice(-200)); psTouch(); }
     function expireSweep() {
         var a = load(), now = Date.now(), ch = false;
         a.forEach(function (x) {
@@ -57,8 +65,9 @@
     function pending() { return expireSweep().filter(function (x) { return x.status === 'pending'; }); }
     function log(o) {
         var a = lsJ(K_LOG, []); if (!Array.isArray(a)) a = [];
-        a.push({ at: Date.now(), source: String(o.source || 'system'), what: clip(o.what || '', 200), result: clip(o.result || '', 200), detail: clip(o.detail || '', 600) });
+        a.push({ id: 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), source: String(o.source || 'system'), what: clip(o.what || '', 200), result: clip(o.result || '', 200), detail: clip(o.detail || '', 600), dev: me().id, devName: me().name });
         lsSet(K_LOG, a.slice(-400));
+        psTouch();
         try { renderSettings(); } catch (e) { /* */ }
     }
     function logs(n) {
@@ -73,7 +82,7 @@
         o = o || {};
         var id = 'ap' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         var e = { id: id, at: Date.now(), source: String(o.source || 'system'), title: clip(o.title || '需要你決定', 160), detail: clip(o.detail || '', 2000), risk: o.risk || 'high',
-            kind: o.kind === 'live' ? 'live' : 'payload', payload: o.payload || null, status: 'pending', expires: Date.now() + Math.max(1, +o.expiresMin || 24 * 60) * 60000 };
+            kind: o.kind === 'live' ? 'live' : 'payload', payload: o.payload || null, status: 'pending', dev: me().id, devName: me().name, expires: Date.now() + Math.max(1, +o.expiresMin || 24 * 60) * 60000 };
         if (typeof o.alive === 'function') ALIVE[id] = o.alive;
         var prom = new Promise(function (resolve) {
             LIVE[id] = function (v) { resolve(!!v); if (typeof o.settle === 'function') { try { o.settle(!!v); } catch (er) { /* */ } } };
@@ -97,7 +106,11 @@
         var a = load(), e = a.filter(function (x) { return x.id === id; })[0];
         if (!e) { if (!silent) toast('找不到這件事（可能已經處理或過期）'); return false; }
         if (e.status !== 'pending') { if (!silent) toast('這件事已經' + ({ approved: '允許', denied: '拒絕', expired: '過期', answered: '在畫面上處理' }[e.status] || e.status) + '了'); return false; }
-        e.status = ok ? 'approved' : 'denied'; e.decided = Date.now(); save(a);
+        if (ok && e.kind === 'payload' && e.dev && e.dev !== me().id && !(e.payload && handlers[e.payload.type])) {   // 跨裝置：這台沒有這種執行方式
+            if (!silent) toast('這件事要到「' + (e.devName || '原本那台') + '」允許（這台不能執行）；拒絕可以在這裡按');
+            return false;
+        }
+        e.status = ok ? 'approved' : 'denied'; e.decided = Date.now(); e.by = me().name; save(a);
         try { var na = W.Capacitor && W.Capacitor.Plugins && W.Capacitor.Plugins.NovaAway; if (na && typeof na.apprCancel === 'function') na.apprCancel({ id: id }); } catch (er) { /* */ }
         var res = ok ? '你允許了' : '你拒絕了', err = '';
         var hadLive = !!LIVE[id];
@@ -118,7 +131,7 @@
         return list.map(function (x) {
             return '<div style="border:1px solid var(--nv-line,#334155);border-radius:10px;padding:8px;margin:6px 0"><div style="font-size:13px;font-weight:600">' + esc(x.title) + '</div>'
                 + (x.detail ? '<div style="font-size:11px;opacity:.8;white-space:pre-wrap;margin-top:2px">' + esc(clip(x.detail, 400)) + '</div>' : '')
-                + '<div style="font-size:10px;opacity:.65;margin-top:3px">' + esc(SRC[x.source] || x.source) + '｜' + fmt(x.at) + '｜' + fmt(x.expires) + ' 前沒處理就不做</div>'
+                + '<div style="font-size:10px;opacity:.65;margin-top:3px">' + (x.dev && x.dev !== me().id && x.devName ? esc(x.devName) + '・' : '') + esc(SRC[x.source] || x.source) + '｜' + fmt(x.at) + '｜' + fmt(x.expires) + ' 前沒處理就不做</div>'
                 + '<div style="display:flex;gap:6px;margin-top:6px"><button type="button" data-ap="ok" data-id="' + esc(x.id) + '" style="' + B + 'background:#0284c7;color:#fff">✅ 允許</button>'
                 + '<button type="button" data-ap="no" data-id="' + esc(x.id) + '" style="' + B + 'background:#475569;color:#fff">⛔ 拒絕</button></div></div>';
         }).join('');
@@ -126,7 +139,7 @@
     function logHtml(n) {
         var L = logs(n);
         if (!L.length) return '<p style="font-size:12px;opacity:.7">還沒有紀錄。</p>';
-        return '<div style="font-size:11px;line-height:1.55">' + L.map(function (x) { return '<div>' + fmt(x.at) + '　' + esc(SRC[x.source] || x.source) + '　' + esc(x.what) + ' → ' + esc(x.result) + '</div>'; }).join('') + '</div>';
+        return '<div style="font-size:11px;line-height:1.55">' + L.map(function (x) { return '<div>' + fmt(x.at) + '　' + (x.dev && x.dev !== me().id && x.devName ? esc(x.devName) + '・' : '') + esc(SRC[x.source] || x.source) + '　' + esc(x.what) + ' → ' + esc(x.result) + '</div>'; }).join('') + '</div>';
     }
     function bind(root) {
         Array.prototype.forEach.call(root.querySelectorAll('[data-ap]'), function (b) { b.onclick = function () { decide(b.getAttribute('data-id'), b.getAttribute('data-ap') === 'ok').then(function () { if (SHEET) openList(); }); }; });
@@ -136,7 +149,7 @@
         var p = pending();
         box.innerHTML = '<div style="font-size:13px;font-weight:600">等你決定（' + p.length + '）</div>' + rowsHtml(p)
             + '<div style="font-size:13px;font-weight:600;margin-top:10px">NOVA 最近做了什麼</div>' + logHtml(30)
-            + '<p style="font-size:10px;opacity:.7;margin-top:6px">寄信、刪除、購物、對外發佈這類動作一律先放進「等你決定」。沒處理的 24 小時後過期、不會執行。紀錄只存在這支手機（最近 400 筆）。</p>';
+            + '<p style="font-size:10px;opacity:.7;margin-top:6px">寄信、刪除、購物、對外發佈這類動作一律先放進「等你決定」。沒處理的 24 小時後過期、不會執行。紀錄與「等你決定」會經 Google Drive 跟電腦版同步（最近 400 筆）。</p>';
         bind(box);
     }
     var SHEET = null;

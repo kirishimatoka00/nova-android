@@ -1,9 +1,13 @@
 /* ═══════════════════════════════════════════════════════════
    nova-ideas.js（Android）— 💡 主動建議＋「提過一次就記下」
-   目前版本：v1.0.2-android.1（概念對標 Meta Muse 的主動建議；手機自己跑，不靠電腦或雲端）
+   目前版本：v1.1.0-android.1（概念對標 Meta Muse 的主動建議；手機自己跑，不靠電腦或雲端）
    最後更新：2026-12-21
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.1.0-android.1 (2026-12-21) App v2.6.208。跨裝置同步（搭配新檔 nova-pro-sync.js v1.0.0；電腦版 nova-ideas.js v1.0.0 同步更新）：
+            建議清單、候選、回饋經 Google Drive 的 NOVA_Proactive_Sync.json 跟電腦版同步——每條建議多記 upd（最後更新）、dev／devName（哪一台）、by（誰處理）；
+            在任一台按過的建議，另一台顯示已處理；候選兩邊合起來用；同一天另一台已經產生過建議，這台就不再自動產生（手動照樣可以）。
+            設定卡片多「最近的建議」（含另一台產生的），可以直接在這裡按。資料有變動時通知同步（NovaProSync.touch）。
    v1.0.2-android.1 (2026-12-21) App v2.6.207。更正 v1.0.1-android.1 的說法：--nv-input 在 nova-ui.css（黑夜 #0f141c、白晝 #ffffff）與 nova-ag-theme.css（#ffffff）都有定義，
             當時改成 --nv-card 不必要。輸入框改回 --nv-input，底部小視窗維持 --nv-card。
             設定頁卡片裡的輸入框本來就被 nova-ui.css 的 #settings-modal .ns-sec-body 規則統一成 --nv-card（!important），兩種寫法畫面上一樣；實際有差的是「✏️ 改一下」底部小視窗裡的文字框：改回 --nv-input 後黑夜下比小視窗底色深一階（白晝、白晝2 都是白色）。
@@ -27,7 +31,11 @@
 (function (W) {
     'use strict';
     if (W.NovaIdeas) return;
-    var VERSION = '1.0.2-android.1';
+    var VERSION = '1.1.0-android.1';
+    var PS = function () { return W.NovaProSync || null; };
+    var me = function () { try { return PS() ? PS().dev() : { id: '', name: '' }; } catch (e) { return { id: '', name: '' }; } };
+    var psTouch = function () { try { if (PS()) PS().touch(); } catch (e) { /* */ } };
+    var lvLocked = function () { try { var lv = W.NovaLocalVault; return !!(lv && lv.active && lv.active() && !lv.isReady()); } catch (e) { return false; } };
     var K_C = 'nova_ideas_cands', K_I = 'nova_ideas_list', K_FB = 'nova_ideas_fb', K_LAST = 'nova_ideas_last';
     var ls = function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
     var lsJ = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
@@ -54,6 +62,7 @@
     function saveC(a) {
         var lim = Date.now() - 30 * 86400000;
         lsSet(K_C, a.filter(function (x) { return x && x.at > lim; }).slice(-60));
+        psTouch();
     }
     function wants(text) {
         var t = String(text || '').trim();
@@ -61,12 +70,12 @@
         return INTENT.test(t);
     }
     function capture(text, sid) {
-        var c = cfg(); if (!c.capture) return null;
+        var c = cfg(); if (!c.capture || lvLocked()) return null;
         if (sid != null && isPriv(sid)) return null;
         if (!wants(text)) return null;
         var t = String(text).trim().replace(/\s+/g, ' '), a = cands();
         if (a.some(function (x) { return x.text === t; })) return null;
-        var e = { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), at: Date.now(), text: clip(t, 300), used: 0 };
+        var e = { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), at: Date.now(), text: clip(t, 300), used: 0, dev: me().id, devName: me().name };
         a.push(e); saveC(a);
         try { renderSettings(); } catch (er) { /* */ }
         return e;
@@ -138,13 +147,14 @@
             + '【使用者拒絕過的建議】\n' + (fbNo.join('\n') || '（無）') + '\n【使用者採用過的建議】\n' + (fbGo.join('\n') || '（無）');
     }
     function list() { var a = lsJ(K_I, []); return Array.isArray(a) ? a : []; }
-    function saveL(a) { lsSet(K_I, a.slice(-80)); }
+    function saveL(a) { lsSet(K_I, a.slice(-80)); psTouch(); }
 
     var BUSY = false;
     async function run(manual) {
         if (BUSY) return { skipped: 'busy' };
         var c = cfg(), now = new Date();
         if (!manual && !c.on) return { skipped: 'off' };
+        if (lvLocked()) return { skipped: 'locked' };
         BUSY = true;
         try {
             var cs = cands().filter(function (x) { return !x.used; }).slice(-25);
@@ -159,7 +169,7 @@
             ideas.forEach(function (x, i) {
                 var id = 'i' + Date.now().toString(36) + i;
                 var risk = /^(read|write|outbound)$/.test(x.risk) ? x.risk : 'write';
-                L.push({ id: id, at: Date.now(), title: clip(x.title, 80), why: clip(x.why || '', 200), action: clip(x.action, 400), risk: risk, cand: Array.isArray(x.cand_ids) ? x.cand_ids.slice(0, 5) : [], st: 'new' });
+                L.push({ id: id, at: Date.now(), title: clip(x.title, 80), why: clip(x.why || '', 200), action: clip(x.action, 400), risk: risk, cand: Array.isArray(x.cand_ids) ? x.cand_ids.slice(0, 5) : [], st: 'new', upd: Date.now(), dev: me().id, devName: me().name });
                 lines.push((i + 1) + '. **' + clip(x.title, 80) + '**' + (risk === 'outbound' ? '（對外，會先問你）' : '') + '\n   ' + clip(x.why || '', 200) + '\n   ➜ ' + clip(x.action, 300)
                     + '\n   [▶ 交給 NOVA](#nidea:go:' + id + ')　[✏️ 改一下](#nidea:ed:' + id + ')　[✖ 不用](#nidea:no:' + id + ')');
             });
@@ -189,14 +199,15 @@
         if (last && last.day === dk && last.err && !last.budget && Date.now() - last.at < 3600000) return false;
         if (last && last.day === dk && last.budget) return false;
         if (P && P.inQuiet(now)) return false;
+        try { if (PS() && PS().ideasDoneElsewhere && PS().ideasDoneElsewhere(dk)) return false; } catch (e) { /* 另一台今天已經產生過 */ }
         return true;
     }
     function tick() { try { if (due()) run(false); } catch (e) { /* */ } }
 
     /* ── 按建議 ── */
     function findIdea(id) { return list().filter(function (x) { return x.id === id; })[0]; }
-    function setSt(id, st) { var a = list(); a.forEach(function (x) { if (x.id === id) x.st = st; }); saveL(a); }
-    function fb(x, v) { var a = feedback(); a.push({ at: Date.now(), title: x.title, v: v }); lsSet(K_FB, a.slice(-60)); }
+    function setSt(id, st) { var a = list(); a.forEach(function (x) { if (x.id === id) { x.st = st; x.upd = Date.now(); x.by = me().name; } }); saveL(a); }
+    function fb(x, v) { var a = feedback(); a.push({ id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), at: Date.now(), title: x.title, v: v, dev: me().id }); lsSet(K_FB, a.slice(-60)); psTouch(); }
     async function act(id, how, text) {
         var x = findIdea(id);
         if (!x) { toast('找不到這條建議'); return false; }
@@ -241,6 +252,18 @@
     }, true);
 
     /* ── 設定卡片 ── */
+    var SL = { 'new': '🆕', go: '▶ 已交給 NOVA', edit: '✏️ 改過後交給 NOVA', no: '✖ 不用' };
+    function recentHtml() {   // 跨裝置：最近的建議（含另一台產生的），還沒處理的可以直接在這裡按
+        var L = list().slice(-8).reverse(); if (!L.length) return '';
+        var my = me().id, B = 'padding:3px 8px;border-radius:8px;font-size:11px;border:1px solid var(--nv-line,#334155);background:transparent;color:inherit;cursor:pointer';
+        return '<div style="font-size:12px;font-weight:600;margin-top:10px">最近的建議</div>' + L.map(function (x) {
+            return '<div style="border:1px solid var(--nv-line,#334155);border-radius:8px;padding:6px;margin:4px 0;font-size:12px"><b>' + esc(x.title) + '</b>'
+                + ' <span style="font-size:10px;opacity:.65">' + esc(md(x.at)) + (x.dev && x.dev !== my && x.devName ? '・' + esc(x.devName) : '') + '</span>'
+                + (x.st === 'new' ? '<div style="display:flex;gap:6px;margin-top:4px"><a href="#nidea:go:' + esc(x.id) + '" style="' + B + ';text-decoration:none">▶ 交給 NOVA</a>'
+                    + '<a href="#nidea:ed:' + esc(x.id) + '" style="' + B + ';text-decoration:none">✏️ 改一下</a><a href="#nidea:no:' + esc(x.id) + '" style="' + B + ';text-decoration:none">✖ 不用</a></div>'
+                    : '<div style="font-size:11px;opacity:.75;margin-top:2px">' + esc(SL[x.st] || x.st) + (x.by ? '（' + esc(x.by) + '）' : '') + '</div>') + '</div>';
+        }).join('');
+    }
     function renderSettings() {
         var box = document.getElementById('nova-ideas-box'); if (!box) return;
         var ae = document.activeElement; if (ae && box.contains(ae) && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT')) return;
@@ -254,6 +277,7 @@
             + '<div style="display:flex;gap:4px;margin-top:6px">' + DN.map(function (d, i) { var onD = c.days.indexOf(String(i)) >= 0; return '<button type="button" data-nd="' + i + '" style="width:30px;height:28px;border-radius:8px;font-size:12px;border:1px solid var(--nv-line,#334155);' + (onD ? 'background:#0284c7;color:#fff' : 'background:transparent;color:inherit;opacity:.6') + '">' + d + '</button>'; }).join('') + '</div>'
             + '<div style="font-size:11px;opacity:.75;margin-top:6px">' + (last ? '上次：' + md(last.at) + (last.err ? '　⚠️ ' + esc(last.err) : '　提出 ' + (last.n || 0) + ' 條' + (last.tokens ? '（' + last.tokens + ' tokens）' : '')) : '還沒跑過') + '｜採用 ' + (stat.go + stat.edit) + '、不用 ' + stat.no + '</div>'
             + '<button type="button" id="ni-run" style="margin-top:6px;padding:6px 12px;border-radius:8px;border:none;background:#0284c7;color:#fff;font-size:12px">💡 現在產生建議</button>'
+            + recentHtml()
             + '<hr style="border:none;border-top:1px solid var(--nv-line,#334155);margin:10px 0">'
             + '<label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" id="ni-cap"' + (c.capture ? ' checked' : '') + ' style="width:18px;height:18px"> 提過一次就記下（你說「想要／打算／改天…」時記成候選）</label>'
             + '<div style="font-size:11px;opacity:.7;margin:4px 0">只用規則比對、不花 token；私密對話不記。目前 ' + cs.length + ' 筆（留 30 天）：</div>'

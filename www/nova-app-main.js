@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.63
+   目前版本：v1.5.64
    最後更新：2026-12-21
 
    版本紀錄：
+   v1.5.64 - App v2.6.208：NOVA_APP_VERSION 2.6.208、NOVA_CHANGELOG 一筆。這個檔只改版本號；程式在新檔 nova-pro-sync.js v1.0.0（主動 NOVA 跨裝置同步）、
+            nova-ideas.js v1.1.0-android.1、nova-approvals.js v1.2.0-android.1、nova-goals.js v1.2.0-android.1、nova-settings-ui.js v1.5.2。
    v1.5.63 - App v2.6.207：NOVA_APP_VERSION 2.6.207、NOVA_CHANGELOG 一筆。這個檔只改版本號；程式在 nova-pbudget.js、nova-ideas.js、nova-goals.js、nova-triggers.js（輸入框改回 --nv-input）與 nova-approvals.js（只更正紀錄）。
    v1.5.62 - App v2.6.206：NOVA_APP_VERSION 2.6.206、NOVA_CHANGELOG 一筆。這個檔只改版本號；程式在 nova-notify.js v1.6.1-android.1（通知分串視窗依主題取色）、
             nova-desk.js v1.3.1-android.1（工作看板與通知對話按鈕列依主題取色、看板說明更新）。
@@ -316,10 +318,16 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.207';
+        const NOVA_APP_VERSION = '2.6.208';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.208', date: '2026-12-21', notes: [
+                '主動 NOVA 跟電腦版同步（經 Google Drive 的 NOVA_Proactive_Sync.json）：💡 主動建議、提過一次就記下的候選、🗳 等你決定、行動紀錄在手機與電腦之間互相看得到，在任一台處理過，另一台就顯示已處理。',
+                '同一天電腦已經產生過主動建議，手機就不再自動產生（避免重複）；手動按「現在產生建議」照樣可以。',
+                '設定 › 主動與提醒 多「💻 跨裝置進行中的事項」：看得到電腦的長期目標（狀態、要問你的事、最近進度），可以遠端暫停／繼續／立即推進／回答；電腦也能這樣操作手機的長期目標。指令等另一台同步後執行，結果會同步回來。',
+                '「💡 主動建議」卡片多「最近的建議」清單（含電腦產生的），可以直接按。'
+            ] },
             { v: '2.6.207', date: '2026-12-21', notes: [
                 '黑夜模式下「💡 改一下」「🎯 回答」底部小視窗裡的文字框改回比視窗深一階的輸入框底色（2.6.205 誤改成跟視窗同色）；設定卡片與白晝、白晝2 畫面不變。'
             ] },
