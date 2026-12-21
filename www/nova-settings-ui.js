@@ -1,7 +1,8 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-settings-ui.js — NOVA Android 設定頁重新分類（跟 index.html 放同一個資料夾 www/）
-   版本：v1.5.2
+   版本：v1.5.3
    版本紀錄：
+   v1.5.3 - App v2.6.209：「跨裝置進行中的事項」說明加上對話接力（nova-handoff.js 的 #nova-handoff-box 接在 #nova-psync-box 後面）；切到「主動與提醒」時也重畫 NovaHandoff。
    v1.5.2 - App v2.6.208：「主動與提醒」在長期目標後面多一個區塊「💻 跨裝置進行中的事項」（#tab-psync，放 nova-pro-sync.js 的 #nova-psync-box）；
             切到這個分類時也重畫 NovaProSync。
    v1.5.1 - App v2.6.205：合併分支 feat/theme-light2——「一般與外觀 › 外觀與主題」說明改成「選擇黑夜、白晝或白晝2模式。」（分支 v1.4.2 的改動）。
@@ -40,7 +41,7 @@
         { id: 'general', icon: 'ph-sliders-horizontal', name: '一般與外觀', desc: '介面主題、資料備份與儲存位置。', secs: [['ui', '外觀與主題', '選擇黑夜、白晝或白晝2模式。'], ['data', '資料與備份', '記憶、儲存位置與完整備份。']] },
         { id: 'models', icon: 'ph-lock-key', name: '模型與金鑰', desc: 'API 金鑰、本機模型、模型備援，以及主畫面可選的模型。', secs: [['keys', 'API 金鑰與 Local API', '各家 AI 與搜尋服務的金鑰，只存在這支手機。'], ['failover', '🔁 模型備援', '模型到用量上限或故障時，換備用金鑰、再換另一家。'], ['models', '啟用的模型', '取消勾選的模型不會出現在主畫面選單。'], ['fusion', '⚛ Nova Fusion（綜合模型）', '把多個模型組成一個：每題分派給最適合的模型，或同時問好幾個再整合。組成清單可以自己改。']] },
         { id: 'agent', icon: 'ph-robot', name: 'Agent 與自主任務', desc: 'AI 操作手機的執行器、判斷器、執行安全與 Python 環境。', secs: [['autotask', 'AI 自主任務', '執行器、判斷器、回合數與逾時。'], ['autoroute', '智慧分派', '一般對話時，由 AI 判斷要不要派專家或改用自主任務。'], ['safety', '🛡️ 執行安全', '沒人在場時的確認、自主任務續跑點、更新後自動檢查。'], ['jev', '⚡ 快速判斷（Jev／Gemini Decision）', '小決策模型：完成複查、技能比對、參數建議、智慧分派。'], ['py', '🐍 Python 與 Termux', 'AI 寫的 Python 在哪裡跑：手機（Termux／Pyodide）或雲端隔離環境。']] },
-        { id: 'proactive', icon: 'ph-lightbulb', name: '主動與提醒', desc: 'NOVA 主動找你：建議、長期目標、情境觸發、每日提醒與雲端分身。', secs: [['pbudget', '🪙 主動功能總開關與用量上限', '主動建議、長期目標、情境觸發共用的開關、安靜時段與每天 token 上限。'], ['ideas', '💡 主動建議', '依你的記憶、排程、行事曆與最近的對話，提出今天可以幫你做的事。'], ['approvals', '🗳 等你決定與行動紀錄', '需要你批准的事集中在這裡，也看得到 NOVA 最近做了什麼。'], ['goals', '🎯 長期目標', '跨天的目標交給雲端分身分次推進，需要你決定時停下來問。'], ['psync', '💻 跨裝置進行中的事項', '手機與電腦的主動建議、等你決定、長期目標互相看得到，也能遠端操作電腦的長期目標。'], ['triggers', '📍 情境觸發', '到家、到公司、開始充電、連上 Wi‑Fi、行程快開始時主動提醒。'], ['digest', '☀️ 每日提醒與雲端分身', '每日提醒、需要你注意、雲端分身連線與雲端任務。'], ['research', '🔭 主動研究（唯讀）', '背景定時查你關心的主題，有新進展才通知。']] },
+        { id: 'proactive', icon: 'ph-lightbulb', name: '主動與提醒', desc: 'NOVA 主動找你：建議、長期目標、情境觸發、每日提醒與雲端分身。', secs: [['pbudget', '🪙 主動功能總開關與用量上限', '主動建議、長期目標、情境觸發共用的開關、安靜時段與每天 token 上限。'], ['ideas', '💡 主動建議', '依你的記憶、排程、行事曆與最近的對話，提出今天可以幫你做的事。'], ['approvals', '🗳 等你決定與行動紀錄', '需要你批准的事集中在這裡，也看得到 NOVA 最近做了什麼。'], ['goals', '🎯 長期目標', '跨天的目標交給雲端分身分次推進，需要你決定時停下來問。'], ['psync', '💻 跨裝置進行中的事項', '手機與電腦的主動建議、等你決定、長期目標互相看得到，也能遠端操作電腦的長期目標；下面是對話接力（推到另一台接著聊）。'], ['triggers', '📍 情境觸發', '到家、到公司、開始充電、連上 Wi‑Fi、行程快開始時主動提醒。'], ['digest', '☀️ 每日提醒與雲端分身', '每日提醒、需要你注意、雲端分身連線與雲端任務。'], ['research', '🔭 主動研究（唯讀）', '背景定時查你關心的主題，有新進展才通知。']] },
         { id: 'skills', icon: 'ph-puzzle-piece', name: '技能', desc: 'AI 學會的可重播技能、自動學習。', secs: [['skills', '技能管理', '自主任務存成技能、重播與管理。']] },
         { id: 'memory', icon: 'ph-brain', name: '記憶', desc: '跨對話的長期記憶、AI 思考與私密對話記憶。', secs: [['memory', 'AI 記憶', '中期摘要、長期事實與維護守則。'], ['thoughts', 'AI 思考', 'AI 在背景整理想法與靈感。'], ['privmem', '私密對話記憶', '私密對話自己的記憶，跟一般記憶分開。']] },
         { id: 'integrations', icon: 'ph-plug', name: '整合', desc: 'Google、Telegram、行事曆、工具與 MCP。', secs: [['remote', '🖥️ 電腦遙控', '內嵌電腦端 NOVA Desktop，遠端操作。'], ['google', 'Google 與代理', '系統代理、雲端備份與 Canvas CORS 代理。'], ['tg', 'Telegram', '接收排程推播與提醒。'], ['cal', '行事曆', '行事曆提醒與同步。'], ['tools', '工具與 MCP', 'Function Calling、遠端 MCP、本地技能、內建工具、Context Caching。'], ['github', 'GitHub', '建立 repository、commit、開 PR。'], ['social', '🗣 社群近況研究', 'Reddit／Hacker News／GitHub／YouTube 最近的討論。']] },
@@ -138,7 +139,7 @@
         if (cat === 'integrations' && W.NovaGitHub && W.NovaGitHub._t && typeof W.NovaGitHub._t.render === 'function') { try { W.NovaGitHub._t.render(); } catch (e) { /* 忽略 */ } }   // v1.4.1
         if (cat === 'integrations' && typeof W.novaRemoteRenderSettings === 'function') { try { W.novaRemoteRenderSettings(); } catch (e) { /* 忽略 */ } }
         if ((cat === 'agent' || cat === 'skills') && typeof W.novaSkillRenderSettings === 'function') { try { W.novaSkillRenderSettings(); if (W.novaJevRenderSettings) W.novaJevRenderSettings(); } catch (e) { /* 技能區塊繪製失敗不影響其他 */ } }
-        if (cat === 'proactive') ['NovaProactiveBudget', 'NovaIdeas', 'NovaApprovals', 'NovaGoals', 'NovaProSync', 'NovaTriggers'].forEach(function (n) { try { if (W[n] && W[n].renderSettings) W[n].renderSettings(); } catch (e) { console.warn('[settings-ui] ' + n, e); } });   // v1.5.0
+        if (cat === 'proactive') ['NovaProactiveBudget', 'NovaIdeas', 'NovaApprovals', 'NovaGoals', 'NovaProSync', 'NovaHandoff', 'NovaTriggers'].forEach(function (n) { try { if (W[n] && W[n].renderSettings) W[n].renderSettings(); } catch (e) { console.warn('[settings-ui] ' + n, e); } });   // v1.5.0
         if (cat === 'health') { try { if (W.NovaHealth && W.NovaHealth.render) W.NovaHealth.render(); } catch (e) { console.warn('[settings-ui] health', e); } }
         if (cat === 'advanced') { try { var vh = $('tab-vault'); if (vh && W.NovaVaultApp && W.NovaVaultApp.renderPanel) W.NovaVaultApp.renderPanel(vh, {}); } catch (e) { console.warn('[settings-ui] vault', e); } }
         relocate();
