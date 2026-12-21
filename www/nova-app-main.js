@@ -1,9 +1,12 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.57
-   最後更新：2026-12-19
+   目前版本：v1.5.58
+   最後更新：2026-12-21
 
    版本紀錄：
+   v1.5.58 - App v2.6.202：NOVA_APP_VERSION 2.6.202、NOVA_CHANGELOG 一筆。這個檔只改版本號；程式在新檔 nova-pbudget.js、nova-approvals.js、
+            nova-ideas.js、nova-health.js（v1.0.0-android.1，主動 NOVA 第一階段）與 nova-settings-ui.js v1.5.0（設定頁照桌面分類細分）、nova-safety.js v1.0.2-android.1。
+            （版本從 2.6.202 起跳，避開還沒合併的分支 feat/theme-light2 用掉的 2.6.199～2.6.201。）
    v1.5.57 - App v2.6.198（對標桌面 nova-app-main.js v1.80.0～v1.81.0；搭配新檔 nova-subpage.js v1.0.0-android.1、knowledgebank.html v4.7、
             presentation_generator.html v48、nova-fc.js v1.2.1、nova-autoreport.js v1.2.2）：
             ① 新增 window.NovaKbBackfill：主畫面在背景補算還沒有向量的知識庫段落（從別台同步進來的），開 App 後約 90 秒第一次、之後每 10 分鐘，
@@ -288,10 +291,17 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.198';
+        const NOVA_APP_VERSION = '2.6.202';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.202', date: '2026-12-21', notes: [
+                '設定頁照電腦版的分類重新整理：一般、模型與金鑰、Agent 與自主任務、主動與提醒（新）、技能、記憶、整合、語音與錄音、系統健康（新）、進階；項目多的分類上方有快速跳轉。',
+                '💡 主動建議：每天固定時間（預設 08:30）NOVA 會看你說過想做的事、排程、行事曆，在「📮 NOVA 通知」主動提出最多 3 件事，每件可按「交給 NOVA／改一下／不用」。',
+                '提過一次就記下：你在對話裡說「想要／打算／改天…」的事會被記成候選（不花 token、私密對話不記），設定裡可以看、刪、關掉。',
+                '🗳 等你決定：需要你批准的事集中成一張清單，可以從通知直接按允許或拒絕；沒人在場時的確認也會放進來。另有「NOVA 最近做了什麼」行動紀錄。',
+                '🪙 主動功能總開關、安靜時段與每天 token 用量上限（合計與各功能分開設）；🩺 系統健康一頁看完各部分狀態。'
+            ] },
             { v: '2.6.198', date: '2026-12-20', notes: [
                 '向量資料庫、簡報生成改成在主畫面上面打開（不再整頁跳走）：按「返回」或手機的返回鍵就回到原本的畫面，聊天內容和資料保管的暗碼解鎖狀態都還在，不用重輸暗碼。',
                 '向量資料庫讀金鑰多一層保險：手機本機沒存到時，改用主畫面已載入的 Gemini 金鑰。',

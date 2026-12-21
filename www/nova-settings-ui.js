@@ -1,7 +1,20 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-settings-ui.js — NOVA Android 設定頁重新分類（跟 index.html 放同一個資料夾 www/）
-   版本：v1.4.1
+   版本：v1.5.0
    版本紀錄：
+   v1.5.0 - App v2.6.202：依桌面最新的設定分類細分（使用者要求「參考 nova-desktop 的最新設定分類方式做細分」）。
+            ① 分類比照桌面 9 類：一般與外觀／模型與金鑰／Agent 與自主任務／技能／記憶／整合／語音與錄音／系統健康／進階；
+               另把桌面放在「Agent 與自主任務 › 自主任務」裡一張張堆著的主動類卡片獨立成「主動與提醒」分類（手機的細分）。
+            ② 原本擠在同一塊的卡片拆成各自的區塊（卡片元素與 id 不變，只是搬家）：
+               模型與金鑰 › 🔁 模型備援（原本夾在 API 金鑰最下面）；Agent › 智慧分派、🛡️ 執行安全、🐍 Python 與 Termux（原本在 整合 › 工具）；
+               技能（原本在 Agent 底下，桌面是獨立分類）；記憶 › AI 記憶／AI 思考／私密對話記憶；整合 › GitHub、社群近況研究；
+               語音與錄音 › 常駐背景與語音喚醒；主動與提醒 › 主動功能總開關與用量、💡 主動建議、🗳 等你決定與行動紀錄、🎯 長期目標、
+               📍 情境觸發、☀️ 每日提醒與雲端分身、🔭 主動研究；系統健康（新面板，內容由 nova-health 區塊產生）；進階 › 🔐 資料保管（直接在設定頁顯示保管面板）。
+               搬家靠 relocate()：建立時、打開設定時、以及模組晚一點才把卡片掛上去時（MutationObserver，去抖 80ms）各做一次；
+               卡片已經在正確位置就不動。區塊裡沒有內容（例如該模組沒載入）時整個區塊隱藏。
+            ③ 區塊多的分類（≥4）頂端多一排「跳到」小按鈕。switchSettingsTab(tab-xxx) 照舊可用，新區塊也能用（例如 switchSettingsTab('tab-goals')）。
+            ④ 分類切換時呼叫各模組的重畫：主動與提醒（NovaIdeas／NovaApprovals／NovaGoals／NovaTriggers／NovaProactiveBudget.renderSettings）、
+               系統健康（NovaHealth.render）、進階（NovaVaultApp.renderPanel）。
    v1.4.1 - App v2.6.160：切到「整合」分類時一併更新 GitHub 卡片的狀態（NovaGitHub._t.render()；卡片在 工具與 MCP 區塊，#nova-github-box）。
    v1.4.0 - App v2.6.159：「模型與金鑰」分類新增「⚛ Nova Fusion（綜合模型）」區塊（tab-fusion，內容 #nova-fusion-box 由 nova-fusion.js 繪製，對標桌面 desktop-patch v3.147.0）；
             切到「模型與金鑰」時呼叫 NovaFusion.renderSettings() 重畫（金鑰剛填好就能看到新可用的模型）。
@@ -21,12 +34,22 @@
     var W = window, $ = function (id) { return document.getElementById(id); };
     var CATS = [
         { id: 'general', icon: 'ph-sliders-horizontal', name: '一般與外觀', desc: '介面主題、資料備份與儲存位置。', secs: [['ui', '外觀與主題', '選擇黑夜或白晝模式。'], ['data', '資料與備份', '記憶、儲存位置與完整備份。']] },
-        { id: 'models', icon: 'ph-lock-key', name: '模型與金鑰', desc: 'API 金鑰、本機模型，以及主畫面可選的模型。', secs: [['keys', 'API 金鑰與 Local API', '各家 AI 與搜尋服務的金鑰，只存在這支手機。'], ['models', '啟用的模型', '取消勾選的模型不會出現在主畫面選單。'], ['fusion', '⚛ Nova Fusion（綜合模型）', '把多個模型組成一個：每題分派給最適合的模型，或同時問好幾個再整合。組成清單可以自己改。']] },
-        { id: 'agent', icon: 'ph-robot', name: 'Agent 與自主任務', desc: 'AI 操作手機的執行器、判斷器與限制。', secs: [['autotask', 'AI 自主任務', '執行器、判斷器、回合數與逾時。'], ['skills', '技能', '自主任務存成技能、重播與管理。'], ['jev', '⚡ 快速判斷（Jev／Gemini Decision）', '小決策模型：完成複查、技能比對、參數建議、智慧分派。']] },
-        { id: 'memory', icon: 'ph-brain', name: '記憶', desc: '跨對話的長期記憶與 Profile。', secs: [['memory', 'AI 記憶', '中期摘要、長期事實與維護守則。']] },
-        { id: 'integrations', icon: 'ph-plug', name: '整合', desc: 'Google、Telegram、行事曆與工具。', secs: [['remote', '🖥️ 電腦遙控', '內嵌電腦端 NOVA Desktop，遠端操作。'], ['google', 'Google 與代理', '系統代理、雲端備份與 Canvas CORS 代理。'], ['tg', 'Telegram', '接收排程推播與提醒。'], ['cal', '行事曆', '行事曆提醒與同步。'], ['tools', '工具與 MCP', 'Function Calling、遠端 MCP、Context Caching。']] },
-        { id: 'voice', icon: 'ph-microphone', name: '語音與錄音', desc: '朗讀、語音辨識與錄音。', secs: [['voice', '語音與朗讀', '人聲、AWS Polly 與語音設定。'], ['rec', '錄音', '錄音與口譯設定。']] }
+        { id: 'models', icon: 'ph-lock-key', name: '模型與金鑰', desc: 'API 金鑰、本機模型、模型備援，以及主畫面可選的模型。', secs: [['keys', 'API 金鑰與 Local API', '各家 AI 與搜尋服務的金鑰，只存在這支手機。'], ['failover', '🔁 模型備援', '模型到用量上限或故障時，換備用金鑰、再換另一家。'], ['models', '啟用的模型', '取消勾選的模型不會出現在主畫面選單。'], ['fusion', '⚛ Nova Fusion（綜合模型）', '把多個模型組成一個：每題分派給最適合的模型，或同時問好幾個再整合。組成清單可以自己改。']] },
+        { id: 'agent', icon: 'ph-robot', name: 'Agent 與自主任務', desc: 'AI 操作手機的執行器、判斷器、執行安全與 Python 環境。', secs: [['autotask', 'AI 自主任務', '執行器、判斷器、回合數與逾時。'], ['autoroute', '智慧分派', '一般對話時，由 AI 判斷要不要派專家或改用自主任務。'], ['safety', '🛡️ 執行安全', '沒人在場時的確認、自主任務續跑點、更新後自動檢查。'], ['jev', '⚡ 快速判斷（Jev／Gemini Decision）', '小決策模型：完成複查、技能比對、參數建議、智慧分派。'], ['py', '🐍 Python 與 Termux', 'AI 寫的 Python 在哪裡跑：手機（Termux／Pyodide）或雲端隔離環境。']] },
+        { id: 'proactive', icon: 'ph-lightbulb', name: '主動與提醒', desc: 'NOVA 主動找你：建議、長期目標、情境觸發、每日提醒與雲端分身。', secs: [['pbudget', '🪙 主動功能總開關與用量上限', '主動建議、長期目標、情境觸發共用的開關、安靜時段與每天 token 上限。'], ['ideas', '💡 主動建議', '依你的記憶、排程、行事曆與最近的對話，提出今天可以幫你做的事。'], ['approvals', '🗳 等你決定與行動紀錄', '需要你批准的事集中在這裡，也看得到 NOVA 最近做了什麼。'], ['goals', '🎯 長期目標', '跨天的目標交給雲端分身分次推進，需要你決定時停下來問。'], ['triggers', '📍 情境觸發', '到家、到公司、開始充電、連上 Wi‑Fi、行程快開始時主動提醒。'], ['digest', '☀️ 每日提醒與雲端分身', '每日提醒、需要你注意、雲端分身連線與雲端任務。'], ['research', '🔭 主動研究（唯讀）', '背景定時查你關心的主題，有新進展才通知。']] },
+        { id: 'skills', icon: 'ph-puzzle-piece', name: '技能', desc: 'AI 學會的可重播技能、自動學習。', secs: [['skills', '技能管理', '自主任務存成技能、重播與管理。']] },
+        { id: 'memory', icon: 'ph-brain', name: '記憶', desc: '跨對話的長期記憶、AI 思考與私密對話記憶。', secs: [['memory', 'AI 記憶', '中期摘要、長期事實與維護守則。'], ['thoughts', 'AI 思考', 'AI 在背景整理想法與靈感。'], ['privmem', '私密對話記憶', '私密對話自己的記憶，跟一般記憶分開。']] },
+        { id: 'integrations', icon: 'ph-plug', name: '整合', desc: 'Google、Telegram、行事曆、工具與 MCP。', secs: [['remote', '🖥️ 電腦遙控', '內嵌電腦端 NOVA Desktop，遠端操作。'], ['google', 'Google 與代理', '系統代理、雲端備份與 Canvas CORS 代理。'], ['tg', 'Telegram', '接收排程推播與提醒。'], ['cal', '行事曆', '行事曆提醒與同步。'], ['tools', '工具與 MCP', 'Function Calling、遠端 MCP、本地技能、內建工具、Context Caching。'], ['github', 'GitHub', '建立 repository、commit、開 PR。'], ['social', '🗣 社群近況研究', 'Reddit／Hacker News／GitHub／YouTube 最近的討論。']] },
+        { id: 'voice', icon: 'ph-microphone', name: '語音與錄音', desc: '常駐背景、語音喚醒、朗讀、語音辨識與錄音。', secs: [['wake', '🛡 常駐背景與語音喚醒', '常駐通知列、嘿 小希喚醒。'], ['voice', '語音與朗讀', '人聲、AWS Polly 與語音設定。'], ['rec', '錄音', '錄音與口譯設定。']] },
+        { id: 'health', icon: 'ph-heartbeat', name: '系統健康', desc: '版本、模組、執行安全、模型備援、雲端連線、續跑點與主動功能用量，一個畫面看完。', secs: [['health', '系統健康', '打開這一頁時重新檢查一次。']] },
+        { id: 'advanced', icon: 'ph-gear-six', name: '進階', desc: '資料保管與其他進階設定。', secs: [['vault', '🔐 資料保管', '加密保存、暗碼與救援碼。']] }
     ];
+    // v1.5.0：卡片搬家表（元素 id → 區塊 id）。模組晚一點才掛上的卡片由 relocate() 搬過去。
+    var MOVE = { 'nova-failover-box': 'failover', 'autotask-autoroute-box': 'autoroute', 'nova-safety-box': 'safety', 'nv-termux-card': 'py', 'nv-pywhere-card': 'py',
+        'nova-proactive-budget-box': 'pbudget', 'nova-ideas-box': 'ideas', 'nova-approvals-box': 'approvals', 'nova-goals-box': 'goals', 'nova-triggers-box': 'triggers',
+        'nova-digest-box': 'digest', 'nova-pr-card': 'research', 'nova-thoughts-panel': 'thoughts', 'nova-private-memory-settings': 'privmem',
+        'nova-github-box': 'github', 'nova-social-box': 'social', 'nova-wake-card': 'wake', 'nova-health-box': 'health' };
+    var NEW_SECS = ['failover', 'autoroute', 'safety', 'py', 'pbudget', 'ideas', 'approvals', 'goals', 'triggers', 'digest', 'research', 'thoughts', 'privmem', 'github', 'social', 'wake', 'health', 'vault'];
     var secOf = {};   // tab-xxx → cat id
     var current = 'general', built = false;
 
@@ -43,6 +66,7 @@
             });
         }
         var content = { ui: tabs.ui, models: tabs.models, fusion: tabs.fusion, autotask: tabs.autotask, skills: tabs.skills, jev: tabs.jev, remote: tabs.remote, memory: tabs.memory, tg: tabs.tg, cal: tabs.cal, tools: tabs.tools, voice: tabs.voice, rec: tabs.rec, google: parts.google, keys: parts.keys, data: parts.data };
+        NEW_SECS.forEach(function (k) { if (!$('tab-' + k)) { var d = document.createElement('div'); d.id = 'tab-' + k; d.className = 'space-y-3'; content[k] = d; } else content[k] = $('tab-' + k); });   // v1.5.0
         var wrap = document.createElement('div'); wrap.className = 'ns-nav-wrap';
         var sb = document.createElement('div'); sb.className = 'ns-search';
         sb.innerHTML = '<i class="ph-bold ph-magnifying-glass"></i><input id="ns-search-input" type="text" autocomplete="off" placeholder="搜尋設定…">';
@@ -55,6 +79,11 @@
             b.innerHTML = '<i class="ph-bold ' + c.icon + '"></i><span>' + c.name + '</span>'; b.onclick = function () { W.switchSettingsCategory(c.id); }; nav.appendChild(b);
             var cat = document.createElement('div'); cat.id = 'scat-' + c.id; cat.className = 'ns-cat' + (c.id === current ? '' : ' hidden'); cat.setAttribute('data-cat', c.id);
             var head = document.createElement('div'); head.className = 'ns-cat-head'; head.innerHTML = '<h2>' + c.name + '</h2><p>' + c.desc + '</p>'; cat.appendChild(head);
+            if (c.secs.length >= 4) {   // v1.5.0：跳到區塊
+                var jump = document.createElement('div'); jump.className = 'ns-jump'; jump.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px';
+                c.secs.forEach(function (s) { var jb = document.createElement('button'); jb.type = 'button'; jb.setAttribute('data-jump', s[0]); jb.className = 'nv-ghost'; jb.style.cssText = 'font-size:11px;padding:3px 9px;border-radius:999px;border:1px solid var(--nv-line,#334155)'; jb.textContent = s[1].replace(/（.*?）/g, ''); jb.onclick = function () { var sec = cat.querySelector('.ns-sec[data-ns-id="' + s[0] + '"]'); if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'start', behavior: 'smooth' }); }; jump.appendChild(jb); });
+                cat.appendChild(jump);
+            }
             c.secs.forEach(function (s) {
                 var el = content[s[0]]; if (!el) return;
                 var sec = document.createElement('section'); sec.className = 'ns-sec'; sec.setAttribute('data-ns-id', s[0]);
@@ -75,6 +104,24 @@
             if (!$('stab-' + k)) { var b = document.createElement('button'); b.id = 'stab-' + k; stash.appendChild(b); }
         });
         card.appendChild(stash);
+        relocate();
+        try { new MutationObserver(function () { clearTimeout(relocate._t); relocate._t = setTimeout(relocate, 80); }).observe(holder, { childList: true, subtree: true }); } catch (e) { /* 舊 WebView */ }
+    }
+    // v1.5.0：把模組晚一點才掛上的卡片搬到各自的區塊；空的區塊隱藏
+    function relocate() {
+        if (!built) return;
+        Object.keys(MOVE).forEach(function (id) {
+            var el = $(id), to = $('tab-' + MOVE[id]);
+            if (!el || !to || el.parentNode === to) return;
+            if (id === 'nv-pywhere-card' && $('nv-termux-card') && $('nv-termux-card').parentNode === to) { if (el.previousElementSibling !== $('nv-termux-card')) to.insertBefore(el, $('nv-termux-card').nextSibling); return; }
+            to.appendChild(el); el.classList.remove('hidden');
+        });
+        Array.prototype.forEach.call(document.querySelectorAll('#ns-cats .ns-sec'), function (sec) {
+            var body = sec.querySelector('.ns-sec-body'), tab = body && body.firstElementChild, id = sec.getAttribute('data-ns-id');
+            var empty = !tab || (!tab.children.length && !String(tab.textContent || '').trim());
+            sec.style.display = (empty && NEW_SECS.indexOf(id) >= 0) ? 'none' : '';
+            var jb = document.querySelector('#ns-cats .ns-jump [data-jump="' + id + '"]'); if (jb) jb.style.display = sec.style.display;
+        });
     }
 
     var orig = W.switchSettingsTab;
@@ -86,7 +133,11 @@
         if (cat === 'models' && W.NovaFusion && typeof W.NovaFusion.renderSettings === 'function') { try { W.NovaFusion.renderSettings(); } catch (e) { console.warn('[settings-ui] fusion', e); } }   // v1.4.0
         if (cat === 'integrations' && W.NovaGitHub && W.NovaGitHub._t && typeof W.NovaGitHub._t.render === 'function') { try { W.NovaGitHub._t.render(); } catch (e) { /* 忽略 */ } }   // v1.4.1
         if (cat === 'integrations' && typeof W.novaRemoteRenderSettings === 'function') { try { W.novaRemoteRenderSettings(); } catch (e) { /* 忽略 */ } }
-        if (cat === 'agent' && typeof W.novaSkillRenderSettings === 'function') { try { W.novaSkillRenderSettings(); if (W.novaJevRenderSettings) W.novaJevRenderSettings(); } catch (e) { /* 技能區塊繪製失敗不影響其他 */ } }
+        if ((cat === 'agent' || cat === 'skills') && typeof W.novaSkillRenderSettings === 'function') { try { W.novaSkillRenderSettings(); if (W.novaJevRenderSettings) W.novaJevRenderSettings(); } catch (e) { /* 技能區塊繪製失敗不影響其他 */ } }
+        if (cat === 'proactive') ['NovaProactiveBudget', 'NovaIdeas', 'NovaApprovals', 'NovaGoals', 'NovaTriggers'].forEach(function (n) { try { if (W[n] && W[n].renderSettings) W[n].renderSettings(); } catch (e) { console.warn('[settings-ui] ' + n, e); } });   // v1.5.0
+        if (cat === 'health') { try { if (W.NovaHealth && W.NovaHealth.render) W.NovaHealth.render(); } catch (e) { console.warn('[settings-ui] health', e); } }
+        if (cat === 'advanced') { try { var vh = $('tab-vault'); if (vh && W.NovaVaultApp && W.NovaVaultApp.renderPanel) W.NovaVaultApp.renderPanel(vh, {}); } catch (e) { console.warn('[settings-ui] vault', e); } }
+        relocate();
         Array.prototype.forEach.call(document.querySelectorAll('#ns-cats [id^="tab-"]'), function (el) { el.classList.remove('hidden'); });
     }
     W.switchSettingsCategory = function (id) {
