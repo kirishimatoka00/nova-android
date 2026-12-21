@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.58
+   目前版本：v1.5.59
    最後更新：2026-12-21
 
    版本紀錄：
+   v1.5.59 - App v2.6.203：斜線指令攔截器多一個外掛點 window.novaSlashExt(text)（回傳 true＝已處理），給新檔 nova-goals.js v1.0.0-android.1 的 /goal、/goals 用；
+            NOVA_APP_VERSION 2.6.203、NOVA_CHANGELOG 一筆。
    v1.5.58 - App v2.6.202：NOVA_APP_VERSION 2.6.202、NOVA_CHANGELOG 一筆。這個檔只改版本號；程式在新檔 nova-pbudget.js、nova-approvals.js、
             nova-ideas.js、nova-health.js（v1.0.0-android.1，主動 NOVA 第一階段）與 nova-settings-ui.js v1.5.0（設定頁照桌面分類細分）、nova-safety.js v1.0.2-android.1。
             （版本從 2.6.202 起跳，避開還沒合併的分支 feat/theme-light2 用掉的 2.6.199～2.6.201。）
@@ -291,10 +293,15 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.202';
+        const NOVA_APP_VERSION = '2.6.203';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.203', date: '2026-12-21', notes: [
+                '🎯 長期目標：給 NOVA 一個目標（設定 › 主動與提醒，或對話輸入 /goal 目標內容），NOVA 會分次推進，每一步的進度都放在「📮 NOVA 通知」同一串；需要你決定時會停下來問你。',
+                '可開關「交給雲端分身代跑」：開了由雲端分身 24 小時推進（能上網、跑程式，對外動作照樣先在 Telegram 問你）；關掉則用手機模型規劃下一步，你按一下才交給 NOVA 去做。',
+                'token 上限三層：每天（長期目標合計）、每個目標累計、每一步送出前預估；到上限目標自動暫停。雲端代跑的用量以字數估算。'
+            ] },
             { v: '2.6.202', date: '2026-12-21', notes: [
                 '設定頁照電腦版的分類重新整理：一般、模型與金鑰、Agent 與自主任務、主動與提醒（新）、技能、記憶、整合、語音與錄音、系統健康（新）、進階；項目多的分類上方有快速跳轉。',
                 '💡 主動建議：每天固定時間（預設 08:30）NOVA 會看你說過想做的事、排程、行事曆，在「📮 NOVA 通知」主動提出最多 3 件事，每件可按「交給 NOVA／改一下／不用」。',
@@ -16602,6 +16609,11 @@ window.startMultiAgentResearch = async function() {
                     if (window.NovaMemory && NovaMemory.engine && NovaMemory.engine()) { NovaMemory.setSkipped(appState.currentSessionId, _nmOn); showToast(_nmOn ? '🙈 這段對話之後的內容不會寫進記憶（恢復：輸入 /nomem off）' : '🧠 這段對話恢復寫進記憶'); }
                     else showToast('記憶核心沒有載入');
                     return;
+                }
+                // v1.5.59：給其他檔案加的斜線指令（例如 nova-goals.js 的 /goal、/goals）
+                if (_lc.charAt(0) === '/' && typeof window.novaSlashExt === 'function') {
+                    let _ext = false; try { _ext = await window.novaSlashExt(text); } catch (e) { console.warn('[novaSlashExt]', e); }
+                    if (_ext) { input.value = ''; autoResizeInput(input); chatInitialInput = ''; return; }
                 }
                 // /ns：直接新增對話
                 if (_lc === '/ns' || _lc.startsWith('/ns ')) {
