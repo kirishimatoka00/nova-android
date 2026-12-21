@@ -1,7 +1,9 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-settings-ui.js — NOVA Android 設定頁重新分類（跟 index.html 放同一個資料夾 www/）
-   版本：v1.5.3
+   版本：v1.5.4
    版本紀錄：
+   v1.5.4 - App v2.6.210：修正「🔁 對話接力」沒出現在「主動與提醒 › 跨裝置進行中的事項」——nova-handoff.js 在設定頁建好之前就掛上，
+            跟著「跨裝置」卡片一開始的暫放位置跑到「Agent 與自主任務」裡；搬家表（MOVE）補上 nova-handoff-box → psync，現在會跟「跨裝置」卡片放在一起。
    v1.5.3 - App v2.6.209：「跨裝置進行中的事項」說明加上對話接力（nova-handoff.js 的 #nova-handoff-box 接在 #nova-psync-box 後面）；切到「主動與提醒」時也重畫 NovaHandoff。
    v1.5.2 - App v2.6.208：「主動與提醒」在長期目標後面多一個區塊「💻 跨裝置進行中的事項」（#tab-psync，放 nova-pro-sync.js 的 #nova-psync-box）；
             切到這個分類時也重畫 NovaProSync。
@@ -51,7 +53,7 @@
     ];
     // v1.5.0：卡片搬家表（元素 id → 區塊 id）。模組晚一點才掛上的卡片由 relocate() 搬過去。
     var MOVE = { 'nova-failover-box': 'failover', 'autotask-autoroute-box': 'autoroute', 'nova-safety-box': 'safety', 'nv-termux-card': 'py', 'nv-pywhere-card': 'py',
-        'nova-proactive-budget-box': 'pbudget', 'nova-ideas-box': 'ideas', 'nova-approvals-box': 'approvals', 'nova-goals-box': 'goals', 'nova-psync-box': 'psync', 'nova-triggers-box': 'triggers',
+        'nova-proactive-budget-box': 'pbudget', 'nova-ideas-box': 'ideas', 'nova-approvals-box': 'approvals', 'nova-goals-box': 'goals', 'nova-psync-box': 'psync', 'nova-handoff-box': 'psync', 'nova-triggers-box': 'triggers',
         'nova-digest-box': 'digest', 'nova-pr-card': 'research', 'nova-thoughts-panel': 'thoughts', 'nova-private-memory-settings': 'privmem',
         'nova-github-box': 'github', 'nova-social-box': 'social', 'nova-wake-card': 'wake', 'nova-health-box': 'health' };
     var NEW_SECS = ['failover', 'autoroute', 'safety', 'py', 'pbudget', 'ideas', 'approvals', 'goals', 'psync', 'triggers', 'digest', 'research', 'thoughts', 'privmem', 'github', 'social', 'wake', 'health', 'vault'];
