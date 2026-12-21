@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.67
+   目前版本：v1.5.68
    最後更新：2026-12-21
 
    版本紀錄：
+   v1.5.68 - App v2.6.212：只改版本號（NOVA_APP_VERSION 2.6.212、NOVA_CHANGELOG 一筆）；改動在 nova-ui.css v1.21.0、nova-notify.js v1.6.3-android.1。
    v1.5.67 - App v2.6.211：只改版本號（NOVA_APP_VERSION 2.6.211、NOVA_CHANGELOG 一筆）；修正在 nova-notify.js v1.6.2-android.1、nova-desk.js v1.3.2-android.1。
    v1.5.66 - App v2.6.210：只改版本號（NOVA_APP_VERSION 2.6.210、NOVA_CHANGELOG 一筆）；修正在 nova-settings-ui.js v1.5.4。
    v1.5.65 - App v2.6.209：對話接力（新檔 nova-handoff.js v1.0.0，跟電腦版共用）。handleSendMessage 最前面問 NovaHandoff.blockSend()：目前的對話已推到別台
@@ -322,10 +323,14 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.211';
+        const NOVA_APP_VERSION = '2.6.212';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.212', date: '2026-12-21', notes: [
+                '對話泡泡上的動作按鈕（語音朗讀、複製文字、製作 PPT、收藏、刪除）拿掉外框與底色，只留小圖示。',
+                '「NOVA 通知」拿掉紅色 📮：對話標題改成「NOVA 通知」，通知頭像改成 🔔（舊的通知也會自動改掉）。'
+            ] },
             { v: '2.6.211', date: '2026-12-21', notes: [
                 '修正：「更新後檢查」誤報 nova-notify.js、nova-desk.js「可能還在用舊檔」——檔案其實是新的，只是程式裡的版本號沒跟著改，現在一致了。'
             ] },

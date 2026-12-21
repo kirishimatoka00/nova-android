@@ -2,10 +2,12 @@
   ════════════════════════════════════════════════════════════════
   nova-notify.js — 「📮 NOVA 通知」專屬對話（手機版）：NOVA 自己發出的訊息與通知都集中在這裡
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.6.2-android.1（對標桌面 nova-notify.js v1.6.0）
+  目前版本：v1.6.3-android.1（對標桌面 nova-notify.js v1.6.0）
   最後更新：2026-12-21
 
   版本紀錄：
+  v1.6.3-android.1 - App v2.6.212。拿掉紅色 📮（使用者要求「消除 NOVA 通知的紅色標誌（也同時修手機版本）」；對標桌面 nova-notify.js v1.6.1）：
+           對話標題「📮 NOVA 通知」改成「NOVA 通知」，通知訊息的頭像改成 🔔；之前存下來的標題與舊通知訊息的頭像，訊息載入後自動改掉一次。其他功能沒有改。
   v1.6.2-android.1 - App v2.6.211。修正「更新後檢查」誤報「可能還在用舊檔：nova-notify.js（載入的是 1.6.0-android.1）」：v1.6.1-android.1 只改了檔頭，
            程式裡的版本常數 NovaNotify.VERSION 還是 1.6.0-android.1，跟 index.html 的快取參數對不上。版本常數改成跟檔頭一致，功能沒有改。
   v1.6.1-android.1 - App v2.6.206。「🧵 通知分串」視窗原本寫死深色（#111827 底），白晝與白晝2 下整片黑（使用者截圖回報）。
@@ -64,7 +66,7 @@
     if (window.NovaNotify) return;
 
     var K_SID = 'nova_notify_sid', K_UNREAD = 'nova_notify_unread', K_SET = 'nova_notify_settings', K_PIN = 'nova_notify_pinned_once';
-    var TITLE = '📮 NOVA 通知';
+    var TITLE = 'NOVA 通知', ICON = '🔔';   // v1.6.3-android.1：拿掉紅色 📮
     var SRC_LABEL = { digest: '每日提醒', proactive: '主動研究', sched: 'AI 排程任務', goal: '長期目標', mail: '信件提醒', system: 'NOVA', desk: '交辦', attention: '需要你注意', away: '背景執行' };
     var DEF = { os: true, mirrorBrain: true, routeSched: true, tgToNotify: true };
     var NOTIF_BASE = 9100, NOTIF_SPAN = 300;
@@ -322,7 +324,7 @@
             msg = { id: (typeof window.genMsgId === 'function' ? window.genMsgId() : Date.now()), sessionId: s, text: text, sender: 'ai',
                 model: (window.appState && appState.currentModel) || 'gemini', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
                 sources: Array.isArray(o.sources) ? o.sources : [], files: [], actionData: null,
-                speaker: { icon: '📮', color: '#0ea5e9', name: 'NOVA 通知', role: SRC_LABEL[src] || '' }, novaNotify: { source: src, level: o.level || 'normal', at: Date.now(), rem: Array.isArray(o.rem) ? o.rem.slice(0, 20) : undefined, th: th } };   // v1.2.0 rem
+                speaker: { icon: ICON, color: '#0ea5e9', name: 'NOVA 通知', role: SRC_LABEL[src] || '' }, novaNotify: { source: src, level: o.level || 'normal', at: Date.now(), rem: Array.isArray(o.rem) ? o.rem.slice(0, 20) : undefined, th: th } };   // v1.2.0 rem
             appState.messages.push(msg);
             thrTouch(th, o.threadTitle || (o.plain ? body : title), src);   // v1.6.0
             if (typeof window.saveToDB === 'function') window.saveToDB('messages', msg);
@@ -405,8 +407,25 @@
         else { try { if (typeof window.showToast === 'function') window.showToast('⚠️ 要先在設定連上雲端分身才能處理提醒項目'); } catch (e) { /* */ } }
     }, true);
 
+    // ★ v1.6.3-android.1：拿掉紅色 📮（使用者要求「消除 NOVA 通知的紅色標誌」）——對話標題改成「NOVA 通知」、通知頭像改成 🔔；
+    //   之前已經存下來的標題與通知訊息頭像也一起改掉（訊息載入後做一次）。
+    function dropRedMark() {
+        try {
+            var s = sid(), st = window.appState; if (!s || !st) return false;
+            var ch = false, n = 0;
+            if (st.chatTitles && st.chatTitles[s] === '📮 NOVA 通知') { st.chatTitles[s] = TITLE; lsSet('nova_chat_titles', JSON.stringify(st.chatTitles)); ch = true; }
+            (st.messages || []).forEach(function (m) {
+                if (m && String(m.sessionId) === s && m.speaker && m.speaker.icon === '📮') { m.speaker.icon = ICON; if (typeof saveToDB === 'function') saveToDB('messages', m); n++; }
+            });
+            if (n && String(st.currentSessionId) === s && typeof renderMessages === 'function') renderMessages();
+            if ((n || ch) && typeof renderChatHistoryList === 'function') renderChatHistoryList();
+            return (st.messages || []).length > 0 && !vaultLocked();
+        } catch (e) { return false; }
+    }
+    (function migRed(k) { if (dropRedMark() || k > 1200) return; setTimeout(function () { migRed(k + 1); }, 3000); })(0);
+
     window.NovaNotify = {
-        VERSION: '1.6.2-android.1', remAck: remAck, vaultLocked: vaultLocked, TITLE: TITLE, sid: sid, ensure: ensure, isNotifySid: isNotifySid, post: post, noteExternal: noteExternal, osNotify: osNotify,
+        VERSION: '1.6.3-android.1', remAck: remAck, vaultLocked: vaultLocked, TITLE: TITLE, sid: sid, ensure: ensure, isNotifySid: isNotifySid, post: post, noteExternal: noteExternal, osNotify: osNotify,
         unread: unread, markRead: markRead, badgeHtml: badgeHtml, open: open, routeSched: routeSched,
         newThread: newTh, tagMsg: tagMsg, threadMsgs: threadMsgs, threadTitle: thrTitle, threads: thrAll, setReply: setReply, clearReply: clearReply, takeReply: takeReply,
         replying: function () { return REPLY ? REPLY.th : null; }, openThreads: openThreads, showReplyBar: showReplyBar, stripLinks: stripLinks,   // v1.6.0
