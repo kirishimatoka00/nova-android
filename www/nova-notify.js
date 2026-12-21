@@ -2,10 +2,13 @@
   ════════════════════════════════════════════════════════════════
   nova-notify.js — 「📮 NOVA 通知」專屬對話（手機版）：NOVA 自己發出的訊息與通知都集中在這裡
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.6.0-android.1（對標桌面 nova-notify.js v1.6.0）
-  最後更新：2026-12-17
+  目前版本：v1.6.1-android.1（對標桌面 nova-notify.js v1.6.0）
+  最後更新：2026-12-21
 
   版本紀錄：
+  v1.6.1-android.1 - App v2.6.206。「🧵 通知分串」視窗原本寫死深色（#111827 底），白晝與白晝2 下整片黑（使用者截圖回報）。
+           改成依主題取色：html 有 theme-light（白晝、白晝2 都有）時用 --nv-canvas／--nv-text／--nv-muted／--nv-line／--nv-accent，
+           訊息泡泡用淺灰 #f1f4f9；「↩ 回覆這串」「‹ 全部」「✕」用 important 指定（白晝的全站按鈕規則會蓋成淺灰）；黑夜維持原本配色。
   v1.6.0-android.1 - App v2.6.193。通知對話依任務分串＋回覆接續（對標桌面 v1.6.0；搭配 nova-desk.js v1.3.0-android.1、nova-remind.js v1.1.0）：
            ① 每則通知都屬於一個「串」（novaNotify.th）：交辦的那句話、分派員的回覆、Bot 結果、排程結果、確認提醒的來回在同一串
               （呼叫端給 thread），其他通知各自一串。串的清單存 localStorage nova_notify_threads（標題、最後時間、則數、這串的未讀數；最多 150 串）。
@@ -230,19 +233,26 @@
     // 分串視窗（手機：先列出所有串，點一串進去看訊息，左上「‹ 全部」回清單）
     function openThreads(th) {
         var old = document.getElementById('nova-thr-panel'); if (old) old.remove();
-        var bg = '#111827', fg = '#f3f4f6', mu = '#9ca3af', bd = '#374151', hl = '#1f2937';
+        var LT = document.documentElement.classList.contains('theme-light');   // v1.6.1：白晝、白晝2
+        var bg = LT ? 'var(--nv-canvas,#fafbfd)' : '#111827', fg = LT ? 'var(--nv-text,#0f172a)' : '#f3f4f6', mu = LT ? 'var(--nv-muted,#526077)' : '#9ca3af',
+            bd = LT ? 'var(--nv-line,#e1e6ee)' : '#374151', hl = LT ? '#f1f4f9' : '#1f2937', ac = LT ? 'var(--nv-accent,#2f63d6)' : '#38bdf8';
         var ov = document.createElement('div'); ov.id = 'nova-thr-panel';
         ov.style.cssText = 'position:fixed;inset:0;z-index:2147483200;background:' + bg + ';color:' + fg + ';display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);';
         var head = document.createElement('div'); head.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + bd + ';';
-        var back = document.createElement('button'); back.type = 'button'; back.textContent = '‹ 全部'; back.style.cssText = 'display:none;border:none;background:transparent;color:#38bdf8;font-size:14px;padding:4px 6px;';
+        var back = document.createElement('button'); back.type = 'button'; back.textContent = '‹ 全部'; back.style.cssText = 'display:none;border:none;background:transparent;color:' + ac + ';font-size:14px;padding:4px 6px;';
         var ht = document.createElement('b'); ht.textContent = '🧵 通知分串'; ht.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;';
         var close = document.createElement('button'); close.type = 'button'; close.textContent = '✕'; close.style.cssText = 'border:none;background:transparent;color:' + fg + ';font-size:18px;padding:2px 8px;';
         head.append(back, ht, close);
         var body = document.createElement('div'); body.style.cssText = 'flex:1;overflow:auto;-webkit-overflow-scrolling:touch;';
         var foot = document.createElement('div'); foot.style.cssText = 'display:none;padding:10px 12px;border-top:1px solid ' + bd + ';';
         var rb = document.createElement('button'); rb.type = 'button'; rb.textContent = '↩ 回覆這串';
-        rb.style.cssText = 'width:100%;padding:11px;border-radius:12px;border:none;background:#0ea5e9;color:#fff;font-weight:700;font-size:15px;';
+        rb.style.cssText = 'width:100%;padding:11px;border-radius:12px;border:none;background:' + (LT ? ac : '#0ea5e9') + ';color:#fff;font-weight:700;font-size:15px;';
         foot.appendChild(rb);
+        if (LT) {   // v1.6.1：白晝主題的 #light-theme-fix 會把有 background 的按鈕一律蓋成淺灰（!important），這三顆用 important 指定回來
+            rb.style.setProperty('background', 'var(--nv-accent,#2f63d6)', 'important'); rb.style.setProperty('color', '#fff', 'important');
+            back.style.setProperty('background', 'transparent', 'important'); back.style.setProperty('color', ac, 'important');
+            close.style.setProperty('background', 'transparent', 'important');
+        }
         ov.append(head, body, foot); document.body.appendChild(ov);
         function done() { openTh = null; ov.remove(); }
         close.onclick = done;
@@ -274,7 +284,7 @@
             if (!ms.length) { var e0 = document.createElement('div'); e0.style.color = mu; e0.textContent = '這一串的訊息已經不在對話裡了（可能被刪掉）。'; wrap.appendChild(e0); }
             ms.forEach(function (m) {
                 var b = document.createElement('div');
-                b.style.cssText = 'margin:0 0 10px;padding:8px 10px;border-radius:12px;white-space:pre-wrap;word-break:break-word;' + (m.sender === 'user' ? 'background:rgba(59,130,246,.18);margin-left:32px;' : 'background:' + hl + ';margin-right:32px;');
+                b.style.cssText = 'margin:0 0 10px;padding:8px 10px;border-radius:12px;white-space:pre-wrap;word-break:break-word;' + (m.sender === 'user' ? 'background:' + (LT ? '#eaf0fa' : 'rgba(59,130,246,.18)') + ';margin-left:32px;' : 'background:' + hl + ';margin-right:32px;');
                 var who = document.createElement('div'); who.style.cssText = 'font-size:11px;color:' + mu + ';margin-bottom:2px;';
                 who.textContent = (m.sender === 'user' ? '你' : ((m.speaker && m.speaker.name) || 'NOVA')) + (m.time ? '・' + m.time : '');
                 var tx = document.createElement('div'); tx.textContent = plainKeep(stripLinks(m.text)).slice(0, 6000);

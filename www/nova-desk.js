@@ -2,10 +2,13 @@
   ════════════════════════════════════════════════════════════════
   nova-desk.js — 在「📮 NOVA 通知」對話裡交辦工作＋工作看板（手機版）
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.3.0-android.1（對標桌面 nova-desk.js v1.3.0）
-  最後更新：2026-12-17
+  目前版本：v1.3.1-android.1（對標桌面 nova-desk.js v1.3.0）
+  最後更新：2026-12-21
 
   版本紀錄：
+  v1.3.1-android.1 - App v2.6.206。① 「🗂 工作看板」與通知對話上方的按鈕列原本寫死深色，白晝與白晝2 下是黑底（使用者截圖回報）。
+           改成依主題取色（html 有 theme-light 時用 --nv-card／--nv-text／--nv-muted／--nv-line，看板卡片淺灰 #f4f6fa、欄標題深藍／深綠）；黑夜不變。
+           ② 看板底下的說明「手機版沒有『等你決定』與長期目標」已過時（v2.6.202／v2.6.203 起有），改成連到 🗳 等你決定 與 🎯 長期目標，並顯示待決件數與進行中目標數。
   v1.3.0-android.1 - App v2.6.193。分串＋回覆接續（對標桌面 v1.3.0 的①～④；搭配 nova-notify.js v1.6.0-android.1）：
            ① 每次交辦是一串：你那句話、分派員的回覆、Bot 的成品與完成／失敗、排定的排程結果、改走一般聊天時你的話與回答，都標同一串
               （NovaNotify thread）。「!」開頭的直接聊天也自成一串。
@@ -403,16 +406,24 @@
     }
 
     var BOARD = { el: null, timer: null };
+    function pal() {   // v1.3.1：依主題取色（白晝、白晝2 的 html 都有 theme-light）
+        var LT = document.documentElement.classList.contains('theme-light');
+        return LT ? { lt: true, dim: 'rgba(15,23,42,.35)', bg: 'var(--nv-card,#ffffff)', bd: 'var(--nv-line,#e1e6ee)', fg: 'var(--nv-text,#0f172a)', mu: 'var(--nv-muted,#526077)', faint: '#8a94a6',
+                btn: '#f1f4f9', btnFg: 'var(--nv-text,#0f172a)', card: '#f4f6fa', cardBd: 'var(--nv-line,#e1e6ee)', doing: '#0b62a4', done: '#15803d', shadow: 'rgba(15,23,42,.18)', link: 'var(--nv-accent,#2f63d6)' }
+            : { lt: false, dim: 'rgba(2,6,23,.72)', bg: '#0f172a', bd: '#334155', fg: '#e2e8f0', mu: '#94a3b8', faint: '#64748b',
+                btn: '#1e293b', btnFg: '#cbd5e1', card: '#111827', cardBd: '#1f2937', doing: '#38bdf8', done: '#4ade80', shadow: 'rgba(0,0,0,.5)', link: '#38bdf8' };
+    }
     function closeBoard() { if (BOARD.timer) clearInterval(BOARD.timer); BOARD.timer = null; if (BOARD.el) BOARD.el.remove(); BOARD.el = null; }
     function openBoard() {
         if (BOARD.el) { refreshBoard(); return; }
         var ov = document.createElement('div');
         ov.id = 'nova-desk-board';
-        ov.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(2,6,23,.72);display:flex;align-items:flex-end;justify-content:center;padding:0';
-        ov.innerHTML = '<div style="background:#0f172a;border:1px solid #334155;border-radius:16px 16px 0 0;width:100%;max-width:640px;max-height:88vh;display:flex;flex-direction:column;color:#e2e8f0;box-shadow:0 -10px 40px rgba(0,0,0,.5);padding-bottom:env(safe-area-inset-bottom)">'
-            + '<div style="display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #1e293b"><b style="font-size:15px">🗂 工作看板</b><span id="ndb-st" style="font-size:11px;color:#64748b"></span><span style="flex:1"></span>'
-            + '<button type="button" id="ndb-ref" style="font-size:12px;padding:6px 10px;border-radius:8px;background:#1e293b;border:1px solid #334155;color:#cbd5e1">↻</button>'
-            + '<button type="button" id="ndb-x" style="font-size:18px;padding:2px 10px;border-radius:8px;background:transparent;border:none;color:#94a3b8">✕</button></div>'
+        var P = pal();
+        ov.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:' + P.dim + ';display:flex;align-items:flex-end;justify-content:center;padding:0';
+        ov.innerHTML = '<div style="background:' + P.bg + ';border:1px solid ' + P.bd + ';border-radius:16px 16px 0 0;width:100%;max-width:640px;max-height:88vh;display:flex;flex-direction:column;color:' + P.fg + ';box-shadow:0 -10px 40px ' + P.shadow + ';padding-bottom:env(safe-area-inset-bottom)">'
+            + '<div style="display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid ' + P.bd + '"><b style="font-size:15px">🗂 工作看板</b><span id="ndb-st" style="font-size:11px;color:' + P.faint + '"></span><span style="flex:1"></span>'
+            + '<button type="button" id="ndb-ref" style="font-size:12px;padding:6px 10px;border-radius:8px;background:' + P.btn + ';border:1px solid ' + P.bd + ';color:' + P.btnFg + '">↻</button>'
+            + '<button type="button" id="ndb-x" style="font-size:18px;padding:2px 10px;border-radius:8px;background:transparent;border:none;color:' + P.mu + '">✕</button></div>'
             + '<div id="ndb-body" style="padding:12px 14px;overflow:auto"></div></div>';
         document.body.appendChild(ov);
         BOARD.el = ov;
@@ -423,21 +434,29 @@
         refreshBoard();
     }
     function card(x) {
-        return '<div style="background:#111827;border:1px solid #1f2937;border-radius:10px;padding:8px 10px;margin-bottom:8px">'
+        var P = pal();
+        return '<div style="background:' + P.card + ';border:1px solid ' + P.cardBd + ';border-radius:10px;padding:8px 10px;margin-bottom:8px">'
             + '<div style="font-size:13px;font-weight:600;word-break:break-word">' + esc(x.title) + '</div>'
-            + (x.sub ? '<div style="font-size:11px;color:#94a3b8;margin-top:2px">' + esc(x.sub) + '</div>' : '') + '</div>';
+            + (x.sub ? '<div style="font-size:11px;color:' + P.mu + ';margin-top:2px">' + esc(x.sub) + '</div>' : '') + '</div>';
     }
     function col(title, color, items, render) {
         return '<div style="margin-bottom:14px"><div style="font-size:13px;font-weight:700;color:' + color + ';margin-bottom:8px">' + title + '（' + items.length + '）</div>'
-            + (items.length ? items.map(render).join('') : '<div style="font-size:12px;color:#475569">沒有</div>') + '</div>';
+            + (items.length ? items.map(render).join('') : '<div style="font-size:12px;color:' + pal().faint + '">沒有</div>') + '</div>';
     }
     function refreshBoard() {
         if (!BOARD.el) return;
-        var b = boardData(snapshot());
+        var b = boardData(snapshot()), P = pal();
+        var nAp = 0, nGo = 0;
+        try { nAp = window.NovaApprovals ? window.NovaApprovals.pending().length : 0; } catch (e) { /* */ }
+        try { nGo = window.NovaGoals ? window.NovaGoals.list().filter(function (g) { return g.status !== 'done'; }).length : 0; } catch (e) { /* */ }
+        var A = 'color:' + P.link + ';text-decoration:underline';
         BOARD.el.querySelector('#ndb-body').innerHTML =
-            col('🔄 進行中', '#38bdf8', b.doing, card)
-            + col('✅ 最近完成', '#4ade80', b.done, function (x) { return card({ title: (x.ok ? '' : '❌ ') + x.title, sub: x.sub }); })
-            + '<p style="font-size:11px;color:#64748b">手機版沒有「等你決定」與長期目標；Bot 遇到高風險動作會直接跳確認。</p>';
+            col('🔄 進行中', P.doing, b.doing, card)
+            + col('✅ 最近完成', P.done, b.done, function (x) { return card({ title: (x.ok ? '' : '❌ ') + x.title, sub: x.sub }); })
+            + '<p style="font-size:12px;color:' + P.mu + ';line-height:1.7">'
+            + (window.NovaApprovals ? '<a href="#nappr:ls:x" style="' + A + '">🗳 等你決定（' + nAp + '）</a>　' : '')
+            + (window.NovaGoals ? '<a href="#ngoal:ls:x" style="' + A + '">🎯 長期目標（' + nGo + '）</a>' : '')
+            + '<br><span style="font-size:11px;color:' + P.faint + '">Bot 遇到高風險動作會直接跳確認；NOVA 主動要做的對外動作先放進「等你決定」。</span></p>';
         var st = BOARD.el.querySelector('#ndb-st'); if (st) st.textContent = '更新於 ' + fmt(Date.now()).split(' ')[1];
     }
 
@@ -450,11 +469,13 @@
         var composer = document.getElementById('nova-composer');
         var input = document.getElementById('user-input');
         if (isN && composer && composer.parentElement) {
+            if (bar && bar.dataset.lt !== String(pal().lt)) { bar.remove(); bar = null; }   // v1.3.1：切換主題後重畫
             if (!bar) {
                 bar = document.createElement('div');
-                bar.id = 'nova-desk-bar';
-                bar.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:4px 10px 0;font-size:11px;color:#94a3b8';
-                var B = 'padding:5px 10px;border-radius:999px;background:#1e293b;border:1px solid #334155;color:#e2e8f0;font-size:12px';
+                bar.id = 'nova-desk-bar'; bar.dataset.lt = String(pal().lt);
+                var P = pal();   // v1.3.1：依主題
+                bar.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:4px 10px 0;font-size:11px;color:' + P.mu;
+                var B = 'padding:5px 10px;border-radius:999px;background:' + P.btn + ';border:1px solid ' + P.bd + ';color:' + (P.lt ? P.fg : '#e2e8f0') + ';font-size:12px';
                 bar.innerHTML = '<button type="button" data-k="board" style="' + B + '">🗂 看板</button>'
                     + '<button type="button" data-k="threads" style="' + B + '">🧵 分串</button>'
                     + '<button type="button" data-k="check" style="' + B + '">🔎 檢查需要注意的事</button>'
