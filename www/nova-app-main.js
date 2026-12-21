@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.66
+   目前版本：v1.5.67
    最後更新：2026-12-21
 
    版本紀錄：
+   v1.5.67 - App v2.6.211：只改版本號（NOVA_APP_VERSION 2.6.211、NOVA_CHANGELOG 一筆）；修正在 nova-notify.js v1.6.2-android.1、nova-desk.js v1.3.2-android.1。
    v1.5.66 - App v2.6.210：只改版本號（NOVA_APP_VERSION 2.6.210、NOVA_CHANGELOG 一筆）；修正在 nova-settings-ui.js v1.5.4。
    v1.5.65 - App v2.6.209：對話接力（新檔 nova-handoff.js v1.0.0，跟電腦版共用）。handleSendMessage 最前面問 NovaHandoff.blockSend()：目前的對話已推到別台
             接力中（鎖住）就不送出並提示「先取回」；NOVA_APP_VERSION 2.6.209、NOVA_CHANGELOG 一筆。其他邏輯沒有改。
@@ -321,10 +322,13 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.210';
+        const NOVA_APP_VERSION = '2.6.211';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.211', date: '2026-12-21', notes: [
+                '修正：「更新後檢查」誤報 nova-notify.js、nova-desk.js「可能還在用舊檔」——檔案其實是新的，只是程式裡的版本號沒跟著改，現在一致了。'
+            ] },
             { v: '2.6.210', date: '2026-12-21', notes: [
                 '修正：「🔁 對話接力」區塊跑到「Agent 與自主任務」裡，現在放回 設定 › 主動與提醒 ›「跨裝置進行中的事項」。'
             ] },

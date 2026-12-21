@@ -2,10 +2,12 @@
   ════════════════════════════════════════════════════════════════
   nova-desk.js — 在「📮 NOVA 通知」對話裡交辦工作＋工作看板（手機版）
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.3.1-android.1（對標桌面 nova-desk.js v1.3.0）
+  目前版本：v1.3.2-android.1（對標桌面 nova-desk.js v1.3.0）
   最後更新：2026-12-21
 
   版本紀錄：
+  v1.3.2-android.1 - App v2.6.211。修正「更新後檢查」誤報「可能還在用舊檔：nova-desk.js（載入的是 1.3.0-android.1）」：v1.3.1-android.1 只改了檔頭，
+           程式裡的版本常數 NovaDesk.VERSION 還是 1.3.0-android.1，跟 index.html 的快取參數對不上。版本常數改成跟檔頭一致，功能沒有改。
   v1.3.1-android.1 - App v2.6.206。① 「🗂 工作看板」與通知對話上方的按鈕列原本寫死深色，白晝與白晝2 下是黑底（使用者截圖回報）。
            改成依主題取色（html 有 theme-light 時用 --nv-card／--nv-text／--nv-muted／--nv-line，看板卡片淺灰 #f4f6fa、欄標題深藍／深綠）；黑夜不變。
            ② 看板底下的說明「手機版沒有『等你決定』與長期目標」已過時（v2.6.202／v2.6.203 起有），改成連到 🗳 等你決定 與 🎯 長期目標，並顯示待決件數與進行中目標數。
@@ -506,7 +508,7 @@
     }
 
     window.NovaDesk = {
-        VERSION: '1.3.0-android.1',
+        VERSION: '1.3.2-android.1',
         handle: handle, shouldHandle: shouldHandle, stripBang: stripBang, onExternal: onExternal, openBoard: openBoard, closeBoard: closeBoard, onSession: onSession,
         enabled: enabled, setEnabled: setEnabled, snapshot: snapshot, boardText: boardText, tasks: tasks,
         isBusy: function () { return busy > 0; },

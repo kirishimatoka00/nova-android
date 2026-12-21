@@ -2,10 +2,12 @@
   ════════════════════════════════════════════════════════════════
   nova-notify.js — 「📮 NOVA 通知」專屬對話（手機版）：NOVA 自己發出的訊息與通知都集中在這裡
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.6.1-android.1（對標桌面 nova-notify.js v1.6.0）
+  目前版本：v1.6.2-android.1（對標桌面 nova-notify.js v1.6.0）
   最後更新：2026-12-21
 
   版本紀錄：
+  v1.6.2-android.1 - App v2.6.211。修正「更新後檢查」誤報「可能還在用舊檔：nova-notify.js（載入的是 1.6.0-android.1）」：v1.6.1-android.1 只改了檔頭，
+           程式裡的版本常數 NovaNotify.VERSION 還是 1.6.0-android.1，跟 index.html 的快取參數對不上。版本常數改成跟檔頭一致，功能沒有改。
   v1.6.1-android.1 - App v2.6.206。「🧵 通知分串」視窗原本寫死深色（#111827 底），白晝與白晝2 下整片黑（使用者截圖回報）。
            改成依主題取色：html 有 theme-light（白晝、白晝2 都有）時用 --nv-canvas／--nv-text／--nv-muted／--nv-line／--nv-accent，
            訊息泡泡用淺灰 #f1f4f9；「↩ 回覆這串」「‹ 全部」「✕」用 important 指定（白晝的全站按鈕規則會蓋成淺灰）；黑夜維持原本配色。
@@ -404,7 +406,7 @@
     }, true);
 
     window.NovaNotify = {
-        VERSION: '1.6.0-android.1', remAck: remAck, vaultLocked: vaultLocked, TITLE: TITLE, sid: sid, ensure: ensure, isNotifySid: isNotifySid, post: post, noteExternal: noteExternal, osNotify: osNotify,
+        VERSION: '1.6.2-android.1', remAck: remAck, vaultLocked: vaultLocked, TITLE: TITLE, sid: sid, ensure: ensure, isNotifySid: isNotifySid, post: post, noteExternal: noteExternal, osNotify: osNotify,
         unread: unread, markRead: markRead, badgeHtml: badgeHtml, open: open, routeSched: routeSched,
         newThread: newTh, tagMsg: tagMsg, threadMsgs: threadMsgs, threadTitle: thrTitle, threads: thrAll, setReply: setReply, clearReply: clearReply, takeReply: takeReply,
         replying: function () { return REPLY ? REPLY.th : null; }, openThreads: openThreads, showReplyBar: showReplyBar, stripLinks: stripLinks,   // v1.6.0
