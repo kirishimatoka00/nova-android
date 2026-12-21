@@ -46,6 +46,9 @@ import java.util.TimeZone;
  * NovaAway — App 關掉時的「每日提醒」與「需要你注意」（原生端核心）。
  *
  * 版本紀錄（本檔）
+ *   v2.6.204 2026-12-21  主動 NOVA 第三階段（搭配新檔 NovaTrig.java）：nextWake() 也算進 NovaTrig.nextWake()（情境觸發要每 15 分鐘看一次地點與行程、
+ *                        長期目標的下一步時間），每日提醒沒開時也會醒來；runDue() 先呼叫 NovaTrig.runDue()。configure() 關閉時不再直接取消鬧鐘，
+ *                        改成重新排（NovaTrig 可能還要醒）。需重新打包 APK 才生效。
  *   v2.6.194 2026-12-18  提醒設定全部裝置共用一份＋手機自己發也推 Telegram（使用者回報：12/18 早上手機有提醒、Telegram 沒有——
  *                        雲端沒發〔主力電腦的開關是關的〕，手機背景超過 1 小時沒連上雲端，自己發了每日提醒，但這裡寫死不推 Telegram。
  *                        搭配 nova-digest.js v2.6.0-android.1、雲端 nova-cloud v0.11.0；需重新編譯 APK）：
@@ -126,6 +129,7 @@ public final class NovaAway {
                     sp(c).edit().remove(K_CFG).apply();
                     write(c, K_STATE, st);
                     cancel(c);
+                    schedule(c);   // ★ v2.6.204：NovaTrig 可能還要醒
                     return;
                 }
                 JSONObject st = readObj(c, K_STATE);
@@ -188,6 +192,11 @@ public final class NovaAway {
 
     /* ───────── 排程 ───────── */
     static long nextWake(Context c) {
+        long tw = 0; try { tw = NovaTrig.nextWake(c); } catch (Throwable t) { /* ★ v2.6.204 */ }
+        long aw = nextWakeAway(c);
+        if (tw == 0) return aw; if (aw == 0) return tw; return Math.min(tw, aw);
+    }
+    static long nextWakeAway(Context c) {
         JSONObject cfg = readObj(c, K_CFG), st = readObj(c, K_STATE);
         if (!cfg.optBoolean("on", false)) return 0;
         long now = System.currentTimeMillis(), best = 0;
@@ -268,6 +277,7 @@ public final class NovaAway {
     /* ───────── 到點執行 ───────── */
     /** 做完所有到期的事。回傳簡短說明。 */
     static String runDue(Context c, boolean force) {
+        try { NovaTrig.runDue(c); } catch (Throwable t) { /* ★ v2.6.204：情境觸發與長期目標（自己會看 App 在不在前景） */ }
         JSONObject cfg = readObj(c, K_CFG);
         if (!cfg.optBoolean("on", false)) return "未啟用";
         if (!force && NovaWake.appVisible) return "App 在前景，交給 App";

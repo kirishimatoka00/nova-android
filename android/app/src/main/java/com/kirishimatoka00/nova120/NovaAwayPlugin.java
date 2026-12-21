@@ -21,6 +21,9 @@ import org.json.JSONObject;
  * JS：Capacitor.Plugins.NovaAway.configure({ config })／pull()／status()／runNow()
  *
  * 版本紀錄（本檔）
+ *   v2.6.204 2026-12-21  主動 NOVA 第三階段（搭配新檔 NovaTrig.java、nova-triggers.js、nova-goals.js v1.1.0、nova-approvals.js v1.1.0）：
+ *                        多 trigConfigure({ config })（情境觸發規則、長期目標下一步、雲端連線）、trigPull()（取回觸發紀錄、目標交接、允許／拒絕）、
+ *                        trigCheck()（App 開著時看地點與行程）、apprNotify({ id, title, body })／apprCancel({ id })（有允許／拒絕按鈕的通知）。需重新打包 APK 才生效。
  *   v2.6.187 2026-12-13  統一提醒：多 listCalendars()（手機上的行事曆清單，標出哪些是 Outlook）與 readCal({ ids, days })
  *                        （讀選定行事曆的行程，App 開著時上傳給雲端用；格式同電腦版引擎）。需重新打包 APK 才生效。
  *   v2.6.186 2026-12-12  新檔。需重新打包 APK 才生效。
@@ -117,5 +120,49 @@ public class NovaAwayPlugin extends Plugin {
         PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
         r.put("batteryUnrestricted", pm != null && pm.isIgnoringBatteryOptimizations(c.getPackageName()));
         return r;
+    }
+
+    /* ───────── v2.6.204：主動 NOVA 第三階段（NovaTrig） ───────── */
+    @PluginMethod
+    public void trigConfigure(PluginCall call) {
+        try {
+            JSObject cfg = call.getObject("config");
+            if (cfg == null) { call.reject("缺少 config"); return; }
+            NovaTrig.configure(getContext(), cfg);
+            JSObject r = new JSObject(); r.put("ok", true); r.put("next", NovaAway.nextWake(getContext()));
+            call.resolve(r);
+        } catch (Exception e) { call.reject("trigConfigure 失敗：" + e.getMessage()); }
+    }
+
+    @PluginMethod
+    public void trigPull(PluginCall call) {
+        try { call.resolve(JSObject.fromJSONObject(NovaTrig.pull(getContext()))); }
+        catch (Exception e) { call.reject("trigPull 失敗：" + e.getMessage()); }
+    }
+
+    @PluginMethod
+    public void trigCheck(final PluginCall call) {
+        final android.content.Context app = getContext().getApplicationContext();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try { NovaTrig.checkNow(app); call.resolve(JSObject.fromJSONObject(NovaTrig.pull(app))); }
+                catch (Exception e) { call.reject("trigCheck 失敗：" + e.getMessage()); }
+            }
+        }, "nova-trig-check").start();
+    }
+
+    @PluginMethod
+    public void apprNotify(PluginCall call) {
+        String id = call.getString("id");
+        if (id == null) { call.reject("缺少 id"); return; }
+        NovaTrig.apprNotify(getContext(), id, call.getString("title", "需要你決定"), call.getString("body", ""));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void apprCancel(PluginCall call) {
+        String id = call.getString("id");
+        if (id != null) NovaTrig.apprCancel(getContext(), id);
+        call.resolve();
     }
 }

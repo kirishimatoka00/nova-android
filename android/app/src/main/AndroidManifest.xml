@@ -81,6 +81,15 @@
             android:name=".NovaAwayJob"
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
+        <!-- v2.6.204：主動 NOVA 第三階段（NovaTrig）——通知上的允許／拒絕、交給雲端分身按鈕；充電／Wi-Fi 條件叫醒的系統排程工作 -->
+        <receiver
+            android:name=".NovaTrigReceiver"
+            android:enabled="true"
+            android:exported="false" />
+        <service
+            android:name=".NovaTrigJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
         <!-- v2.6.101：AI 主動說話——鬧鐘到點／開機後重新排程 -->
         <receiver
             android:name=".NovaProactiveReceiver"
@@ -131,6 +140,8 @@
     <!-- 定位 -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- v2.6.204：情境觸發「到家／到公司」在 App 關著時讀最後一次的位置（使用者要在系統設定選「一律允許」才有效） -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
 
     <!-- Foreground Service（背景錄音保活）-->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

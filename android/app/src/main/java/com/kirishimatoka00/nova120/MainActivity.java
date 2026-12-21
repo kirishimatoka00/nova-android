@@ -14,6 +14,8 @@ import com.getcapacitor.BridgeWebChromeClient;
 
 /*
  * 版本紀錄（本檔）
+ *   v2.6.204 2026-12-21  從情境觸發通知按「▶ 交給 NOVA」打開時（Intent 帶 nova_trig_go），記下那一次觸發要執行，App 載入後由 nova-triggers.js 交辦。
+ *                        需重新打包 APK 才生效。
  *   v2.6.186 2026-12-12  註冊 NovaAwayPlugin（App 關掉時的每日提醒與需要你注意）；從它的通知點開時（Intent 帶 nova_open_notify）記下，
  *                        JS 取回結果時打開「📮 NOVA 通知」對話。需重新打包 APK 才生效。
  *   v2.6.149 2026-11-18  註冊 NovaLocPlugin（原生定位，修右上角定位／天氣一直沒反應）。需重新打包 APK 才生效。
@@ -51,6 +53,7 @@ public class MainActivity extends BridgeActivity {
         handleWakeIntent(getIntent());   // v2.6.145
         NovaProactive.saveLaunch(this, getIntent() == null ? null : getIntent().getStringExtra(NovaProactive.EXTRA_OPEN));   // v2.6.101：從主動訊息通知點開時，記下要切換的對話
         if (getIntent() != null && getIntent().getBooleanExtra(NovaAway.EXTRA_OPEN, false)) NovaAway.setOpenNotify(this);   // v2.6.186：從背景提醒的通知點開時，打開通知對話
+        if (getIntent() != null) NovaTrig.goFromIntent(this, getIntent().getStringExtra(NovaTrig.EXTRA_GO));   // v2.6.204
         try { getWindow().setNavigationBarColor(android.graphics.Color.parseColor("#131a24")); } catch (Exception e) { /* 之後由 JS 依主題設定 */ }   // v2.6.67：啟動預設深色導覽列；v2.6.133：#020617→#131a24（B 案黑夜背景，與 App 同色）
 
         // ★ Step 1：App 啟動時主動請求所有必要的 Android 系統權限
@@ -86,6 +89,7 @@ public class MainActivity extends BridgeActivity {
         super.onNewIntent(intent);
         NovaProactive.saveLaunch(this, intent == null ? null : intent.getStringExtra(NovaProactive.EXTRA_OPEN));
         if (intent != null && intent.getBooleanExtra(NovaAway.EXTRA_OPEN, false)) NovaAway.setOpenNotify(this);   // v2.6.186
+        if (intent != null) NovaTrig.goFromIntent(this, intent.getStringExtra(NovaTrig.EXTRA_GO));   // v2.6.204
         handleWakeIntent(intent);   // v2.6.145
     }
 

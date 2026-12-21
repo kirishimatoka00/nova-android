@@ -1,9 +1,15 @@
 /* ═══════════════════════════════════════════════════════════
    nova-goals.js（Android）— 🎯 長期目標（給一個目標，NOVA 分次推進；可交給雲端分身代跑）
-   目前版本：v1.0.0-android.1（概念對標桌面 nova-goals.js v1.1.0 與 Meta Muse 的「目標 → 計畫 → 持續推進」）
+   目前版本：v1.1.0-android.1（概念對標桌面 nova-goals.js v1.1.0 與 Meta Muse 的「目標 → 計畫 → 持續推進」）
    最後更新：2026-12-21
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.1.0-android.1 (2026-12-21) App v2.6.204。App 關掉時也推進（要新 APK，原生 NovaTrig.java）：
+            ① 新增 handoff()：雲端代跑開著、雲端有設定、總開關開著時，挑下一個要推進的目標，先算好這一步要送的文字與預估用量
+               （每天上限、目標累計上限都先檢查；超過就不交接），時間調進活動時段，交給 nova-triggers.js 傳給原生端。
+            ② 新增 onNativeSent({goal, task, at, est})：原生端在 App 關著時已送出的那一步 → 記成這個目標的雲端任務、把預估用量記進「長期目標」，
+               之後照常由 poll() 收結果。
+            ③ syncNative() 改呼叫 NovaTriggers.sync()（原本的 setGoalWake 是預留名稱，原生端沒有這個方法）。
    v1.0.0-android.1 (2026-12-21) App v2.6.203。新檔（主動 NOVA 第二階段，使用者選 (b)：由雲端分身推進，設定頁要有開關、要有 token 用量上限）。
             【為什麼是手機排程、雲端執行】雲端的長期目標（goals_tick）只收電腦協定 /sync/exchange 送來的目標；手機如果用那個協定，
               會被雲端當成一台電腦（可能被選成處理者），所以不用。改成：目標存在手機（localStorage nova_goals），到了該推進的時間，
@@ -27,7 +33,7 @@
 (function (W) {
     'use strict';
     if (W.NovaGoals) return;
-    var VERSION = '1.0.0-android.1';
+    var VERSION = '1.1.0-android.1';
     var K = 'nova_goals';
     var ls = function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
     var lsJ = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
@@ -213,11 +219,32 @@
         await step(d[0].id, false);
     }
     // 第三階段：把下一次推進時間告訴原生排程（App 關掉時也能叫醒）；舊 APK 沒有這個方法就略過
+    var SYNC_T = null;
     function syncNative() {
-        try {
-            var NA = W.Capacitor && W.Capacitor.Plugins && W.Capacitor.Plugins.NovaAway;
-            if (NA && typeof NA.setGoalWake === 'function') { var n = nextDue(); NA.setGoalWake({ at: n || 0, on: !!n && (W.NovaProactiveBudget ? W.NovaProactiveBudget.on() : true) }); }
-        } catch (e) { /* */ }
+        clearTimeout(SYNC_T);
+        SYNC_T = setTimeout(function () { try { if (W.NovaTriggers && W.NovaTriggers.sync) W.NovaTriggers.sync(); } catch (e) { /* */ } }, 300);
+    }
+    function intoHours(ms) {   // 把時間調進活動時段（最多往後找 48 小時）
+        var h = hours(); if (!h) return ms;
+        for (var i = 0; i < 48 * 4; i++) { var t = ms + i * 15 * 60000; if (inHours(new Date(t))) return t; }
+        return ms;
+    }
+    function handoff() {
+        if (!enabled() || !cloud()) return null;
+        var P = W.NovaProactiveBudget; if (P && !P.on()) return null;
+        var a = list().filter(function (g) { return g.status === 'active' && !g.task && g.next; }).sort(function (x, y) { return x.next - y.next; });
+        var g = a[0]; if (!g) return null;
+        var text = buildStep(g, false), est = estTok(text) + 3000;
+        if (budgetCheck(g, est, false)) return null;
+        return { id: g.id, title: g.title, at: intoHours(Math.max(g.next, Date.now())), text: text, est: estTok(text) };
+    }
+    function onNativeSent(x) {
+        if (!x || !x.goal || !x.task) return;
+        var g = get(x.goal); if (!g || g.task) return;
+        var e = +x.est || 0;
+        if (W.NovaProactiveBudget && e) W.NovaProactiveBudget.add('goals', e, true);
+        patch(g.id, function (y) { y.task = { id: x.task, at: x.at || Date.now(), est: e }; y.tokensEst += e; y.lastErr = ''; });
+        logA(g.title, '第 ' + (g.steps + 1) + ' 步在 App 關著時交給雲端分身', '任務 ' + x.task);
     }
 
     /* ── 通知裡的連結 ── */
@@ -329,7 +356,7 @@
         var box = document.createElement('div'); box.id = 'nova-goals-box'; box.className = 'space-y-2'; host.appendChild(box); renderSettings(); return true;
     }
     W.NovaGoals = { VERSION: VERSION, list: list, add: add, step: step, answer: answer, setStatus: setStatus, remove: remove, enabled: enabled, renderSettings: renderSettings, mount: mount,
-        dueList: dueList, nextDue: nextDue, tick: tick, poll: poll, openList: openList, _t: { buildStep: buildStep, parseStep: parseStep, slash: slash, apply: apply, budgetCheck: budgetCheck } };
+        dueList: dueList, nextDue: nextDue, tick: tick, handoff: handoff, onNativeSent: onNativeSent, poll: poll, openList: openList, _t: { buildStep: buildStep, parseStep: parseStep, slash: slash, apply: apply, budgetCheck: budgetCheck } };
     var n = 0, hs = false; (function boot() { hs = hs || hookSlash(); if ((mount() && hs) || ++n > 60) return; setTimeout(boot, 500); })();
     setTimeout(tick, 20000);
     setInterval(tick, 60000);

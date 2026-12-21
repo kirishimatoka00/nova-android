@@ -1,9 +1,12 @@
 /* ═══════════════════════════════════════════════════════════
    nova-approvals.js（Android）— 🗳 等你決定（批准清單）與 NOVA 行動紀錄
-   目前版本：v1.0.0-android.1（概念對標桌面「等你決定」與 Muse 的完整稽核紀錄）
+   目前版本：v1.1.0-android.1（概念對標桌面「等你決定」與 Muse 的完整稽核紀錄）
    最後更新：2026-12-21
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.1.0-android.1 (2026-12-21) App v2.6.204。通知上的允許／拒絕按鈕（要新 APK，原生 NovaTrig.java）：
+            App 不在前景時新增的「等你決定」，另外跳一則有「✅ 允許／⛔ 拒絕」按鈕的系統通知（NovaAway.apprNotify）；按了之後由 nova-triggers.js 取回交給 decide()。
+            在 App 裡處理掉的，順手把那則系統通知收掉（apprCancel）。舊 APK 沒有這些方法就略過。
    v1.0.0-android.1 (2026-12-21) App v2.6.202。新檔（主動 NOVA 第一階段）。
             【等你決定】需要你批准的事集中成一張清單，不再只有當下跳出、按掉就沒了的確認框：
               ・request({source, title, detail, risk, kind, payload, expiresMin, notify}) → Promise<true/false>。
@@ -22,7 +25,7 @@
 (function (W) {
     'use strict';
     if (W.NovaApprovals) return;
-    var VERSION = '1.0.0-android.1';
+    var VERSION = '1.1.0-android.1';
     var K_Q = 'nova_approvals', K_LOG = 'nova_action_log';
     var ls = function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
     var lsJ = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
@@ -79,6 +82,10 @@
                     + '\n\n[✅ 允許](#nappr:ok:' + id + ')　[⛔ 拒絕](#nappr:no:' + id + ')　[🗳 全部](#nappr:ls:x)', os: o.os !== false, tg: false, threadTitle: '🗳 ' + e.title });
             } catch (er) { /* */ }
         }
+        try {   // v1.1.0：App 不在前景 → 系統通知上直接按允許／拒絕
+            var na = W.Capacitor && W.Capacitor.Plugins && W.Capacitor.Plugins.NovaAway;
+            if (document.hidden && na && typeof na.apprNotify === 'function') na.apprNotify({ id: id, title: e.title, body: clip(e.detail || ('來源：' + (SRC[e.source] || e.source)), 300) });
+        } catch (er) { /* */ }
         try { renderSettings(); } catch (er) { /* */ }
         return prom;
     }
@@ -87,6 +94,7 @@
         if (!e) { if (!silent) toast('找不到這件事（可能已經處理或過期）'); return false; }
         if (e.status !== 'pending') { if (!silent) toast('這件事已經' + ({ approved: '允許', denied: '拒絕', expired: '過期', answered: '在畫面上處理' }[e.status] || e.status) + '了'); return false; }
         e.status = ok ? 'approved' : 'denied'; e.decided = Date.now(); save(a);
+        try { var na = W.Capacitor && W.Capacitor.Plugins && W.Capacitor.Plugins.NovaAway; if (na && typeof na.apprCancel === 'function') na.apprCancel({ id: id }); } catch (er) { /* */ }
         var res = ok ? '你允許了' : '你拒絕了', err = '';
         var hadLive = !!LIVE[id];
         if (hadLive) { try { LIVE[id](!!ok); } catch (er) { /* */ } delete LIVE[id]; delete ALIVE[id]; }

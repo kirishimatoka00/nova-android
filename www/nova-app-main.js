@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.59
+   目前版本：v1.5.60
    最後更新：2026-12-21
 
    版本紀錄：
+   v1.5.60 - App v2.6.204：NOVA_APP_VERSION 2.6.204、NOVA_CHANGELOG 一筆。這個檔只改版本號；程式在新檔 nova-triggers.js v1.0.0-android.1、
+            nova-goals.js v1.1.0-android.1、nova-approvals.js v1.1.0-android.1、nova-safety.js v1.0.4-android.1，以及原生 NovaTrig.java 等（要新 APK）。
    v1.5.59 - App v2.6.203：斜線指令攔截器多一個外掛點 window.novaSlashExt(text)（回傳 true＝已處理），給新檔 nova-goals.js v1.0.0-android.1 的 /goal、/goals 用；
             NOVA_APP_VERSION 2.6.203、NOVA_CHANGELOG 一筆。
    v1.5.58 - App v2.6.202：NOVA_APP_VERSION 2.6.202、NOVA_CHANGELOG 一筆。這個檔只改版本號；程式在新檔 nova-pbudget.js、nova-approvals.js、
@@ -293,10 +295,16 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.203';
+        const NOVA_APP_VERSION = '2.6.204';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.204', date: '2026-12-21', notes: [
+                '📍 情境觸發（要新版 APK）：到家／到公司、開始充電、連上 Wi-Fi、行程快開始時，NOVA 主動提醒或問你要不要幫忙做某件事；設定在 設定 › 主動與提醒。',
+                'App 關著時觸發會跳通知，可直接按「交給 NOVA／交給雲端分身／略過」；「等你決定」的事在 App 不在前景時也會跳有「允許／拒絕」按鈕的通知。',
+                '長期目標交給雲端分身代跑時，App 關著也會照時間送出下一步，完成時跳通知。',
+                '到家／到公司要在系統設定把 NOVA 的位置權限設成「一律允許」才能在 App 關著時判斷。'
+            ] },
             { v: '2.6.203', date: '2026-12-21', notes: [
                 '🎯 長期目標：給 NOVA 一個目標（設定 › 主動與提醒，或對話輸入 /goal 目標內容），NOVA 會分次推進，每一步的進度都放在「📮 NOVA 通知」同一串；需要你決定時會停下來問你。',
                 '可開關「交給雲端分身代跑」：開了由雲端分身 24 小時推進（能上網、跑程式，對外動作照樣先在 Telegram 問你）；關掉則用手機模型規劃下一步，你按一下才交給 NOVA 去做。',
