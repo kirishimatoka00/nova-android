@@ -1,9 +1,14 @@
 /* ═══════════════════════════════════════════════════════════
    nova-pbudget.js（Android）— 主動功能的總開關、安靜時段、每天 token 用量上限與共用的模型呼叫
-   目前版本：v1.0.5-android.1
+   目前版本：v1.0.6-android.1
    最後更新：2026-12-22
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.0.6-android.1 (2026-12-22) App v2.6.219。對齊桌面 nova-pbudget.js v1.0.2（使用者要求「照同樣的方式修手機版」）：
+            v1.0.3-android.1 已經會救回被切斷的 JSON、一條都救不回來才放大重試，但送出的輸出上限仍是呼叫端給的值（主動建議 4096、主動觸發 2048／3000），
+            思考吃掉大半後還是常常被切斷，只拿到一部分建議。現在送出時上限一律放大成 max(8192, 呼叫端的值×4)（最多 65,536）——
+            只算實際用到的 token，不會因此多花；預估用量與每天上限的檢查仍用呼叫端原本的值。
+            被切斷時的重試也改成：只要被切斷（就算救回了一部分）就用兩倍上限（最多 65,536）再試一次、提示寫精簡一點；重試仍失敗才用救回的部分。
    v1.0.5-android.1 (2026-12-22) App v2.6.218。對齊桌面 nova-pbudget.js v1.0.1：用量項目 watch 改名「⚡ 主動觸發」，預設每天上限 60,000 → 40,000 tokens（跟桌面的主動觸發一樣；
             已經自己改過的上限照舊）。手機的 triggers 仍是「📍 情境觸發」，所以主動觸發用 watch 這個名字記帳。
    v1.0.4-android.1 (2026-12-22) App v2.6.217。用量多一個項目「📡 主動回應」（feature 'watch'，給新檔 nova-watch.js；每天上限預設 60k tokens，卡片上可改），
@@ -36,7 +41,7 @@
 (function (W) {
     'use strict';
     if (W.NovaProactiveBudget) return;
-    var VERSION = '1.0.5-android.1';
+    var VERSION = '1.0.6-android.1';
     var FEATS = { ideas: '主動建議', watch: '主動觸發', goals: '長期目標', triggers: '情境觸發' };
     var DEF_CAP = { total: 300000, ideas: 60000, watch: 40000, goals: 200000, triggers: 40000 };
     var ls = function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
@@ -108,22 +113,27 @@
         if (!k) throw new Error('沒有 Gemini 金鑰（設定 › 模型與金鑰）');
         var est = Math.ceil(String(prompt).length / 1.6) + (o.maxOut || 2048);
         var al = allow(feat, est, o); if (!al.ok) { var er = new Error(al.reason); er.budget = true; throw er; }
-        var body = { contents: [{ role: 'user', parts: [{ text: String(prompt) }] }], generationConfig: { maxOutputTokens: o.maxOut || 2048 } };
+        var cap = o._cap || Math.min(65536, Math.max(8192, (o.maxOut || 2048) * 4));   // v1.0.6：思考也算在上限裡，送出時給足空間（只算實際用量）
+        var ptxt = String(prompt) + (o._retried ? '\n\n（上一次回應太長被截斷了：這次請寫精簡一點，只回 JSON。）' : '');
+        var body = { contents: [{ role: 'user', parts: [{ text: ptxt }] }], generationConfig: { maxOutputTokens: cap } };
         if (o.json) body.generationConfig.responseMimeType = 'application/json';
         if (o.system) body.systemInstruction = { parts: [{ text: String(o.system) }] };
         var m = o.model || model(), r = await call(m, body, k);
         if (r.status === 404 && m !== 'gemini-3.6-flash') { m = 'gemini-3.6-flash'; r = await call(m, body, k); }
         if (r.status !== 200) throw new Error('模型呼叫失敗（HTTP ' + r.status + '）：' + String((r.j && r.j.error && r.j.error.message) || '').slice(0, 160));
         var c = r.j.candidates && r.j.candidates[0], text = ((c && c.content && c.content.parts) || []).filter(function (p) { return p.text && !p.thought; }).map(function (p) { return p.text; }).join('');
-        var used = (r.j.usageMetadata && (+r.j.usageMetadata.totalTokenCount || 0)) || Math.ceil((String(prompt).length + text.length) / 1.6);
+        var used = (r.j.usageMetadata && (+r.j.usageMetadata.totalTokenCount || 0)) || Math.ceil((ptxt.length + text.length) / 1.6);
         add(feat, used, !(r.j.usageMetadata && r.j.usageMetadata.totalTokenCount));
         if (o.json) {
-            var cut = c && c.finishReason === 'MAX_TOKENS';
-            try { var d = parseJson(text); return { data: d, text: text, tokens: used, model: m, truncated: cut || !!(d && d._salvaged) }; } catch (e) { /* 往下 */ }
-            var mo = o.maxOut || 2048;
-            if (cut && !o._retried && mo < 8192) {   // 被輸出上限切斷、一條都救不回來 → 放大上限重試一次
-                return llm(prompt, Object.assign({}, o, { maxOut: Math.min(8192, mo * 2), _retried: true }));
+            var cut = c && c.finishReason === 'MAX_TOKENS', d = null;
+            try { d = parseJson(text); } catch (e) { d = null; }
+            if (d && !cut && !d._salvaged) return { data: d, text: text, tokens: used + (o._prevTokens || 0), model: m, truncated: false };
+            if (cut && !o._retried && cap < 65536) {   // v1.0.6：被切斷（就算救回一部分）→ 兩倍上限重試一次
+                try { return await llm(prompt, Object.assign({}, o, { _cap: Math.min(65536, cap * 2), _retried: true, _prevTokens: used, _salvage: d, _salvageText: text })); }
+                catch (e2) { if (d) return { data: d, text: text, tokens: used, model: m, truncated: true }; throw e2; }
             }
+            if (d) return { data: d, text: text, tokens: used + (o._prevTokens || 0), model: m, truncated: true };
+            if (o._salvage) return { data: o._salvage, text: o._salvageText || '', tokens: used + (o._prevTokens || 0), model: m, truncated: true };
             throw new Error((cut ? '模型回到一半被切斷（輸出上限）：' : '模型回的不是 JSON：') + text.slice(0, 120));
         }
         return { text: text, tokens: used, model: m };

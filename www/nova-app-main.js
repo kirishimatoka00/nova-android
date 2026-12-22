@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.74
+   目前版本：v1.5.75
    最後更新：2026-12-22
 
    版本紀錄：
+   v1.5.75 - App v2.6.219：NOVA_APP_VERSION 2.6.219、NOVA_CHANGELOG 一筆。這個檔只改版本號；修正在 nova-pbudget.js v1.0.6-android.1（主動功能的模型輸出上限放大、被切斷就重試）。
    v1.5.74 - App v2.6.218：NOVA_APP_VERSION 2.6.218、NOVA_CHANGELOG 一筆（2.6.217 那筆的說明改成 v2.6.218 這筆為準）。這個檔只改版本號；功能在 nova-watch.js v1.1.0-android.1。
    v1.5.73 - App v2.6.217：NOVA_APP_VERSION 2.6.217、NOVA_CHANGELOG 一筆。這個檔只改版本號；功能在新檔 nova-watch.js v1.0.0-android.1（📡 主動回應），
             另 nova-pbudget.js v1.0.4-android.1、nova-settings-ui.js v1.5.5、nova-safety.js v1.0.7-android.1。
@@ -335,10 +336,13 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.218';
+        const NOVA_APP_VERSION = '2.6.219';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.219', date: '2026-12-22', notes: [
+                '主動功能（💡 主動建議、⚡ 主動觸發）呼叫模型時，輸出上限一律放大（至少 8192 tokens，只算實際用量），不再因為模型「思考」用掉上限而回到一半被切斷；萬一還是被切斷，會用兩倍上限再試一次，仍不行才用已寫完的部分。'
+            ] },
             { v: '2.6.218', date: '2026-12-22', notes: [
                 '「📡 主動回應」改成跟電腦版一樣的「⚡ 主動觸發」：一個總開關，加上 📧 收到 email、📅 排程快開始、🧠 記憶裡快到的日子三種來源。',
                 '信件可選範圍（AI 判斷重要的信／所有新信）與回應（只整理重點／重點＋建議下一步／重點＋建議＋回覆草稿），依重要度 🔴🟠⚪ 排序；重要的信可另外推 Telegram。',
