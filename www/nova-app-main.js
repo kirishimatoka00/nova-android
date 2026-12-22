@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.71
+   目前版本：v1.5.72
    最後更新：2026-12-22
 
    版本紀錄：
+   v1.5.72 - App v2.6.216：NOVA_APP_VERSION 2.6.216、NOVA_CHANGELOG 一筆（修正在 nova-pbudget.js v1.0.3-android.1、nova-ideas.js v1.1.1-android.1）。這個檔只改版本號。
    v1.5.71 - App v2.6.215：拿掉「🌙 黑夜2」（使用者要求去除）：applyTheme 不再掛 html.theme-n2、novaSyncSystemBars 拿掉黑夜2 底色、updateThemeButtons 拿掉 #theme-btn-n2、
             舊版主題選單拿掉 dark2 選項；之前選了黑夜2（本機或雲端同步來的 'dark2'）一律當成黑夜。NOVA_APP_VERSION 2.6.215、NOVA_CHANGELOG 一筆。
    v1.5.70 - App v2.6.214：NOVA_APP_VERSION 2.6.214、NOVA_CHANGELOG 一筆。這個檔只改版本號；程式在 nova-imagegen.js v1.3.0（編輯圖片）、nova-failover.js v1.1.0-android.1（備援加 OpenAI）、
@@ -331,10 +332,13 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.215';
+        const NOVA_APP_VERSION = '2.6.216';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.216', date: '2026-12-22', notes: [
+                '修正「💡 主動建議」常出現「⚠️ 模型回的不是 JSON」：模型回到一半被輸出上限切斷。上限加大，被切斷時會救回已寫完的建議，一條都沒有才放大上限重試一次。'
+            ] },
             { v: '2.6.215', date: '2026-12-22', notes: [
                 '介面外觀改回上一版：拿掉白晝文字對比自動修正、白晝補丁、設定頁說明收成 ⓘ（說明恢復直接顯示）。',
                 '拿掉「🌙 黑夜2」主題；之前選黑夜2 的會自動改成黑夜。主題卡片恢復三欄。',

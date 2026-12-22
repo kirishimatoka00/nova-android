@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-ideas.js（Android）— 💡 主動建議＋「提過一次就記下」
-   目前版本：v1.1.0-android.1（概念對標 Meta Muse 的主動建議；手機自己跑，不靠電腦或雲端）
-   最後更新：2026-12-21
+   目前版本：v1.1.1-android.1（概念對標 Meta Muse 的主動建議；手機自己跑，不靠電腦或雲端）
+   最後更新：2026-12-22
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.1.1-android.1 (2026-12-22) App v2.6.216。產生主動建議時模型的輸出上限 2048 → 4096 tokens（思考也算在裡面，2048 會把 JSON 切斷，出現「⚠️ 模型回的不是 JSON」）；
+            解析與救回被切斷的 JSON 在 nova-pbudget.js v1.0.3-android.1。
    v1.1.0-android.1 (2026-12-21) App v2.6.208。跨裝置同步（搭配新檔 nova-pro-sync.js v1.0.0；電腦版 nova-ideas.js v1.0.0 同步更新）：
             建議清單、候選、回饋經 Google Drive 的 NOVA_Proactive_Sync.json 跟電腦版同步——每條建議多記 upd（最後更新）、dev／devName（哪一台）、by（誰處理）；
             在任一台按過的建議，另一台顯示已處理；候選兩邊合起來用；同一天另一台已經產生過建議，這台就不再自動產生（手動照樣可以）。
@@ -31,7 +33,7 @@
 (function (W) {
     'use strict';
     if (W.NovaIdeas) return;
-    var VERSION = '1.1.0-android.1';
+    var VERSION = '1.1.1-android.1';
     var PS = function () { return W.NovaProSync || null; };
     var me = function () { try { return PS() ? PS().dev() : { id: '', name: '' }; } catch (e) { return { id: '', name: '' }; } };
     var psTouch = function () { try { if (PS()) PS().touch(); } catch (e) { /* */ } };
@@ -161,7 +163,7 @@
             var o = { now: now, max: c.max, cands: cs, todos: todos(now), events: await events(), profile: profile(), recent: recentUser(), fb: feedback() };
             var P = W.NovaProactiveBudget;
             if (!P) throw new Error('nova-pbudget.js 沒有載入');
-            var r = await P.llm(buildPrompt(o), { feature: 'ideas', json: true, maxOut: 2048, manual: !!manual });
+            var r = await P.llm(buildPrompt(o), { feature: 'ideas', json: true, maxOut: 4096, manual: !!manual });
             var ideas = (r.data && Array.isArray(r.data.ideas) ? r.data.ideas : []).filter(function (x) { return x && x.title && x.action; }).slice(0, c.max);
             lsSet(K_LAST, { at: Date.now(), day: P._dayKey(now), n: ideas.length, tokens: r.tokens, manual: !!manual });
             if (!ideas.length) { if (manual) toast('💡 目前沒有值得主動提的事'); renderSettings(); return { ok: true, n: 0 }; }

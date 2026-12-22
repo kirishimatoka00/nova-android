@@ -1,9 +1,14 @@
 /* ═══════════════════════════════════════════════════════════
    nova-pbudget.js（Android）— 主動功能的總開關、安靜時段、每天 token 用量上限與共用的模型呼叫
-   目前版本：v1.0.2-android.1
-   最後更新：2026-12-21
+   目前版本：v1.0.3-android.1
+   最後更新：2026-12-22
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.0.3-android.1 (2026-12-22) App v2.6.216。修正「💡 主動建議」出現「⚠️ 模型回的不是 JSON」：模型其實有回 JSON，只是寫到一半被輸出上限切斷
+            （Gemini 的思考也算在 maxOutputTokens 裡，2048 不夠用），整段解析失敗就整次作廢。
+            現在 llm(…json) 改成：① 先去掉 ``` 包裝、只取第一個 { 或 [ 到最後一個 } 或 ] 之間；② 還是解析不了，就把被切斷的尾巴退回到最後一個完整的項目、自動補上結尾括號
+            （例如 3 條建議只寫完 2 條，就用那 2 條）；③ 若模型回報是因為輸出上限被切斷（finishReason MAX_TOKENS）且連一條都救不回來，用兩倍上限（最多 8192）再試一次，
+            重試一樣受每天 token 上限管制；④ 真的失敗時，錯誤訊息會註明「回到一半被切斷」。
    v1.0.2-android.1 (2026-12-21) App v2.6.207。更正 v1.0.1-android.1 的說法：--nv-input 在 nova-ui.css（黑夜 #0f141c、白晝 #ffffff）與 nova-ag-theme.css（#ffffff）都有定義，
             當時改成 --nv-card 不必要。輸入框改回 --nv-input，底部小視窗維持 --nv-card。
             設定頁卡片裡的輸入框本來就被 nova-ui.css 的 #settings-modal .ns-sec-body 規則統一成 --nv-card（!important），兩種寫法畫面上一樣；這個檔只有設定卡片裡的輸入框，改回 --nv-input 只是讓寫法與其他檔一致，畫面不變。
@@ -27,7 +32,7 @@
 (function (W) {
     'use strict';
     if (W.NovaProactiveBudget) return;
-    var VERSION = '1.0.2-android.1';
+    var VERSION = '1.0.3-android.1';
     var FEATS = { ideas: '主動建議', goals: '長期目標', triggers: '情境觸發' };
     var DEF_CAP = { total: 300000, ideas: 60000, goals: 200000, triggers: 40000 };
     var ls = function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
@@ -71,6 +76,28 @@
         var j = await r.json().catch(function () { return {}; });
         return { status: r.status, j: j };
     }
+    // v1.0.3：解析模型回的 JSON；寫到一半被切斷時退回到最後一個完整的項目再補上結尾括號
+    function parseJson(text) {
+        var t = String(text || '').replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
+        var a = t.search(/[\[{]/); if (a < 0) throw new Error('no json');
+        t = t.slice(a);
+        try { return JSON.parse(t); } catch (e) { /* 往下試 */ }
+        var b = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']'));
+        if (b > 0) { try { return JSON.parse(t.slice(0, b + 1)); } catch (e) { /* 往下試 */ } }
+        // 掃一遍：記下每個「值剛結束」的位置，從後面往前試，補上當時還沒關的括號
+        var stack = [], inStr = false, esc = false, cuts = [];
+        for (var i = 0; i < t.length; i++) {
+            var ch = t[i];
+            if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+            if (ch === '"') { inStr = true; continue; }
+            if (ch === '{' || ch === '[') stack.push(ch === '{' ? '}' : ']');
+            else if (ch === '}' || ch === ']') { stack.pop(); if (stack.length) cuts.push({ i: i, close: stack.slice().reverse().join('') }); }
+        }
+        for (var k = cuts.length - 1; k >= 0 && k >= cuts.length - 40; k--) {
+            try { var v = JSON.parse(t.slice(0, cuts[k].i + 1) + cuts[k].close); v && typeof v === 'object' && Object.defineProperty(v, '_salvaged', { value: true }); return v; } catch (e) { /* 再往前 */ }
+        }
+        throw new Error('bad json');
+    }
     async function llm(prompt, o) {
         o = o || {};
         var feat = o.feature || 'ideas', k = key();
@@ -86,7 +113,15 @@
         var c = r.j.candidates && r.j.candidates[0], text = ((c && c.content && c.content.parts) || []).filter(function (p) { return p.text && !p.thought; }).map(function (p) { return p.text; }).join('');
         var used = (r.j.usageMetadata && (+r.j.usageMetadata.totalTokenCount || 0)) || Math.ceil((String(prompt).length + text.length) / 1.6);
         add(feat, used, !(r.j.usageMetadata && r.j.usageMetadata.totalTokenCount));
-        if (o.json) { try { return { data: JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, '')), text: text, tokens: used, model: m }; } catch (e) { throw new Error('模型回的不是 JSON：' + text.slice(0, 120)); } }
+        if (o.json) {
+            var cut = c && c.finishReason === 'MAX_TOKENS';
+            try { var d = parseJson(text); return { data: d, text: text, tokens: used, model: m, truncated: cut || !!(d && d._salvaged) }; } catch (e) { /* 往下 */ }
+            var mo = o.maxOut || 2048;
+            if (cut && !o._retried && mo < 8192) {   // 被輸出上限切斷、一條都救不回來 → 放大上限重試一次
+                return llm(prompt, Object.assign({}, o, { maxOut: Math.min(8192, mo * 2), _retried: true }));
+            }
+            throw new Error((cut ? '模型回到一半被切斷（輸出上限）：' : '模型回的不是 JSON：') + text.slice(0, 120));
+        }
         return { text: text, tokens: used, model: m };
     }
 
@@ -120,6 +155,6 @@
         var box = document.createElement('div'); box.id = 'nova-proactive-budget-box'; box.className = 'space-y-2';
         host.appendChild(box); renderSettings(); return true;
     }
-    W.NovaProactiveBudget = { VERSION: VERSION, FEATS: FEATS, on: on, quiet: quiet, inQuiet: inQuiet, caps: caps, usage: usageAll, today: today, allow: allow, add: add, llm: llm, model: model, renderSettings: renderSettings, mount: mount, _dayKey: dayKey };
+    W.NovaProactiveBudget = { VERSION: VERSION, FEATS: FEATS, on: on, quiet: quiet, inQuiet: inQuiet, caps: caps, usage: usageAll, today: today, allow: allow, add: add, llm: llm, _parseJson: parseJson, model: model, renderSettings: renderSettings, mount: mount, _dayKey: dayKey };
     var n = 0; (function boot() { if (mount() || ++n > 60) return; setTimeout(boot, 500); })();
 })(window);
