@@ -1,9 +1,12 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.69
+   目前版本：v1.5.70
    最後更新：2026-12-21
 
    版本紀錄：
+   v1.5.70 - App v2.6.214：NOVA_APP_VERSION 2.6.214、NOVA_CHANGELOG 一筆。這個檔只改版本號；程式在 nova-imagegen.js v1.3.0（編輯圖片）、nova-failover.js v1.1.0-android.1（備援加 OpenAI）、
+            nova-thoughts.js v1.0.5（思考模型補 GPT-4o mini）、nova-desk.js v1.3.3-android.1（通知對話三鈕小圖示）、新檔 nova-light-fix.css／nova-light-contrast.js（白晝對比修正）、
+            新檔 nova-ns-info.js（設定頁長說明收成 ⓘ），皆移植自 nova-desktop。
    v1.5.69 - App v2.6.213：新增第四種主題「🌙 黑夜2」（theme === 'dark2'，深夜玻璃；設計畫布方案 A）。applyTheme 套用時掛上 html.theme-n2（不掛 theme-light，
             全站照黑夜判斷，配色由新檔 nova-n2-theme.css v1.0.0 覆寫）；novaSyncSystemBars 黑夜2 的狀態列／導覽列用 #0b0d14（樣式表還沒載完時也是）；
             updateThemeButtons 多 #theme-btn-n2；舊版主題選單多一個選項。NOVA_APP_VERSION 2.6.213、NOVA_CHANGELOG 一筆。
@@ -326,10 +329,17 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.213';
+        const NOVA_APP_VERSION = '2.6.214';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.214', date: '2026-12-22', notes: [
+                '生圖多了「✏️ 編輯圖片」：選一張圖，用一句話叫 AI 改（換背景、移除路人、改顏色、加文字…），可以連續改、回到任一版、對比改前改後。',
+                '模型備援加入 OpenAI：OpenAI 也能加備用金鑰、當備援對象，三家順序可任意排列。AI 思考的模型清單補上 GPT-4o mini。',
+                '通知對話輸入框上方的三個按鈕改成小圖示（看板、檢查、分串），拿掉下面那行說明。',
+                '白晝模式：看不清楚的字自動調深，勾選框統一藍底白勾（白晝2 保留原本樣子）。',
+                '設定頁較長的說明收進 ⓘ，點了才顯示；不喜歡可在 設定 › 一般與外觀 › 外觀與主題 最下面關掉。'
+            ] },
             { v: '2.6.213', date: '2026-12-22', notes: [
                 '新主題「🌙 黑夜2」（深夜玻璃）：設定 › 一般與外觀 選擇。近黑偏藍的底、左上一團靛紫柔光；你的訊息是靛紫漸層，NOVA 的回覆是半透明玻璃框，輸入框是一整塊半透明大圓角框。',
                 '黑夜2 的主介面按鈕（頂列、清空對話、輸入列的各個按鈕、對話泡泡上的動作按鈕）都沒有框和底色，只留圖示，跟黑夜一樣。',

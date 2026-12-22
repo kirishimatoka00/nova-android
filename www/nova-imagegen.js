@@ -1,7 +1,17 @@
 /* ═════════════════════════════════════════════════════════════════
    nova-imagegen.js — NOVA Android「生圖模式」（跟 index.html 放同一個資料夾 www/）
-   版本：v1.2.0
+   版本：v1.3.0
    版本紀錄：
+   v1.3.0 - App v2.6.214。新增「✏️ 編輯圖片」（移植自 nova-desktop nova-imagegen.js v1.2.0；使用者要求：生圖功能要能讀入圖片，並用一句話讓 AI 編輯圖片）：
+            ① 生圖畫面最上面多「✨ 生成／✏️ 編輯圖片」切換。編輯模式：要編輯的圖片（「選擇圖片」從相簿／檔案挑；或從生成結果按「✏️ 編輯」；
+               或從「最近生成」點一張帶進來；最大邊 2048 送出）、要怎麼改（一句話，下面有常用快速指令可點）、附加參考圖（選填，第一張永遠是要編輯的圖）、
+               模型（Gemini 全系列／Grok Imagine，Grok 一次只吃編輯圖本身）、比例預設「維持原圖比例」、解析度、一次出幾個版本（1～4）。
+            ② 連續編輯：結果按「以此繼續改」就變成新的底圖，上方有版本列（原圖 → 第 1 次 → 第 2 次…），點任何一版都能回到那一版重新改；
+               結果卡多「⇆ 對比」切換看改前／改後；「存這一版」把目前的底圖存下來。
+            ③ 編輯結果跟生成結果一樣：儲存、送到對話、存進「最近生成」（描述前面標 ✏️，Drive 備份與跨裝置同步照舊；檔名 NOVA_EDIT_…）。
+            ④ 生成模式沒有改；兩個模式的描述草稿分開記（nova_imggen_edit_draft）。
+            【手機版調整】版面維持手機單欄（結果在最上面）；拿掉電腦版的 Ctrl+V／拖曳說明；「最近生成」帶圖進來時，本機檔不在就從 Drive 抓回。
+            【限制】Gemini／Grok 是整張重新生成，不是逐像素修改，改動外的地方仍可能有細微差異；人臉、文字等可能被安全審查擋下；沒有在真實金鑰上實測。
    v1.2.0 - App v2.6.118。a. 生圖歷史（最近生成）完整備份：每張生成的圖片自動上傳到 Google Drive「NOVA 圖片」資料夾，歷史清單（提示詞、模型、比例…）
             經 NovaDataSync 以 NOVA_ImageGen_Sync.json 同步；重新安裝 App 並連上 Google 後，歷史清單會回來，縮圖需要時從 Drive 補抓回本機。
             歷史上限由 24 張放寬到 300 張，縮圖改為捲到才載入。b. 最近生成可手動刪除：右上「管理」→ 點選圖片 → 刪除（可全選／清空）；
@@ -68,7 +78,11 @@
     function styleOf(id) { for (var i = 0; i < STYLES.length; i++) if (STYLES[i].id === id) return STYLES[i]; return STYLES[0]; }
 
     /* ───────── 狀態 ───────── */
-    var P = { model: 'gemini-nano-banana-2.1', ratio: '1:1', size: '1K', style: 'auto', count: 1, prompt: '', refs: [], results: [], busy: false, open: false, viewer: null, histOpen: false };
+    var P = { model: 'gemini-nano-banana-2.1', ratio: '1:1', size: '1K', style: 'auto', count: 1, prompt: '', refs: [], results: [], busy: false, open: false, viewer: null, histOpen: false,
+        mode: 'gen', vers: [], vIdx: -1, editPrompt: '', eRatio: 'keep', fileFor: 'ref' };   // ★ v1.3.0：mode gen／edit；vers＝編輯版本鏈（[0] 是原圖）
+    var EDIT_DRAFT_KEY = 'nova_imggen_edit_draft';
+    var QUICK = ['移除背景，改成純白背景', '把背景換成', '移除畫面中的', '改成夜晚的氛圍', '提高畫質、讓細節更清楚', '移除圖片上的文字', '改成動漫風格', '把顏色改成', '加上文字「」'];
+    function base() { return P.vers[P.vIdx] || null; }
     var root = null;
 
     function loadPrefs() {
@@ -76,14 +90,17 @@
             var o = JSON.parse(lsGet(PREF_KEY, '{}')) || {};
             if (o.model) P.model = o.model; if (o.ratio) P.ratio = o.ratio; if (o.size) P.size = o.size;
             if (o.style) P.style = o.style; if (o.count) P.count = Math.max(1, Math.min(4, +o.count || 1));
+            if (o.mode === 'edit') P.mode = 'edit'; if (o.eRatio) P.eRatio = o.eRatio;
         } catch (e) { /* ignore */ }
         P.prompt = lsGet(DRAFT_KEY, '');
+        P.editPrompt = lsGet(EDIT_DRAFT_KEY, '');
         clamp();
     }
-    function savePrefs() { lsSet(PREF_KEY, JSON.stringify({ model: P.model, ratio: P.ratio, size: P.size, style: P.style, count: P.count })); }
+    function savePrefs() { lsSet(PREF_KEY, JSON.stringify({ model: P.model, ratio: P.ratio, size: P.size, style: P.style, count: P.count, mode: P.mode, eRatio: P.eRatio })); }
     function clamp() {
         var m = modelOf(P.model); P.model = m.id;
         if (m.ratios.indexOf(P.ratio) < 0) P.ratio = '1:1';
+        if (P.eRatio !== 'keep' && m.ratios.indexOf(P.eRatio) < 0) P.eRatio = 'keep';
         if (m.sizes.indexOf(P.size) < 0) P.size = m.sizes.indexOf('1K') >= 0 ? '1K' : m.sizes[0];
     }
 
@@ -175,6 +192,19 @@
         '#nig-root .nig-hg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:0 12px calc(env(safe-area-inset-bottom,0px) + 14px);overflow-y:auto}' +
         '#nig-root .nig-ht{aspect-ratio:1;border-radius:12px;overflow:hidden;background:var(--nv-card-2,#1e293b);border:1px solid var(--nv-line,#1e293b);cursor:pointer}' +
         '#nig-root .nig-ht img{width:100%;height:100%;object-fit:cover;display:block}' +
+        '#nig-root .nig-base{position:relative;border-radius:14px;overflow:hidden;background:var(--nv-card-2,#1e293b);display:flex;align-items:center;justify-content:center;min-height:160px}' +
+        '#nig-root .nig-base img{display:block;max-width:100%;max-height:360px;object-fit:contain;cursor:zoom-in}' +
+        'html:root body #nig-root .nig-pick{width:100%;min-height:150px;border-radius:14px;border:1.5px dashed var(--nv-line-strong,#334155) !important;background:transparent !important;color:var(--nv-muted,#94a3b8) !important;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:13px;cursor:pointer}' +
+        'html:root body #nig-root .nig-pick i{font-size:30px}' +
+        '#nig-root .nig-vers{display:flex;gap:6px;overflow-x:auto;padding:8px 2px 2px;scrollbar-width:none}' +
+        '#nig-root .nig-vers::-webkit-scrollbar{display:none}' +
+        '#nig-root .nig-ver{flex:0 0 auto;width:58px;cursor:pointer;text-align:center;font-size:10.5px;color:var(--nv-muted,#94a3b8)}' +
+        '#nig-root .nig-ver img{width:58px;height:58px;object-fit:cover;border-radius:9px;border:2px solid transparent;display:block;margin-bottom:2px}' +
+        '#nig-root .nig-ver.on img{border-color:var(--nv-accent,#3b82f6)}#nig-root .nig-ver.on{color:var(--nv-accent-text,#60a5fa);font-weight:700}' +
+        '#nig-root .nig-bact{display:flex;gap:6px;margin-top:8px}' +
+        'html:root body #nig-root .nig-bact button{flex:1;min-height:34px;border-radius:10px;border:1px solid var(--nv-line-strong,#334155) !important;background:transparent !important;color:var(--nv-text-2,#cbd5e1) !important;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px}' +
+        'html:root body #nig-root .nig-qk{flex:0 0 auto;min-height:32px;padding:0 11px;border-radius:999px;border:1px solid var(--nv-line-strong,#334155) !important;background:var(--nv-card-2,#1e293b) !important;color:var(--nv-text-2,#cbd5e1) !important;font-size:12px;cursor:pointer;white-space:nowrap}' +
+        '#nig-root .nig-qks{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}' +
         '#nig-root .nig-ht{position:relative}' +
         '#nig-root .nig-ht.sel{outline:2px solid var(--nv-accent,#3b82f6);outline-offset:-2px}' +
         '#nig-root .nig-chk{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.5);border:2px solid #fff;color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px}' +
@@ -199,6 +229,10 @@
     }
     function summary() {
         var m = modelOf(P.model), d = dims(m, P.size, P.ratio), st = styleOf(P.style);
+        if (P.mode === 'edit') {
+            var b = base();
+            return '<b>✏️ ' + esc(m.name + (P.count > 1 ? ' ×' + P.count : '')) + '</b>' + esc((b ? (P.vIdx === 0 ? '原圖' : '第 ' + P.vIdx + ' 次修改') : '還沒選圖片') + ' · ' + (P.eRatio === 'keep' ? '維持原圖比例' : P.eRatio) + (m.sizes.length > 1 && m.prov === 'gemini' ? ' · ' + SIZE_LABEL[P.size] : ''));
+        }
         var line1 = m.name + (P.count > 1 ? ' ×' + P.count : '');
         var size = m.sizes.length > 1 || m.cfg === 'size' ? SIZE_LABEL[P.size] + ' · ' : '';
         return '<b>' + esc(line1) + '</b>' + esc(P.ratio + ' · ' + size + '約 ' + d[0] + '×' + d[1] + (P.style !== 'auto' ? ' · ' + st.n : ''));
@@ -208,22 +242,64 @@
         var h = '<div class="nig-res ' + (P.results.length === 1 ? 'c1' : 'cN') + '">';
         P.results.forEach(function (r, i) {
             h += '<div class="nig-img">';
-            if (r.state === 'busy') h += '<div class="nig-ph" style="aspect-ratio:' + P.ratio.replace(':', '/') + '">生成中…</div>';
-            else if (r.state === 'err') h += '<div class="nig-ph err" style="aspect-ratio:' + P.ratio.replace(':', '/') + '"><span>⚠️ ' + esc(r.msg) + '</span></div>';
+            var ar = r.ar || P.ratio.replace(':', '/');
+            if (r.state === 'busy') h += '<div class="nig-ph" style="aspect-ratio:' + ar + '">' + (r.edit ? '編輯中…' : '生成中…') + '</div>';
+            else if (r.state === 'err') h += '<div class="nig-ph err" style="aspect-ratio:' + ar + '"><span>⚠️ ' + esc(r.msg) + '</span></div>';
             else {
-                h += '<img src="' + r.dataUri + '" alt="" data-act="view" data-i="' + i + '">' +
+                h += '<img src="' + (r.cmp && r.before ? r.before : r.dataUri) + '" alt="" data-act="view" data-i="' + i + '">' +
+                    (r.cmp ? '<div style="position:absolute;top:8px;left:8px;padding:2px 8px;border-radius:999px;background:rgba(0,0,0,.6);color:#fff;font-size:11px">改前</div>' : '') +
                     '<div class="nig-acts nv-keep">' +
                     '<button class="nv-keep" data-act="save" data-i="' + i + '"><i class="ph-bold ph-download-simple"></i>儲存</button>' +
                     '<button class="nv-keep" data-act="chat" data-i="' + i + '"><i class="ph-bold ph-chat-circle"></i>送對話</button>' +
-                    '<button class="nv-keep" data-act="asref" data-i="' + i + '"><i class="ph-bold ph-image-square"></i>當參考</button></div>';
+                    (r.edit ? '<button class="nv-keep" data-act="cmp" data-i="' + i + '"><i class="ph-bold ph-arrows-left-right"></i>' + (r.cmp ? '看改後' : '對比') + '</button>'
+                        + '<button class="nv-keep" data-act="cont" data-i="' + i + '"><i class="ph-bold ph-pencil-simple"></i>以此繼續改</button></div>'
+                        : '<button class="nv-keep" data-act="asref" data-i="' + i + '"><i class="ph-bold ph-image-square"></i>當參考</button>'
+                        + '<button class="nv-keep" data-act="toedit" data-i="' + i + '"><i class="ph-bold ph-pencil-simple"></i>編輯</button></div>');
             }
             h += '</div>';
         });
         return h + '</div>';
     }
+    function modeSeg() {
+        return '<div class="nig-seg"><button class="nv-keep' + (P.mode === 'gen' ? ' on' : '') + '" data-act="mode" data-v="gen">✨ 生成</button>'
+            + '<button class="nv-keep' + (P.mode === 'edit' ? ' on' : '') + '" data-act="mode" data-v="edit">✏️ 編輯圖片</button></div>';
+    }
+    function editBody() {   // ★ v1.3.0
+        var m = modelOf(P.model), b = base(), h = '';
+        h += '<div id="nig-results">' + resultsHtml() + '</div>' + modeSeg();
+        h += '<div class="nig-card"><div class="nig-lb">要編輯的圖片<em>' + (b ? (P.vIdx === 0 ? '原圖' : '第 ' + P.vIdx + ' 次修改') : '選一張圖片') + '</em></div>';
+        if (!b) h += '<button class="nig-pick nv-keep" data-act="pickbase"><i class="ph-bold ph-image"></i>選擇圖片<span style="font-size:11.5px;opacity:.8">從相簿或檔案挑一張，或按右上 🕘 從「最近生成」挑</span></button>';
+        else {
+            h += '<div class="nig-base"><img src="' + b.dataUri + '" alt="" data-act="bview"></div>';
+            if (P.vers.length > 1) h += '<div class="nig-vers">' + P.vers.map(function (v, i) { return '<div class="nig-ver' + (i === P.vIdx ? ' on' : '') + '" data-act="ver" data-i="' + i + '" title="' + esc(v.instr || '原圖') + '"><img src="' + v.dataUri + '" alt="">' + (i === 0 ? '原圖' : '第 ' + i + ' 次') + '</div>'; }).join('') + '</div>';
+            h += '<div class="nig-bact"><button class="nv-keep" data-act="pickbase"><i class="ph-bold ph-swap"></i>換一張</button><button class="nv-keep" data-act="hist"><i class="ph-bold ph-clock-counter-clockwise"></i>從最近生成挑</button><button class="nv-keep" data-act="bsave"><i class="ph-bold ph-download-simple"></i>存這一版</button></div>';
+        }
+        h += '</div>';
+        h += '<div class="nig-card"><div class="nig-lb">要怎麼改<em id="nig-cc">' + P.editPrompt.length + ' 字</em></div>' +
+            '<textarea id="nig-ta" class="nig-ta" placeholder="用一句話說要怎麼改，例如：&#10;把背景換成海邊夕陽、移除左邊的路人、把衣服改成紅色、加上標題文字「夏日特賣」">' + esc(P.editPrompt) + '</textarea>' +
+            '<div class="nig-qks">' + QUICK.map(function (q) { return '<button class="nig-qk nv-keep" data-act="quick" data-v="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>' +
+            '<div class="nig-hint">只會改你說的地方，其他（構圖、人物長相、光線、風格）盡量保持原樣。</div></div>';
+        var maxExtra = m.prov === 'grok' ? 0 : Math.max(0, m.maxRef - 1);
+        if (maxExtra) {
+            h += '<div class="nig-card"><div class="nig-lb">附加參考圖（選填）<em>' + P.refs.length + ' / ' + maxExtra + '</em></div><div class="nig-refs">';
+            P.refs.slice(0, maxExtra).forEach(function (r, i) { h += '<div class="nig-ref"><img src="' + r.dataUri + '" alt=""><button class="nv-keep" data-act="rmref" data-i="' + i + '" aria-label="移除">✕</button></div>'; });
+            if (P.refs.length < maxExtra) h += '<button class="nig-add nv-keep" data-act="addref"><i class="ph-bold ph-plus"></i>新增</button>';
+            h += '</div><div class="nig-hint">例如「把這件衣服換到他身上」「用這張的配色」——要編輯的圖固定是第 1 張。</div></div>';
+        }
+        var opts = function (arr, cur) { return arr.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join(''); };
+        var mg = '<optgroup label="Gemini">' + opts(MODELS.filter(function (x) { return x.prov === 'gemini'; }).map(function (x) { return [x.id, x.name]; }), P.model) + '</optgroup>' +
+                 '<optgroup label="Grok">' + opts(MODELS.filter(function (x) { return x.prov === 'grok'; }).map(function (x) { return [x.id, x.name]; }), P.model) + '</optgroup>';
+        var sel = function (key, label, inner, hint) { return '<label class="nig-f"><span class="nig-fl">' + label + '</span><span class="nig-sw"><select class="nig-sel nv-keep" data-sel="' + key + '">' + inner + '</select><i class="ph-bold ph-caret-down"></i></span>' + (hint ? '<div class="nig-hint">' + hint + '</div>' : '') + '</label>'; };
+        h += '<div class="nig-card">' + sel('model', '編輯用模型', mg, esc(m.desc) + (m.prov === 'grok' ? '；Grok 只用要編輯的那張圖，輸出沿用原圖比例' : '')) +
+            '<div class="nig-two">' + sel('eratio', '圖片比例', '<option value="keep"' + (P.eRatio === 'keep' ? ' selected' : '') + '>維持原圖比例</option>' + opts(m.ratios.map(function (r) { return [r, r]; }), P.eRatio)) +
+            (m.prov === 'gemini' && m.sizes.length > 1 ? sel('size', '解析度', opts(m.sizes.map(function (z) { return [z, SIZE_LABEL[z]]; }), P.size)) : '<span></span>') + '</div>' +
+            sel('count', '一次出幾個版本', opts([1, 2, 3, 4].map(function (n) { return [String(n), n + ' 個']; }), String(P.count))) + '</div>';
+        return h;
+    }
     function body() {
+        if (P.mode === 'edit') return editBody();
         var m = modelOf(P.model), h = '';
-        h += '<div id="nig-results">' + resultsHtml() + '</div>';
+        h += '<div id="nig-results">' + resultsHtml() + '</div>' + modeSeg();
 
         // a. 描述
         h += '<div class="nig-card"><div class="nig-lb">圖片描述<em id="nig-cc">' + P.prompt.length + ' 字</em></div>' +
@@ -254,36 +330,40 @@
     }
     function shell() {
         return '<div class="nig-top"><button class="nig-ib nv-keep" data-act="close" aria-label="關閉"><i class="ph-bold ph-x"></i></button>' +
-            '<div class="nig-title">生圖模式<small>Gemini · Grok</small></div>' +
+            '<div class="nig-title">生圖模式<small>生成 · 編輯 · Gemini · Grok</small></div>' +
             '<button class="nig-ib nv-keep" data-act="hist" aria-label="歷史紀錄"><i class="ph-bold ph-clock-counter-clockwise"></i></button></div>' +
             '<div class="nig-scroll" id="nig-scroll"></div>' +
             '<div class="nig-bar"><div class="nig-sum" id="nig-sum"></div><button class="nig-go nv-keep" id="nig-go" data-act="go"></button></div>' +
             '<input type="file" id="nig-file" accept="image/*" multiple style="display:none">' +
             '<div id="nig-layer"></div>';
     }
-    function goLabel() { return P.busy ? '生成中…' : (P.results.length ? '<i class="ph-bold ph-arrows-clockwise"></i>再生成' : '<i class="ph-bold ph-sparkle"></i>生成'); }
+    function goLabel() {
+        if (P.mode === 'edit') return P.busy ? '編輯中…' : '<i class="ph-bold ph-magic-wand"></i>' + (P.results.length ? '再改一次' : '開始編輯');
+        return P.busy ? '生成中…' : (P.results.length ? '<i class="ph-bold ph-arrows-clockwise"></i>再生成' : '<i class="ph-bold ph-sparkle"></i>生成');
+    }
+    function taVal() { var ta = D.getElementById('nig-ta'); if (!ta) return; if (P.mode === 'edit') P.editPrompt = ta.value; else P.prompt = ta.value; }
     function render() {
         if (!root) return;
         var sc = D.getElementById('nig-scroll'), top = sc ? sc.scrollTop : 0, ta = D.getElementById('nig-ta');
-        if (ta) P.prompt = ta.value;
+        if (ta) taVal();
         sc.innerHTML = body();
         sc.scrollTop = top;
         D.getElementById('nig-sum').innerHTML = summary();
         var go = D.getElementById('nig-go'); go.innerHTML = goLabel(); go.disabled = P.busy;
         ta = D.getElementById('nig-ta');
-        if (ta) { autosize(ta); ta.addEventListener('input', function () { P.prompt = ta.value; lsSet(DRAFT_KEY, P.prompt); var c = D.getElementById('nig-cc'); if (c) c.textContent = P.prompt.length + ' 字'; autosize(ta); }); }
+        if (ta) { autosize(ta); ta.addEventListener('input', function () { taVal(); var v = P.mode === 'edit' ? P.editPrompt : P.prompt; lsSet(P.mode === 'edit' ? EDIT_DRAFT_KEY : DRAFT_KEY, v); var c = D.getElementById('nig-cc'); if (c) c.textContent = v.length + ' 字'; autosize(ta); }); }
     }
     function autosize(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(240, Math.max(112, ta.scrollHeight)) + 'px'; }
 
     /* ───────── 參考圖 ───────── */
-    function readRef(file) {
+    function readRef(file, maxSide) {
         return new Promise(function (resolve) {
             var fr = new FileReader();
             fr.onload = function () {
                 var img = new Image();
                 img.onload = function () {
                     try {
-                        var max = 1536, w = img.width, h = img.height, k = Math.min(1, max / Math.max(w, h));
+                        var max = maxSide || 1536, w = img.width, h = img.height, k = Math.min(1, max / Math.max(w, h));
                         var c = D.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
                         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
                         resolve({ dataUri: c.toDataURL('image/jpeg', 0.9), name: file.name });
@@ -296,8 +376,26 @@
             fr.readAsDataURL(file);
         });
     }
+    async function setBaseFile(file) {   // ★ v1.3.0：讀入要編輯的圖片
+        var r = await readRef(file, 2048); if (!r) { toast('讀不到這張圖片'); return; }
+        setBase(r.dataUri, r.name);
+    }
+    function setBase(dataUri, name) {
+        P.vers = [{ dataUri: dataUri, name: name || 'image', instr: '' }]; P.vIdx = 0; P.results = [];
+        P.mode = 'edit'; savePrefs(); render();
+        var ta = D.getElementById('nig-ta'); if (ta) ta.focus();
+    }
     async function addFiles(files) {
+        if (P.mode === 'edit' && (!base() || P.fileFor === 'base')) {
+            P.fileFor = 'ref';
+            var imgs = Array.prototype.filter.call(files, function (f) { return /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name || ''); });
+            if (!imgs.length) { toast('請選擇圖片檔'); return; }
+            await setBaseFile(imgs[0]);
+            if (imgs.length > 1) await addFiles(imgs.slice(1));
+            return;
+        }
         var m = modelOf(P.model), left = m.maxRef - P.refs.length;
+        if (P.mode === 'edit') left = (m.prov === 'grok' ? 0 : m.maxRef - 1) - P.refs.length;
         if (left <= 0) { toast('此模型最多 ' + m.maxRef + ' 張參考圖'); return; }
         var list = Array.prototype.slice.call(files).slice(0, left);
         if (files.length > left) toast('此模型最多 ' + m.maxRef + ' 張參考圖，多的已略過');
@@ -328,15 +426,32 @@
         var d = r.data; var m = d && d.error && (d.error.message || d.error) || (d && d.message) || r.text || ('HTTP ' + r.status);
         return String(typeof m === 'string' ? m : JSON.stringify(m)).slice(0, 220);
     }
-    async function genGemini(m, key) {
+    function genJob(m) {   // ★ v1.3.0：生成與編輯共用的請求內容
+        if (P.mode !== 'edit') return { imgs: P.refs.slice(0, m.maxRef).map(function (r) { return r.dataUri; }), ratio: P.ratio, size: P.size, prompt: function (hint) { return buildPrompt(m, hint); } };
+        var b = base(), extra = m.prov === 'grok' ? [] : P.refs.slice(0, Math.max(0, m.maxRef - 1)).map(function (r) { return r.dataUri; });
+        var instr = P.editPrompt.trim(), ratio = P.eRatio === 'keep' ? null : P.eRatio;
+        return {
+            imgs: [b.dataUri].concat(extra), ratio: ratio, size: P.size, edit: true,
+            prompt: function (hint) {
+                if (m.prov === 'grok') return instr + '\n\nKeep everything not mentioned unchanged.';
+                return 'Edit the FIRST attached image according to the instruction below. Return the edited image.\n'
+                    + 'Change only what the instruction asks for; keep everything else the same as the original: composition, framing, subjects and their identity/faces, pose, lighting, colors, style, text and details.'
+                    + (extra.length ? '\nThe other attached image(s) are references for the edit (e.g. an object, outfit, color palette or style to use).' : '')
+                    + (ratio ? (hint ? '\nOutput the image in a ' + ratio + ' aspect ratio (extend or crop the scene naturally).' : '') : '\nKeep the original aspect ratio and resolution proportions.')
+                    + '\nThe instruction may be written in Chinese. Any text to be rendered in the image must be reproduced exactly as given.\n\nInstruction: ' + instr;
+            }
+        };
+    }
+    async function genGemini(m, key, job) {
         var parts = [];
-        P.refs.slice(0, m.maxRef).forEach(function (r) { var p = dataUriParts(r.dataUri); if (p) parts.push({ inlineData: { mimeType: p.mime, data: p.data } }); });
-        var stages = m.cfg === 'full' ? ['full', 'ratio', 'hint'] : ['ratio', 'hint'], warn = '', last = null;
+        job.imgs.forEach(function (u) { var p = dataUriParts(u); if (p) parts.push({ inlineData: { mimeType: p.mime, data: p.data } }); });
+        var stages = job.ratio ? (m.cfg === 'full' ? ['full', 'ratio', 'hint'] : ['ratio', 'hint']) : (m.cfg === 'full' ? ['sizeonly', 'hint'] : ['hint']), warn = '', last = null;
         for (var s = 0; s < stages.length; s++) {
             var stage = stages[s], gc = { responseModalities: ['TEXT', 'IMAGE'] };
-            if (stage === 'full') gc.imageConfig = { aspectRatio: P.ratio, imageSize: P.size };
-            else if (stage === 'ratio') gc.imageConfig = { aspectRatio: P.ratio };
-            var body = { contents: [{ role: 'user', parts: parts.concat([{ text: buildPrompt(m, stage === 'hint') }]) }], generationConfig: gc };
+            if (stage === 'full') gc.imageConfig = { aspectRatio: job.ratio, imageSize: job.size };
+            else if (stage === 'ratio') gc.imageConfig = { aspectRatio: job.ratio };
+            else if (stage === 'sizeonly') gc.imageConfig = { imageSize: job.size };
+            var body = { contents: [{ role: 'user', parts: parts.concat([{ text: job.prompt(stage === 'hint') }]) }], generationConfig: gc };
             var url = 'https://generativelanguage.googleapis.com/' + m.ver + '/models/' + m.id + ':generateContent?key=' + encodeURIComponent(key);
             var r = await post(url, { 'Content-Type': 'application/json' }, body);
             last = r;
@@ -351,7 +466,7 @@
                 throw new Error('模型沒有回傳圖片' + (why ? '（' + why + '，可能被安全審查擋下）' : '') + (txt ? '：' + txt.slice(0, 120) : '。請調整描述再試'));
             }
             if (r.status !== 400 || s === stages.length - 1) break;
-            warn = s === 0 ? '此模型不接受解析度參數，已改用預設解析度' : '此模型不接受尺寸參數，已把比例寫進描述';
+            warn = stage === 'full' || stage === 'sizeonly' ? '此模型不接受解析度參數，已改用預設解析度' : '此模型不接受尺寸參數，已把比例寫進描述';
         }
         throw new Error(errMsg(last));
     }
@@ -359,21 +474,21 @@
         var res = await fetch(url), blob = await res.blob();
         return await new Promise(function (ok, no) { var fr = new FileReader(); fr.onload = function () { ok(fr.result); }; fr.onerror = no; fr.readAsDataURL(blob); });
     }
-    async function genGrok(m, key) {
-        var useEdit = P.refs.length > 0, api, body;
+    async function genGrok(m, key, job) {
+        var useEdit = job.imgs.length > 0, api, body;
         if (useEdit) {
             api = 'https://api.x.ai/v1/images/edits';
-            body = { model: m.id, prompt: buildPrompt(m, false), response_format: 'b64_json', image: { url: P.refs[0].dataUri, type: 'image_url' } };
+            body = { model: m.id, prompt: job.prompt(false), response_format: 'b64_json', image: { url: job.imgs[0], type: 'image_url' } };
         } else {
-            var d = dims(m, P.size, P.ratio);
+            var d = dims(m, job.size, job.ratio || '1:1');
             api = 'https://api.x.ai/v1/images/generations';
-            body = { model: m.id, prompt: buildPrompt(m, false), response_format: 'b64_json', image_size: d[0] + 'x' + d[1] };
+            body = { model: m.id, prompt: job.prompt(false), response_format: 'b64_json', image_size: d[0] + 'x' + d[1] };
         }
         var r = await post(PROXY + '?url=' + encodeURIComponent(api), { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' }, body);
         if (!r.ok) throw new Error(errMsg(r));
         var it = r.data && r.data.data && r.data.data[0];
         if (!it) throw new Error('Grok 沒有回傳圖片');
-        if (it.b64_json) return { dataUri: 'data:image/png;base64,' + it.b64_json, warn: useEdit && P.refs.length > 1 ? 'Grok 一次只用第 1 張參考圖' : '' };
+        if (it.b64_json) return { dataUri: 'data:image/png;base64,' + it.b64_json, warn: useEdit && !job.edit && P.refs.length > 1 ? 'Grok 一次只用第 1 張參考圖' : '' };
         if (it.url) return { dataUri: await toDataUri(it.url), warn: '' };
         throw new Error('Grok 回傳格式無法辨識');
     }
@@ -471,12 +586,12 @@
     setTimeout(function () { backfill(6).then(function (n) { if (n) sched(); }).catch(function () { /* ignore */ }); trashRemote([]).catch(function () { /* ignore */ }); }, 15000);
 
     async function persist(item) {
-        item.name = 'NOVA_IMG_' + stamp() + '_' + Math.random().toString(36).slice(2, 6) + '.png';
+        item.name = (item.edit ? 'NOVA_EDIT_' : 'NOVA_IMG_') + stamp() + '_' + Math.random().toString(36).slice(2, 6) + '.png';
         try { if (W.NovaImageStore) { var s = await W.NovaImageStore.save(item.dataUri, item.name); if (s) item.ref = s.__fileRef; item.mime = s && s.mimeType; } } catch (e) { /* 保留記憶體內的圖 */ }
         if (item.ref) {
             try {
                 var h = loadH();
-                h.unshift({ id: hid({ name: item.name }), ref: item.ref, name: item.name, mime: item.mime || 'image/png', prompt: P.prompt.trim().slice(0, 300), model: P.model, ratio: P.ratio, size: P.size, style: P.style, t: Date.now() });
+                h.unshift({ id: hid({ name: item.name }), ref: item.ref, name: item.name, mime: item.mime || 'image/png', prompt: item.edit ? ('✏️ ' + P.editPrompt.trim()).slice(0, 300) : P.prompt.trim().slice(0, 300), model: P.model, ratio: P.ratio, size: P.size, style: P.style, t: Date.now() });
                 saveH(h);
                 backfill(3).then(function (n) { if (n) sched(); }).catch(function () { /* ignore */ });
             } catch (e) { /* ignore */ }
@@ -484,21 +599,27 @@
     }
     async function generate() {
         if (P.busy) return;
-        var ta = D.getElementById('nig-ta'); if (ta) P.prompt = ta.value;
-        if (!P.prompt.trim() && !P.refs.length) { toast('請先輸入圖片描述，或上傳參考圖'); return; }
+        taVal();
+        var isEdit = P.mode === 'edit';
+        if (isEdit) {
+            if (!base()) { toast('請先選擇要編輯的圖片', 4000); return; }
+            if (!P.editPrompt.trim()) { toast('請用一句話說要怎麼改'); var t0 = D.getElementById('nig-ta'); if (t0) t0.focus(); return; }
+        } else if (!P.prompt.trim() && !P.refs.length) { toast('請先輸入圖片描述，或上傳參考圖'); return; }
         var m = modelOf(P.model), A = W.appState || {}, key = A.keys && A.keys[m.prov];
+        var job = genJob(m), before = isEdit ? base().dataUri : null, ar = isEdit ? null : P.ratio.replace(':', '/');
+        if (isEdit) { ar = await new Promise(function (ok) { var im = new Image(); im.onload = function () { ok(job.ratio ? job.ratio.replace(':', '/') : im.width + '/' + im.height); }; im.onerror = function () { ok('1/1'); }; im.src = before; }); }
         if (!key) { toast('尚未設定 ' + (m.prov === 'gemini' ? 'Gemini' : 'Grok') + ' API Key（設定 → 主要）', 4000); return; }
-        P.busy = true; P.results = []; for (var i = 0; i < P.count; i++) P.results.push({ state: 'busy' });
+        P.busy = true; P.results = []; for (var i = 0; i < P.count; i++) P.results.push({ state: 'busy', edit: isEdit, ar: ar });
         savePrefs(); render();
         var sc = D.getElementById('nig-scroll'); if (sc) sc.scrollTop = 0;
         var warns = {};
         await Promise.all(P.results.map(function (slot, idx) {
             return (async function () {
                 try {
-                    var out = m.prov === 'gemini' ? await genGemini(m, key) : await genGrok(m, key);
-                    var item = { state: 'ok', dataUri: out.dataUri }; await persist(item); P.results[idx] = item;
+                    var out = m.prov === 'gemini' ? await genGemini(m, key, job) : await genGrok(m, key, job);
+                    var item = { state: 'ok', dataUri: out.dataUri, edit: isEdit, before: before, instr: isEdit ? P.editPrompt.trim() : '', ar: ar }; await persist(item); P.results[idx] = item;
                     if (out.warn) warns[out.warn] = 1;
-                } catch (e) { P.results[idx] = { state: 'err', msg: (e && e.name === 'AbortError') ? '等待逾時，請重試' : (e && e.message) || String(e) }; }
+                } catch (e) { P.results[idx] = { state: 'err', edit: isEdit, ar: ar, msg: (e && e.name === 'AbortError') ? '等待逾時，請重試' : (e && e.message) || String(e) }; }
                 var box = D.getElementById('nig-results'); if (box) box.innerHTML = resultsHtml();
             })();
         }));
@@ -511,6 +632,7 @@
         var r = P.results[i]; if (!r || r.state !== 'ok') return;
         var f = r.ref ? { category: 'image', __fileRef: r.ref, mimeType: r.mime || 'image/png', name: r.name } : { category: 'image', data: r.dataUri, name: r.name };
         var m = modelOf(P.model);
+        if (r.edit) { try { W.addMessage('✏️ **編輯圖片**｜' + (r.instr || '') + '\n\n' + m.name, 'ai', P.model, [], f); toast('已送到目前對話'); close(); } catch (e) { toast('送到對話失敗：' + e.message); } return; }
         try { W.addMessage('🎨 **生圖模式**｜' + (P.prompt.trim() || '（以參考圖生成）') + '\n\n' + m.name + ' · ' + P.ratio + (m.sizes.length > 1 ? ' · ' + SIZE_LABEL[P.size] : '') + (P.style !== 'auto' ? ' · ' + styleOf(P.style).n : ''), 'ai', P.model, [], f); toast('已送到目前對話'); close(); }
         catch (e) { toast('送到對話失敗：' + e.message); }
     }
@@ -583,9 +705,20 @@
         }
         histSheet();
     }
-    function histPick(i) {
+    async function histPick(i) {
         var h = loadH();
         var x = h[i]; if (!x) return;
+        if (P.mode === 'edit') {   // ★ v1.3.0：編輯模式下，點最近生成＝拿那張來編輯（本機檔不在就從 Drive 抓回）
+            try {
+                var u = null, st = W.NovaImageStore;
+                if (x.ref && st) { try { u = await st.resolveSrc(x.ref); if (u && !(await probe(u))) u = null; } catch (e) { u = null; } }
+                if (!u && x.did && gConn()) { var rr = await W.NovaGoogle._raw('https://www.googleapis.com/drive/v3/files/' + x.did + '?alt=media'); if (rr.ok) u = await blobToDataUri(await rr.blob()); }
+                if (!u) throw new Error('讀不到這張圖');
+                var du = /^data:/.test(u) ? u : await toDataUri(u);
+                D.getElementById('nig-layer').innerHTML = ''; setBase(du, x.name); toast('已帶入，用一句話說要怎麼改');
+            } catch (e) { toast('帶入失敗：' + ((e && e.message) || e), 4000); }
+            return;
+        }
         P.prompt = x.prompt || ''; lsSet(DRAFT_KEY, P.prompt);
         if (x.model) P.model = x.model; if (x.ratio) P.ratio = x.ratio; if (x.size) P.size = x.size; if (x.style) P.style = x.style;
         clamp(); savePrefs(); D.getElementById('nig-layer').innerHTML = ''; render(); toast('已帶入這張的描述與設定');
@@ -596,12 +729,44 @@
         P.refs.push({ dataUri: r.dataUri, name: r.name }); render(); toast('已加入參考圖，可修改描述後再生成');
     }
 
+    /* ───────── 編輯模式動作（v1.3.0） ───────── */
+    function contFrom(i) {
+        var r = P.results[i]; if (!r || r.state !== 'ok') return;
+        P.vers = P.vers.slice(0, P.vIdx + 1); P.vers.push({ dataUri: r.dataUri, name: r.name, instr: r.instr || '' }); P.vIdx = P.vers.length - 1;
+        P.results = []; P.editPrompt = ''; lsSet(EDIT_DRAFT_KEY, ''); render();
+        var sc = D.getElementById('nig-scroll'); if (sc) sc.scrollTop = 0;
+        var ta = D.getElementById('nig-ta'); if (ta) ta.focus();
+        toast('已換成這一版，繼續說要怎麼改');
+    }
+    function toEdit(i) { var r = P.results[i]; if (!r || r.state !== 'ok') return; setBase(r.dataUri, r.name); toast('已帶入編輯，用一句話說要怎麼改'); }
+    function viewBase() { var b = base(); if (!b) return; D.getElementById('nig-layer').innerHTML = '<div class="nig-ov"><button class="nig-ib nv-keep" data-act="vclose" aria-label="關閉"><i class="ph-bold ph-x"></i></button><div class="nig-vimg"><img src="' + b.dataUri + '" alt=""></div></div>'; }
+    async function saveBase() {
+        var b = base(); if (!b) return;
+        var name = 'NOVA_EDIT_' + stamp() + (P.vIdx ? '_v' + P.vIdx : '_orig') + '.' + ((/^data:image\/(\w+)/.exec(b.dataUri) || [0, 'png'])[1].replace('jpeg', 'jpg'));
+        try { if (typeof W.downloadDataUriFile === 'function') { var o = await W.downloadDataUriFile(b.dataUri, name); if (o && o.success === false) throw new Error(o.detail || '儲存失敗'); toast('✅ 已儲存：' + name); } }
+        catch (e) { toast('儲存失敗：' + (e.message || e), 4000); }
+    }
+    function quick(q) {
+        var ta = D.getElementById('nig-ta'); if (!ta) return;
+        var v = ta.value.trim(); ta.value = v ? v + (/[，。、,.]$/.test(v) ? '' : '，') + q : q; P.editPrompt = ta.value; lsSet(EDIT_DRAFT_KEY, P.editPrompt);
+        ta.focus(); var pos = ta.value.indexOf('「」') >= 0 ? ta.value.lastIndexOf('「」') + 1 : ta.value.length; ta.setSelectionRange(pos, pos); autosize(ta);
+    }
+
     /* ───────── 事件 ───────── */
     function onClick(e) {
         var t = e.target.closest('[data-act]'); if (!t || !root.contains(t)) return;
         var a = t.getAttribute('data-act'), v = t.getAttribute('data-v'), i = +t.getAttribute('data-i');
-        var ta = D.getElementById('nig-ta'); if (ta) P.prompt = ta.value;
+        taVal();
         switch (a) {
+            case 'mode': if (P.mode !== v) { P.mode = v; P.results = []; savePrefs(); render(); } break;
+            case 'pickbase': P.fileFor = 'base'; D.getElementById('nig-file').click(); break;
+            case 'quick': quick(v); break;
+            case 'ver': P.vIdx = i; P.results = []; render(); break;
+            case 'bview': viewBase(); break;
+            case 'bsave': saveBase(); break;
+            case 'cont': contFrom(i); break;
+            case 'cmp': if (P.results[i]) { P.results[i].cmp = !P.results[i].cmp; var bx = D.getElementById('nig-results'); if (bx) bx.innerHTML = resultsHtml(); } break;
+            case 'toedit': toEdit(i); break;
             case 'close': close(); break;
             case 'vclose': D.getElementById('nig-layer').innerHTML = ''; break;
             case 'hist': HM.manage = false; HM.sel = {}; HM.ask = false; histSheet(); break;
@@ -614,7 +779,7 @@
             case 'ratio': P.ratio = v; savePrefs(); render(); break;
             case 'size': P.size = v; savePrefs(); render(); break;
             case 'count': P.count = +v; savePrefs(); render(); break;
-            case 'addref': D.getElementById('nig-file').click(); break;
+            case 'addref': P.fileFor = 'ref'; D.getElementById('nig-file').click(); break;
             case 'rmref': P.refs.splice(i, 1); render(); break;
             case 'view': viewer(i); break;
             case 'save': saveOne(i); break;
@@ -632,17 +797,20 @@
         root.addEventListener('click', onClick);
         root.addEventListener('change', function (e) {
             var t = e.target; if (!t || !t.getAttribute) return; var k = t.getAttribute('data-sel'); if (!k) return;
-            var ta = D.getElementById('nig-ta'); if (ta) P.prompt = ta.value;
+            taVal();
+            if (k === 'eratio') P.eRatio = t.value;
             if (k === 'model') P.model = t.value; else if (k === 'style') P.style = t.value; else if (k === 'ratio') P.ratio = t.value; else if (k === 'size') P.size = t.value; else if (k === 'count') P.count = +t.value;
             clamp(); savePrefs(); render();
         });
-        D.getElementById('nig-file').addEventListener('change', function (e) { var f = e.target.files; if (f && f.length) addFiles(f); e.target.value = ''; });
+        D.getElementById('nig-file').addEventListener('change', function (e) { var f = e.target.files; if (f && f.length) addFiles(f); else P.fileFor = 'ref'; e.target.value = ''; });
     }
     function open() {
         try { if (!P._loaded) { loadPrefs(); P._loaded = true; } build(); P.open = true; root.classList.add('nig-open'); render(); } catch (e) { console.warn('[NOVA][生圖] 開啟失敗', e); toast('生圖模式開啟失敗：' + e.message); }
     }
     function close() { if (!root) return; P.open = false; root.classList.remove('nig-open'); D.getElementById('nig-layer').innerHTML = ''; }
 
-    W.NovaImageGen = { open: open, close: close, version: '1.2.0', _models: MODELS };
+    W.NovaImageGen = { open: open, close: close, version: '1.3.0', _models: MODELS,
+        editImage: function (dataUri, name) { open(); setBase(dataUri, name); },   // ★ v1.3.0：其他地方可以直接帶一張圖進來編輯
+        _t: { P: P, genJob: genJob, setBase: setBase, contFrom: contFrom } };
     W.openImageGen = open;
 })();

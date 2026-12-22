@@ -2,10 +2,13 @@
   ════════════════════════════════════════════════════════════════
   nova-desk.js — 在「📮 NOVA 通知」對話裡交辦工作＋工作看板（手機版）
   ════════════════════════════════════════════════════════════════
-  目前版本：v1.3.2-android.1（對標桌面 nova-desk.js v1.3.0）
-  最後更新：2026-12-21
+  目前版本：v1.3.3-android.1（對標桌面 nova-desk.js v1.3.0）
+  最後更新：2026-12-22
 
   版本紀錄：
+  v1.3.3-android.1 - App v2.6.214。通知對話輸入框上方的三個按鈕（工作看板／現在檢查需要注意的事／分串）改成無框無底色的小圖示（Phosphor：看板、放大鏡、樹狀），
+           長按或滑過顯示名稱（title／aria-label），觸控區 40×36；拿掉「打字＝交辦（開頭加 ! 直接聊天）」這行說明（輸入框的提示文字照舊）。
+           比照桌面 nova-desk.js v1.3.2（使用者要求）。白晝的全站按鈕規則會替有底色的按鈕加淺灰底，這三顆用 important 指定透明。功能沒有改。
   v1.3.2-android.1 - App v2.6.211。修正「更新後檢查」誤報「可能還在用舊檔：nova-desk.js（載入的是 1.3.0-android.1）」：v1.3.1-android.1 只改了檔頭，
            程式裡的版本常數 NovaDesk.VERSION 還是 1.3.0-android.1，跟 index.html 的快取參數對不上。版本常數改成跟檔頭一致，功能沒有改。
   v1.3.1-android.1 - App v2.6.206。① 「🗂 工作看板」與通知對話上方的按鈕列原本寫死深色，白晝與白晝2 下是黑底（使用者截圖回報）。
@@ -476,16 +479,17 @@
                 bar = document.createElement('div');
                 bar.id = 'nova-desk-bar'; bar.dataset.lt = String(pal().lt);
                 var P = pal();   // v1.3.1：依主題
-                bar.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:4px 10px 0;font-size:11px;color:' + P.mu;
-                var B = 'padding:5px 10px;border-radius:999px;background:' + P.btn + ';border:1px solid ' + P.bd + ';color:' + (P.lt ? P.fg : '#e2e8f0') + ';font-size:12px';
-                bar.innerHTML = '<button type="button" data-k="board" style="' + B + '">🗂 看板</button>'
-                    + '<button type="button" data-k="threads" style="' + B + '">🧵 分串</button>'
-                    + '<button type="button" data-k="check" style="' + B + '">🔎 檢查需要注意的事</button>'
-                    + '<span>打字＝交辦（開頭加 ! 直接聊天）</span>';
+                bar.style.cssText = 'display:flex;gap:2px;align-items:center;flex-wrap:wrap;padding:2px 6px 0;font-size:12px;color:' + P.mu;
+                // v1.3.3：無框無底色小圖示（比照桌面 v1.3.2）；手機觸控區 40×36
+                var BS = 'width:40px;height:36px;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;background:transparent;border:none;box-shadow:none;color:' + P.mu + ';font-size:19px;line-height:1;padding:0';
+                bar.innerHTML = '<button type="button" data-k="board" title="工作看板" aria-label="工作看板" style="' + BS + '"><i class="ph-bold ph-kanban"></i></button>'
+                    + '<button type="button" data-k="check" title="現在檢查需要注意的事" aria-label="現在檢查需要注意的事" style="' + BS + '"><i class="ph-bold ph-magnifying-glass"></i></button>'
+                    + '<button type="button" data-k="threads" title="分串" aria-label="分串" style="' + BS + '"><i class="ph-bold ph-tree-structure"></i></button>';
+                Array.prototype.forEach.call(bar.querySelectorAll('button'), function (b) { ['background', 'border', 'box-shadow'].forEach(function (k) { b.style.setProperty(k, k === 'background' ? 'transparent' : 'none', 'important'); }); });   // 白晝的全站按鈕規則會加底色
                 bar.querySelector('[data-k="board"]').onclick = openBoard;
                 bar.querySelector('[data-k="threads"]').onclick = function () { if (window.NovaNotify && window.NovaNotify.openThreads) window.NovaNotify.openThreads(); };   // v1.3.0
                 bar.querySelector('[data-k="check"]').onclick = async function () {
-                    var b = this; b.disabled = true; b.textContent = '🔎 檢查中…';
+                    var b = this; b.disabled = true; b.style.opacity = '.45'; b.title = '檢查中…';
                     try {
                         if (window.NovaDigest && window.NovaDigest.triage) {
                             var r = await window.NovaDigest.triage(true);
@@ -493,8 +497,8 @@
                                 if (r && r.ok && !r.posted) window.showToast('✅ 目前沒有需要馬上處理的事' + (r.later ? '（' + r.later + ' 件留到每日提醒）' : ''));
                                 else if (r && !r.ok) window.showToast('⚠️ 檢查失敗：' + (r.error || ''));
                             }
-                        }
-                    } finally { b.disabled = false; b.textContent = '🔎 檢查需要注意的事'; }
+                        } else if (typeof window.showToast === 'function') window.showToast('🔎 檢查中…');
+                    } finally { b.disabled = false; b.style.opacity = ''; b.title = '現在檢查需要注意的事'; }
                 };
                 composer.parentElement.insertBefore(bar, composer);
             }
@@ -508,7 +512,7 @@
     }
 
     window.NovaDesk = {
-        VERSION: '1.3.2-android.1',
+        VERSION: '1.3.3-android.1',
         handle: handle, shouldHandle: shouldHandle, stripBang: stripBang, onExternal: onExternal, openBoard: openBoard, closeBoard: closeBoard, onSession: onSession,
         enabled: enabled, setEnabled: setEnabled, snapshot: snapshot, boardText: boardText, tasks: tasks,
         isBusy: function () { return busy > 0; },

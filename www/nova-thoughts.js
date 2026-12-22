@@ -2,6 +2,9 @@
  * nova-thoughts.js — NOVA Android「AI 思考」（自我創造）記憶架構（移植自桌面版 nova-thoughts.js v0.2.1；跟 index.html 放同一個資料夾 www/）
  *
  * 版本記錄（只記這個檔案自己的變更）：
+ *  v1.0.5（2026-12-22，App v2.6.214）思考用模型清單的 OpenAI 補上 gpt-4o-mini（對標桌面 nova-thoughts.js v0.2.7；使用者要求「AI 思考的模型清單補 OpenAI」。
+ *         清單原本已有 GPT-6.1 Sol、GPT-6 Luna，這次補齊跟主對話 OpenAI 子模型選單一樣的三個）。
+ *         順手把程式裡的 VERSION 常數從 1.0.2 改成 1.0.5（之前兩版只改了檔頭）。
  *  v1.0.4（2026-12-19，App v2.6.196）思考用模型清單新增 gemini-helium（Gemini Helium，使用者要求加入主對話及周邊功能的 Gemini 模型清單）。
  *  v1.0.3（2026-12-09，App v2.6.184）思考用模型清單新增 gemini-4-neon、移除已下架的 gemini-4-argon（對標桌面 nova-thoughts.js v0.2.5）；已存的 Argon 由主程式啟動時的設定搬移改成 Neon。
  *  v1.0.2（2026-11-13，App v2.6.130）思考用模型清單新增 gemini-4-hydrogen、gemini-4-carbon（對標桌面 nova-thoughts.js v0.2.4）。
@@ -18,7 +21,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '1.0.2', KEY = 'nova_thoughts_v1';
+  var VERSION = '1.0.5', KEY = 'nova_thoughts_v1';
   var MIN_ITEMS_DEFAULT = 3, TICK_MS = 20 * 60 * 1000, MAX_PER_CLUSTER = 8, MAX_PER_RUN = 2;
   var H = null, running = false, timer = null, CL_CACHE = null, UI_BUSY = {};
 
@@ -186,7 +189,7 @@
   /* ───────────── 設定頁面板 ───────────── */
   var MODELS = [
     ['Gemini', 'gemini', [['gemini-4-hydrogen', 'Gemini 4 Hydrogen'], ['gemini-4-carbon', 'Gemini 4 Carbon'], ['gemini-4-neon', 'Gemini 4 Neon'], ['gemini-helium', 'Gemini Helium'], ['gemini-3.1-pro-preview', 'Gemini 3.1 Pro Preview（深度）'], ['gemini-3.8-flash', 'Gemini 3.8 Flash'], ['gemini-3.6-flash', 'Gemini 3.6 Flash']]],
-    ['GPT（OpenAI）', 'gpt', [['gpt-6.1-sol', 'GPT-6.1 Sol'], ['gpt-6-luna', 'GPT-6 Luna']]],
+    ['GPT（OpenAI）', 'gpt', [['gpt-6.1-sol', 'GPT-6.1 Sol'], ['gpt-6-luna', 'GPT-6 Luna'], ['gpt-4o-mini', 'GPT-4o mini']]],
     ['Grok（xAI）', 'grok', [['grok-4.7', 'Grok 4.7'], ['grok-4.6', 'Grok 4.6'], ['grok-4.5', 'Grok 4.5'], ['grok-4.3', 'Grok 4.3']]]
   ];
   function modelSel(attr, cur) {

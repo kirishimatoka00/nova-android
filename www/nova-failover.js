@@ -1,9 +1,15 @@
 /* ═══════════════════════════════════════════════════════════
    nova-failover.js（Android）— 模型自動備援＋多把金鑰輪替
-   目前版本：v1.0.0-android.1（對標桌面 nova-failover.js v1.1.0）
-   最後更新：2026-12-19
+   目前版本：v1.1.0-android.1（對標桌面 nova-failover.js v1.2.0）
+   最後更新：2026-12-22
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.1.0-android.1 (2026-12-22) App v2.6.214。加入 OpenAI（移植桌面 nova-failover.js v1.2.0；使用者要求「模型備援加入 OpenAI」）：
+            ① 金鑰輪替：OpenAI 也能加備用金鑰（nova_key_openai_pool；主金鑰讀 keys.openai），https://api.openai.com/v1/chat/completions 回 429／5xx 時換下一把。
+            ② 換供應商：OpenAI 可以當備援目標（模型＝nova_failover_openai_model，沒設就用主畫面 OpenAI 子模型 appState.gptModel，再沒有用 gpt-6-luna；
+               GPT-6 系列是推理模型，轉送時拿掉 temperature／top_p，max_tokens 改成 max_completion_tokens）；OpenAI 本身失敗也會換到 DeepSeek／Grok
+               （研究、多專家走的 Responses API /v1/responses 不轉）。
+            ③ 備援順序改成三家任意排列（6 種）；舊設定只有兩家時，OpenAI 自動接在最後。設定卡片多 OpenAI 備用金鑰欄。
    v1.0.0-android.1 (2026-12-19) App v2.6.196。新檔，移植桌面 nova-failover.js v1.1.0（比照 Hermes Agent 的 Fallback Providers／Credential Pools；
             使用者要求「模型備援一起排進去」；搭配 index.html〔緊接在 nova-interactions.js 後面載入〕、nova-app-main.js v1.5.55）。
             【怎麼接上】手機沒有桌面的共同出口 _novaLLMProxyFetch，所有模型呼叫都是各模組自己 fetch。所以這個檔包住 window.fetch，
@@ -36,10 +42,11 @@
 (function (global) {
     'use strict';
     if (global.NovaFailover) return;
-    var VERSION = '1.0.0-android.1';
-    var PROVIDERS = ['gemini', 'deepseek', 'grok'];
-    var LABEL = { gemini: 'Gemini', deepseek: 'DeepSeek', grok: 'Grok' };
-    var URLS = { deepseek: 'https://api.deepseek.com/chat/completions', grok: 'https://api.x.ai/v1/chat/completions' };
+    var VERSION = '1.1.0-android.1';
+    var PROVIDERS = ['gemini', 'deepseek', 'grok', 'openai'];   // ★ v1.1.0：加 OpenAI
+    var LABEL = { gemini: 'Gemini', deepseek: 'DeepSeek', grok: 'Grok', openai: 'OpenAI' };
+    var TARGETS = ['deepseek', 'grok', 'openai'];
+    var URLS = { deepseek: 'https://api.deepseek.com/chat/completions', grok: 'https://api.x.ai/v1/chat/completions', openai: 'https://api.openai.com/v1/chat/completions' };
     var cooling = {}, lastToast = {};
     var ls = function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
     var lsSet = function (k, v) { try { localStorage.setItem(k, String(v)); } catch (e) { /* */ } };
@@ -48,8 +55,9 @@
 
     function on() { return ls('nova_failover_on', '1') !== '0'; }
     function chain() {
-        var c = String(ls('nova_failover_chain', 'deepseek,grok')).split(/[,\s]+/).filter(function (p) { return p === 'deepseek' || p === 'grok'; });
-        return c.length ? c : ['deepseek', 'grok'];
+        var c = String(ls('nova_failover_chain', 'deepseek,grok,openai')).split(/[,\s]+/).filter(function (p, i, a) { return TARGETS.indexOf(p) >= 0 && a.indexOf(p) === i; });
+        TARGETS.forEach(function (p) { if (c.indexOf(p) < 0) c.push(p); });   // ★ v1.1.0：舊設定（兩家）自動把 OpenAI 接在最後
+        return c;
     }
     function mainKey(p) { var st = state(); return String((st && st.keys && st.keys[p]) || ls('nova_key_' + p, '') || '').trim(); }
     function poolKeys(p) { return String(ls('nova_key_' + p + '_pool', '') || '').split(/[\r\n,]+/).map(function (k) { return k.trim(); }).filter(function (k) { return k && k.length > 10; }); }
@@ -64,6 +72,7 @@
         if (/^https:\/\/generativelanguage\.googleapis\.com\/[^?]*:generateContent(\?|$)/.test(u)) return 'gemini';
         if (/^https:\/\/api\.x\.ai\/v1\/chat\/completions/.test(u)) return 'grok';
         if (/^https:\/\/api\.deepseek\.com\/(v1\/)?chat\/completions/.test(u)) return 'deepseek';
+        if (/^https:\/\/api\.openai\.com\/v1\/chat\/completions/.test(u)) return 'openai';   // ★ v1.1.0（Responses API 那條不轉）
         return '';
     }
     function retryable(status) { return status === 429 || status === 500 || status === 502 || status === 503 || status === 504; }
@@ -242,6 +251,7 @@
     function modelFor(p) {
         var st = state() || {};
         if (p === 'deepseek') { var d = ls('nova_failover_deepseek_model', '') || st.deepseekModel || ''; return /^deepseek-/.test(d) ? d : 'deepseek-v4-pro'; }
+        if (p === 'openai') { var o = ls('nova_failover_openai_model', '') || st.gptModel || ''; return (/^gpt-/.test(o) && !/image|tts|audio|realtime|transcribe/.test(o)) ? o : 'gpt-6-luna'; }   // ★ v1.1.0
         var g = ls('nova_failover_grok_model', '') || st.grokModel || '';
         return (g && /^grok-/.test(g) && g !== 'grok-multi' && String(g).indexOf('imagine') === -1) ? g : 'grok-4.7';
     }
@@ -252,6 +262,10 @@
         var b = Object.assign({}, body, { model: forceModel || modelFor(p), stream: false });
         if (p === 'deepseek') b.thinking = { type: 'disabled' };
         if (p === 'grok') { delete b.thinking; delete b.reasoning_effort; }
+        if (p === 'openai') {   // ★ v1.1.0：GPT-6 系列是推理模型——不送 temperature，max_tokens 改用 max_completion_tokens
+            delete b.thinking; delete b.temperature; delete b.top_p;
+            if (b.max_tokens) { b.max_completion_tokens = b.max_tokens; delete b.max_tokens; }
+        }
         var last = null;
         for (var i = 0; i < keys.length && i < 4; i++) {
             var o = { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + keys[i] }, body: JSON.stringify(b), signal: opts && opts.signal };
@@ -375,6 +389,7 @@
         return true;
     }
 
+    var PERMS = [['deepseek', 'grok', 'openai'], ['deepseek', 'openai', 'grok'], ['grok', 'deepseek', 'openai'], ['grok', 'openai', 'deepseek'], ['openai', 'deepseek', 'grok'], ['openai', 'grok', 'deepseek']];   // ★ v1.1.0
     // ── 設定卡片（設定 › 模型與金鑰，Firecrawl 下面）──
     function renderSettings() {
         var box = document.getElementById('nova-failover-box');
@@ -385,9 +400,9 @@
         var TA = 'w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs outline-none font-mono';
         box.innerHTML = '<label class="block text-xs text-amber-300 mb-1 font-bold">🔁 模型備援</label>'
             + '<div class="flex items-center gap-2 mb-1.5"><input type="checkbox" id="nova-fo-on" class="accent-amber-500"' + (on() ? ' checked' : '') + '><label for="nova-fo-on" class="text-[11px] text-slate-300">模型不能用時自動換一把金鑰、再換一家</label></div>'
-            + '<p class="text-[10px] text-slate-400 leading-relaxed mb-1.5">Gemini、DeepSeek、Grok 回用量上限或暫時故障時，先換同一家的備用金鑰，都不行再依順序改用另一家（Gemini 會轉成另一家的格式；圖片照送，PDF 有 DeepSeek 金鑰時先 OCR 轉文字，Google 搜尋改用 SerpApi／Firecrawl）。</p>'
+            + '<p class="text-[10px] text-slate-400 leading-relaxed mb-1.5">Gemini、DeepSeek、Grok、OpenAI 回用量上限或暫時故障時，先換同一家的備用金鑰，都不行再依順序改用另一家（Gemini 會轉成另一家的格式；圖片照送，PDF 有 DeepSeek 金鑰時先 OCR 轉文字，Google 搜尋改用 SerpApi／Firecrawl）。</p>'
             + '<div class="flex items-center gap-2 mb-1.5 text-[11px] text-slate-300">備援順序 <select id="nova-fo-chain" class="bg-slate-950 border border-slate-700 rounded-lg p-1 text-xs">'
-            + '<option value="deepseek,grok"' + (chain()[0] === 'deepseek' ? ' selected' : '') + '>先 DeepSeek 再 Grok</option><option value="grok,deepseek"' + (chain()[0] === 'grok' ? ' selected' : '') + '>先 Grok 再 DeepSeek</option></select></div>'
+            + PERMS.map(function (pm) { var v = pm.join(','); return '<option value="' + v + '"' + (chain().join(',') === v ? ' selected' : '') + '>' + pm.map(function (x) { return LABEL[x]; }).join(' → ') + '</option>'; }).join('') + '</select></div>'
             + PROVIDERS.map(function (p) {
                 var pk = poolKeys(p);
                 return '<label class="block text-[11px] text-slate-400 mb-1">' + LABEL[p] + ' 備用金鑰（一行一把；' + (mainKey(p) ? '主金鑰已設定' : '主金鑰沒設定') + '，備用 ' + pk.length + ' 把）</label>'
