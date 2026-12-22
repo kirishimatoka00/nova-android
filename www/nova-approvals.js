@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-approvals.js（Android）— 🗳 等你決定（批准清單）與 NOVA 行動紀錄
-   目前版本：v1.2.0-android.1（概念對標桌面「等你決定」與 Muse 的完整稽核紀錄）
-   最後更新：2026-12-21
+   目前版本：v1.2.1-android.1（概念對標桌面「等你決定」與 Muse 的完整稽核紀錄）
+   最後更新：2026-12-22
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.2.1-android.1 (2026-12-22) App v2.6.218。來源名稱多「⚡ 主動觸發」（source 'watch'，nova-watch.js 送來的等你決定與行動紀錄）。
    v1.2.0-android.1 (2026-12-21) App v2.6.208。跨裝置同步（搭配新檔 nova-pro-sync.js v1.0.0；電腦版 nova-approvals.js v1.0.0 同步更新）：
             每筆「等你決定」與行動紀錄多記 id、dev／devName（哪一台）；「事後也能執行」的那類與行動紀錄經 Google Drive 跟電腦版同步，
             在任一台允許／拒絕，另一台顯示結果（並收掉這支手機的系統通知）；另一台建立的事在這台允許時由這台執行，這台沒有那種執行方式就提示到原本那台處理。
@@ -33,7 +34,7 @@
 (function (W) {
     'use strict';
     if (W.NovaApprovals) return;
-    var VERSION = '1.2.0-android.1';
+    var VERSION = '1.2.1-android.1';
     var PS = function () { return W.NovaProSync || null; };
     var me = function () { try { return PS() ? PS().dev() : { id: '', name: '' }; } catch (e) { return { id: '', name: '' }; } };
     var psTouch = function () { try { if (PS()) PS().touch(); } catch (e) { /* */ } };
@@ -49,7 +50,7 @@
     var LIVE = {};   // id → settle 函式（只在這次開 App 有效）
     var ALIVE = {};  // id → 還在等嗎（live 類：畫面上已經按掉就回 false）
     var handlers = {};
-    var SRC = { safety: '🛡️ 執行安全', caps: '🧩 NOVA 功能', ideas: '💡 主動建議', goals: '🎯 長期目標', triggers: '📍 情境觸發', desk: '📮 交辦', approvals: '🗳 等你決定', system: '⚙️ 系統' };
+    var SRC = { safety: '🛡️ 執行安全', caps: '🧩 NOVA 功能', ideas: '💡 主動建議', goals: '🎯 長期目標', triggers: '📍 情境觸發', watch: '⚡ 主動觸發', desk: '📮 交辦', approvals: '🗳 等你決定', system: '⚙️ 系統' };
 
     function load() { var a = lsJ(K_Q, []); return Array.isArray(a) ? a : []; }
     function save(a) { lsSet(K_Q, a.slice(-200)); psTouch(); }

@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.73
+   目前版本：v1.5.74
    最後更新：2026-12-22
 
    版本紀錄：
+   v1.5.74 - App v2.6.218：NOVA_APP_VERSION 2.6.218、NOVA_CHANGELOG 一筆（2.6.217 那筆的說明改成 v2.6.218 這筆為準）。這個檔只改版本號；功能在 nova-watch.js v1.1.0-android.1。
    v1.5.73 - App v2.6.217：NOVA_APP_VERSION 2.6.217、NOVA_CHANGELOG 一筆。這個檔只改版本號；功能在新檔 nova-watch.js v1.0.0-android.1（📡 主動回應），
             另 nova-pbudget.js v1.0.4-android.1、nova-settings-ui.js v1.5.5、nova-safety.js v1.0.7-android.1。
    v1.5.72 - App v2.6.216：NOVA_APP_VERSION 2.6.216、NOVA_CHANGELOG 一筆（修正在 nova-pbudget.js v1.0.3-android.1、nova-ideas.js v1.1.1-android.1）。這個檔只改版本號。
@@ -334,10 +335,16 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.217';
+        const NOVA_APP_VERSION = '2.6.218';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.218', date: '2026-12-22', notes: [
+                '「📡 主動回應」改成跟電腦版一樣的「⚡ 主動觸發」：一個總開關，加上 📧 收到 email、📅 排程快開始、🧠 記憶裡快到的日子三種來源。',
+                '信件可選範圍（AI 判斷重要的信／所有新信）與回應（只整理重點／重點＋建議下一步／重點＋建議＋回覆草稿），依重要度 🔴🟠⚪ 排序；重要的信可另外推 Telegram。',
+                '排程看 Google 行事曆（也可包含排程管理的待辦），開始前整理要準備的事；記憶每天看一次接下來幾天的生日、到期、繳費、約定。',
+                '每項都附「▶ 交給 NOVA／✏️ 改一下／✖ 不用」，NOVA 不會自己回信或改資料。'
+            ] },
             { v: '2.6.217', date: '2026-12-22', notes: [
                 '新增「📡 主動回應」（設定 › 主動與提醒）：收到新信件、排程快到或過期、記憶有新增或提到的日期快到了，NOVA 會自己判斷要不要主動找你，結果放在 📮 NOVA 通知。',
                 '三個來源各自開關，信件可設檢查間隔與條件、排程可設提前幾分鐘；回應方式可選「問我」或「只讀的直接做」（寄信等對外動作一律先問你）。',
