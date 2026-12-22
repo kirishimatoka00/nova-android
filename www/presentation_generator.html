@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!--
-  ═══ presentation_generator v49.2（Android；2026-12-20，App v2.6.201）═══
+  ═══ presentation_generator v49.3（Android；2026-12-22，App v2.6.213）═══
+  v49.3：主題同步不再把「🌙 黑夜2（dark2）」改寫成黑夜——原本打開這一頁時 applyPgTheme 會把 nova_theme 一律寫回 'dark'，回主畫面後黑夜2 就不見了；
+         現在黑夜類主題（dark、dark2）保留原值，只有在這一頁按切換時才寫 'dark'／'light'。（App v2.6.213）
   v49.2：nova-ag-theme.css 快取參數更新至 ?v=1.0.2。
   ═══ presentation_generator v49.1（Android；2026-12-20，App v2.6.200）═══
   v49.1：nova-ag-theme.css 快取參數更新至 ?v=1.0.1（核取方塊、開關與上下系統列一致性修正）。
@@ -967,7 +969,7 @@ function applyPgTheme(theme) {
     const label = document.getElementById('pg-theme-label');
     if (iconMenu) iconMenu.className = isDark ? 'ph-bold ph-moon' : 'ph-bold ph-sun';
     if (label) label.textContent = isDark ? '黑夜模式（與主程式同步）' : (theme === 'ag-light' ? '白晝2模式（與主程式同步）' : '白晝模式（與主程式同步）');
-    localStorage.setItem('nova_theme', isDark ? 'dark' : theme);
+    localStorage.setItem('nova_theme', isDark ? (theme === 'dark2' ? 'dark2' : 'dark') : theme);   // v49.3：保留黑夜2
 }
 
 window.togglePgTheme = function() {

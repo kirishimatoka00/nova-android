@@ -1,9 +1,12 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.68
+   目前版本：v1.5.69
    最後更新：2026-12-21
 
    版本紀錄：
+   v1.5.69 - App v2.6.213：新增第四種主題「🌙 黑夜2」（theme === 'dark2'，深夜玻璃；設計畫布方案 A）。applyTheme 套用時掛上 html.theme-n2（不掛 theme-light，
+            全站照黑夜判斷，配色由新檔 nova-n2-theme.css v1.0.0 覆寫）；novaSyncSystemBars 黑夜2 的狀態列／導覽列用 #0b0d14（樣式表還沒載完時也是）；
+            updateThemeButtons 多 #theme-btn-n2；舊版主題選單多一個選項。NOVA_APP_VERSION 2.6.213、NOVA_CHANGELOG 一筆。
    v1.5.68 - App v2.6.212：只改版本號（NOVA_APP_VERSION 2.6.212、NOVA_CHANGELOG 一筆）；改動在 nova-ui.css v1.21.0、nova-notify.js v1.6.3-android.1。
    v1.5.67 - App v2.6.211：只改版本號（NOVA_APP_VERSION 2.6.211、NOVA_CHANGELOG 一筆）；修正在 nova-notify.js v1.6.2-android.1、nova-desk.js v1.3.2-android.1。
    v1.5.66 - App v2.6.210：只改版本號（NOVA_APP_VERSION 2.6.210、NOVA_CHANGELOG 一筆）；修正在 nova-settings-ui.js v1.5.4。
@@ -323,10 +326,15 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.212';
+        const NOVA_APP_VERSION = '2.6.213';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.213', date: '2026-12-22', notes: [
+                '新主題「🌙 黑夜2」（深夜玻璃）：設定 › 一般與外觀 選擇。近黑偏藍的底、左上一團靛紫柔光；你的訊息是靛紫漸層，NOVA 的回覆是半透明玻璃框，輸入框是一整塊半透明大圓角框。',
+                '黑夜2 的主介面按鈕（頂列、清空對話、輸入列的各個按鈕、對話泡泡上的動作按鈕）都沒有框和底色，只留圖示，跟黑夜一樣。',
+                '主題卡片改成兩欄兩列。'
+            ] },
             { v: '2.6.212', date: '2026-12-21', notes: [
                 '對話泡泡上的動作按鈕（語音朗讀、複製文字、製作 PPT、收藏、刪除）拿掉外框與底色，只留小圖示。',
                 '「NOVA 通知」拿掉紅色 📮：對話標題改成「NOVA 通知」，通知頭像改成 🔔（舊的通知也會自動改掉）。'
@@ -5147,6 +5155,7 @@ return html;
                 document.documentElement.classList.remove('theme-light');
             }
             document.documentElement.classList.toggle('theme-ag', theme === 'ag-light');
+            document.documentElement.classList.toggle('theme-n2', theme === 'dark2');   // v1.5.69：🌙 黑夜2（nova-n2-theme.css）
             window.novaSyncSystemBars(theme);   // v1.4.2：狀態列／導覽列跟 App 背景同色（取代原本寫死的 #ffffff／#020617）
         };
         // v1.4.2（App v2.6.133）：系統狀態列（上）與導覽列（下）跟 App 背景同色——直接讀 nova-ui.css 的 --nv-canvas（B 案：黑夜 #131a24、白晝 #fafbfd），
@@ -5154,10 +5163,10 @@ return html;
         window.novaSyncSystemBars = function(theme, _retry) {
             theme = theme || (window.appState && appState.theme) || localStorage.getItem('nova_theme') || 'dark';
             var light = (theme === 'light' || theme === 'ag-light');
-            var fallback = theme === 'ag-light' ? '#fdfdfe' : (light ? '#fafbfd' : '#131a24');
+            var fallback = theme === 'ag-light' ? '#fdfdfe' : theme === 'dark2' ? '#0b0d14' : (light ? '#fafbfd' : '#131a24');
             var c = '';
             try { c = getComputedStyle(document.documentElement).getPropertyValue('--nv-canvas').trim(); } catch(e) {}
-            if (!/^#[0-9a-fA-F]{6}$/.test(c) || (theme === 'ag-light' && c.toLowerCase() === '#fafbfd')) c = fallback;
+            if (!/^#[0-9a-fA-F]{6}$/.test(c) || (theme === 'ag-light' && c.toLowerCase() === '#fafbfd') || (theme === 'dark2' && c.toLowerCase() === '#131a24')) c = fallback;   // v1.5.69：黑夜2 樣式表還沒載完時也用 #0b0d14
             try {
                 document.documentElement.style.setProperty('background-color', c, 'important');
                 if (document.body) document.body.style.setProperty('background-color', c, 'important');
@@ -5185,6 +5194,13 @@ return html;
             const darkBtn = document.getElementById('theme-btn-dark');
             const lightBtn = document.getElementById('theme-btn-light');
             const agBtn = document.getElementById('theme-btn-ag');
+            const n2Btn = document.getElementById('theme-btn-n2');   // v1.5.69
+            if (n2Btn) {
+                n2Btn.classList.toggle('border-blue-500', t === 'dark2');
+                n2Btn.classList.toggle('border-slate-700', t !== 'dark2');
+                n2Btn.classList.toggle('ring-2', t === 'dark2');
+                n2Btn.classList.toggle('ring-blue-500', t === 'dark2');
+            }
             if (darkBtn) {
                 darkBtn.classList.toggle('border-blue-500', t === 'dark');
                 darkBtn.classList.toggle('border-slate-700', t !== 'dark');
@@ -5235,6 +5251,7 @@ return html;
                         <option value="dark">🌙 黑夜 (Dark Mode)</option>
                         <option value="light">☀️ 白晝 (Light Mode)</option>
                         <option value="ag-light">☀️ 白晝2 (Google Antigravity)</option>
+                        <option value="dark2">🌙 黑夜2 (深夜玻璃)</option>
                     </select>
                     <label class="block text-sm font-medium text-slate-300 mb-2">主色調 (UI 顏色)</label>
                     <select id="key-ui-color" class="w-full bg-slate-800 text-white border border-slate-700 rounded-lg p-3 text-sm focus:outline-none focus:border-blue-500">
