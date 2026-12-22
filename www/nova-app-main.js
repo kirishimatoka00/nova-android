@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.72
+   目前版本：v1.5.73
    最後更新：2026-12-22
 
    版本紀錄：
+   v1.5.73 - App v2.6.217：NOVA_APP_VERSION 2.6.217、NOVA_CHANGELOG 一筆。這個檔只改版本號；功能在新檔 nova-watch.js v1.0.0-android.1（📡 主動回應），
+            另 nova-pbudget.js v1.0.4-android.1、nova-settings-ui.js v1.5.5、nova-safety.js v1.0.7-android.1。
    v1.5.72 - App v2.6.216：NOVA_APP_VERSION 2.6.216、NOVA_CHANGELOG 一筆（修正在 nova-pbudget.js v1.0.3-android.1、nova-ideas.js v1.1.1-android.1）。這個檔只改版本號。
    v1.5.71 - App v2.6.215：拿掉「🌙 黑夜2」（使用者要求去除）：applyTheme 不再掛 html.theme-n2、novaSyncSystemBars 拿掉黑夜2 底色、updateThemeButtons 拿掉 #theme-btn-n2、
             舊版主題選單拿掉 dark2 選項；之前選了黑夜2（本機或雲端同步來的 'dark2'）一律當成黑夜。NOVA_APP_VERSION 2.6.215、NOVA_CHANGELOG 一筆。
@@ -332,10 +334,15 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.216';
+        const NOVA_APP_VERSION = '2.6.217';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.217', date: '2026-12-22', notes: [
+                '新增「📡 主動回應」（設定 › 主動與提醒）：收到新信件、排程快到或過期、記憶有新增或提到的日期快到了，NOVA 會自己判斷要不要主動找你，結果放在 📮 NOVA 通知。',
+                '三個來源各自開關，信件可設檢查間隔與條件、排程可設提前幾分鐘；回應方式可選「問我」或「只讀的直接做」（寄信等對外動作一律先問你）。',
+                '用量算在主動功能裡的新項目「📡 主動回應」，每天上限可調。App 開著時才會檢查。'
+            ] },
             { v: '2.6.216', date: '2026-12-22', notes: [
                 '修正「💡 主動建議」常出現「⚠️ 模型回的不是 JSON」：模型回到一半被輸出上限切斷。上限加大，被切斷時會救回已寫完的建議，一條都沒有才放大上限重試一次。'
             ] },

@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-pbudget.js（Android）— 主動功能的總開關、安靜時段、每天 token 用量上限與共用的模型呼叫
-   目前版本：v1.0.3-android.1
+   目前版本：v1.0.4-android.1
    最後更新：2026-12-22
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.0.4-android.1 (2026-12-22) App v2.6.217。用量多一個項目「📡 主動回應」（feature 'watch'，給新檔 nova-watch.js；每天上限預設 60k tokens，卡片上可改），
+            一樣算進主動功能合計、受總開關與安靜時段管。
    v1.0.3-android.1 (2026-12-22) App v2.6.216。修正「💡 主動建議」出現「⚠️ 模型回的不是 JSON」：模型其實有回 JSON，只是寫到一半被輸出上限切斷
             （Gemini 的思考也算在 maxOutputTokens 裡，2048 不夠用），整段解析失敗就整次作廢。
             現在 llm(…json) 改成：① 先去掉 ``` 包裝、只取第一個 { 或 [ 到最後一個 } 或 ] 之間；② 還是解析不了，就把被切斷的尾巴退回到最後一個完整的項目、自動補上結尾括號
@@ -32,9 +34,9 @@
 (function (W) {
     'use strict';
     if (W.NovaProactiveBudget) return;
-    var VERSION = '1.0.3-android.1';
-    var FEATS = { ideas: '主動建議', goals: '長期目標', triggers: '情境觸發' };
-    var DEF_CAP = { total: 300000, ideas: 60000, goals: 200000, triggers: 40000 };
+    var VERSION = '1.0.4-android.1';
+    var FEATS = { ideas: '主動建議', watch: '主動回應', goals: '長期目標', triggers: '情境觸發' };
+    var DEF_CAP = { total: 300000, ideas: 60000, watch: 60000, goals: 200000, triggers: 40000 };
     var ls = function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
     var lsSet = function (k, v) { try { localStorage.setItem(k, String(v)); } catch (e) { /* */ } };
     var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
@@ -141,7 +143,7 @@
             + '<div style="display:flex;align-items:center;gap:8px;font-size:12px;margin-top:6px">主動功能用的模型 <select id="pb-model" style="' + IN + ';width:auto">'
             + ['gemini-helium', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-4-hydrogen'].map(function (m) { return '<option value="' + m + '"' + (m === model() ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select></div>'
             + '<div style="margin-top:8px;font-size:12px;font-weight:600">每天 token 用量上限（0＝不限）</div>'
-            + row('total', '合計') + row('ideas', '💡 主動建議') + row('goals', '🎯 長期目標') + row('triggers', '📍 情境觸發')
+            + row('total', '合計') + row('ideas', '💡 主動建議') + row('watch', '📡 主動回應') + row('goals', '🎯 長期目標') + row('triggers', '📍 情境觸發')
             + '<p style="font-size:10px;opacity:.7;margin-top:4px">用量是 NOVA 自己記的近似值；雲端分身代跑長期目標拿不到實際用量，用字數估算（標「估」）。超過上限當天就不再主動做，手動按「現在…」也會被擋。</p>';
         var g = function (id) { return box.querySelector('#' + id); };
         g('pb-on').onchange = function () { lsSet('nova_pro_on', this.checked ? '1' : '0'); };

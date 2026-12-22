@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-safety.js — 執行安全（手機版）：沒人在場時的確認、自主任務續跑點、更新後自動檢查
-   目前版本：v1.0.6-android.1（對標桌面 nova-safety.js v1.0.0 的①②⑥）
+   目前版本：v1.0.7-android.1（對標桌面 nova-safety.js v1.0.0 的①②⑥）
    最後更新：2026-12-21
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.0.7-android.1 (2026-12-22) App v2.6.217。更新後自動檢查多看新檔 nova-watch.js（NovaWatch）。
    v1.0.6-android.1 (2026-12-22) App v2.6.215。白晝對比修正、設定說明收成 ⓘ 已拿掉，自動檢查不再看 NovaLightContrast、NovaNsInfo。
    v1.0.5-android.1 (2026-12-22) App v2.6.214。更新後自動檢查多看 nova-light-contrast.js（NovaLightContrast）與 nova-ns-info.js（NovaNsInfo）。
    v1.0.4-android.1 (2026-12-21) App v2.6.204。更新後自動檢查多看 nova-triggers.js（NovaTriggers）。
@@ -47,7 +48,7 @@
 (function (W) {
     'use strict';
     if (W.NovaSafety) return;
-    var VERSION = '1.0.6-android.1';
+    var VERSION = '1.0.7-android.1';
     var ls = function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
     var lsSet = function (k, v) { try { localStorage.setItem(k, String(v)); return true; } catch (e) { return false; } };
     var lsJson = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v === null ? d : v; } catch (e) { return d; } };
@@ -239,11 +240,11 @@
     }
 
     /* ═══════════════ ⑥ 更新後自動檢查 ═══════════════ */
-    var MODS = [['nova-failover.js', 'NovaFailover'], ['nova-pbudget.js', 'NovaProactiveBudget'], ['nova-ideas.js', 'NovaIdeas'], ['nova-approvals.js', 'NovaApprovals'], ['nova-health.js', 'NovaHealth'], ['nova-goals.js', 'NovaGoals'], ['nova-triggers.js', 'NovaTriggers'], ['nova-fc.js', 'NovaFC'], ['nova-notify.js', 'NovaNotify'], ['nova-desk.js', 'NovaDesk'], ['nova-remind.js', 'NovaRemind'], ['nova-caps.js', 'NovaCapsTools'],
+    var MODS = [['nova-failover.js', 'NovaFailover'], ['nova-pbudget.js', 'NovaProactiveBudget'], ['nova-ideas.js', 'NovaIdeas'], ['nova-watch.js', 'NovaWatch'], ['nova-approvals.js', 'NovaApprovals'], ['nova-health.js', 'NovaHealth'], ['nova-goals.js', 'NovaGoals'], ['nova-triggers.js', 'NovaTriggers'], ['nova-fc.js', 'NovaFC'], ['nova-notify.js', 'NovaNotify'], ['nova-desk.js', 'NovaDesk'], ['nova-remind.js', 'NovaRemind'], ['nova-caps.js', 'NovaCapsTools'],
         ['nova-digest.js', 'NovaDigest'], ['nova-safety.js', 'NovaSafety'], ['nova-termux.js', 'NovaTermux'], ['nova-skills.js', 'NovaSkills'], ['nova-workspace.js', 'NovaWorkspace'],
         ['nova-autotask-cu.js', 'NovaAutoCU'], ['nova-acc-bridge.js', 'NovaAccBridge'], ['nova-memory-core.js', 'NovaMemoryCore'], ['nova-bots.js', 'NovaBots'],
         ['nova-experts-glue.js', 'NovaExpertsGlue'], ['nova-datasync.js', 'NovaDataSync'], ['nova-vault-core.js', 'NovaVault'], ['nova-notes-tools.js', 'NovaNotesTools']];
-    var VER_MODS = [['nova-failover.js', 'NovaFailover'], ['nova-pbudget.js', 'NovaProactiveBudget'], ['nova-ideas.js', 'NovaIdeas'], ['nova-approvals.js', 'NovaApprovals'], ['nova-health.js', 'NovaHealth'], ['nova-goals.js', 'NovaGoals'], ['nova-triggers.js', 'NovaTriggers'], ['nova-notify.js', 'NovaNotify'], ['nova-desk.js', 'NovaDesk'], ['nova-remind.js', 'NovaRemind'], ['nova-caps.js', 'NovaCapsTools'], ['nova-digest.js', 'NovaDigest'], ['nova-safety.js', 'NovaSafety']];
+    var VER_MODS = [['nova-failover.js', 'NovaFailover'], ['nova-pbudget.js', 'NovaProactiveBudget'], ['nova-ideas.js', 'NovaIdeas'], ['nova-watch.js', 'NovaWatch'], ['nova-approvals.js', 'NovaApprovals'], ['nova-health.js', 'NovaHealth'], ['nova-goals.js', 'NovaGoals'], ['nova-triggers.js', 'NovaTriggers'], ['nova-notify.js', 'NovaNotify'], ['nova-desk.js', 'NovaDesk'], ['nova-remind.js', 'NovaRemind'], ['nova-caps.js', 'NovaCapsTools'], ['nova-digest.js', 'NovaDigest'], ['nova-safety.js', 'NovaSafety']];
     function scriptOf(file) {
         var ss = document.getElementsByTagName('script');
         for (var i = 0; i < ss.length; i++) { var s = ss[i].getAttribute('src') || ''; if (s.replace(/^\.\//, '').split('?')[0] === file) return s; }
