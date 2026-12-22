@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.70
-   最後更新：2026-12-21
+   目前版本：v1.5.71
+   最後更新：2026-12-22
 
    版本紀錄：
+   v1.5.71 - App v2.6.215：拿掉「🌙 黑夜2」（使用者要求去除）：applyTheme 不再掛 html.theme-n2、novaSyncSystemBars 拿掉黑夜2 底色、updateThemeButtons 拿掉 #theme-btn-n2、
+            舊版主題選單拿掉 dark2 選項；之前選了黑夜2（本機或雲端同步來的 'dark2'）一律當成黑夜。NOVA_APP_VERSION 2.6.215、NOVA_CHANGELOG 一筆。
    v1.5.70 - App v2.6.214：NOVA_APP_VERSION 2.6.214、NOVA_CHANGELOG 一筆。這個檔只改版本號；程式在 nova-imagegen.js v1.3.0（編輯圖片）、nova-failover.js v1.1.0-android.1（備援加 OpenAI）、
             nova-thoughts.js v1.0.5（思考模型補 GPT-4o mini）、nova-desk.js v1.3.3-android.1（通知對話三鈕小圖示）、新檔 nova-light-fix.css／nova-light-contrast.js（白晝對比修正）、
             新檔 nova-ns-info.js（設定頁長說明收成 ⓘ），皆移植自 nova-desktop。
@@ -329,10 +331,15 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.214';
+        const NOVA_APP_VERSION = '2.6.215';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.215', date: '2026-12-22', notes: [
+                '介面外觀改回上一版：拿掉白晝文字對比自動修正、白晝補丁、設定頁說明收成 ⓘ（說明恢復直接顯示）。',
+                '拿掉「🌙 黑夜2」主題；之前選黑夜2 的會自動改成黑夜。主題卡片恢復三欄。',
+                '通知對話上方三顆按鈕維持小圖示（看板、檢查、分串），沒有框也沒有底色。'
+            ] },
             { v: '2.6.214', date: '2026-12-22', notes: [
                 '生圖多了「✏️ 編輯圖片」：選一張圖，用一句話叫 AI 改（換背景、移除路人、改顏色、加文字…），可以連續改、回到任一版、對比改前改後。',
                 '模型備援加入 OpenAI：OpenAI 也能加備用金鑰、當備援對象，三家順序可任意排列。AI 思考的模型清單補上 GPT-4o mini。',
@@ -2504,6 +2511,7 @@ async function encodeMp3(audioBuffer) {
                 if (typeof data.enableLongMemory === 'boolean') { appState.enableLongMemory = data.enableLongMemory; localStorage.setItem('nova_long_memory', data.enableLongMemory); }
                 if (typeof data.autoTTS === 'boolean') { appState.autoTTS = data.autoTTS; localStorage.setItem('nova_auto_tts', data.autoTTS); }
                 if (typeof data.deepDiveMode === 'boolean') { appState.deepDiveMode = data.deepDiveMode; appState.enableContext = data.deepDiveMode; localStorage.setItem('nova_deep_dive', data.deepDiveMode); }
+                if (data.theme === 'dark2') data.theme = 'dark';   // v1.5.71：黑夜2 已拿掉
                 if (data.theme)       { appState.theme   = data.theme;   localStorage.setItem('nova_theme',        data.theme); }
                 if (data.uiColor)     { appState.uiColor = data.uiColor; localStorage.setItem('nova_ui_color',     data.uiColor); }
                 if (data.replyLength) { appState.replyLength = data.replyLength; localStorage.setItem('nova_reply_length', data.replyLength); }
@@ -2637,7 +2645,7 @@ async function encodeMp3(audioBuffer) {
             currentSessionId: (function () { var s = localStorage.getItem('nova_current_session'); try { if (s && JSON.parse(localStorage.getItem('nova_private_locked') || '[]').map(String).indexOf(String(s)) >= 0) { s = Date.now().toString(); localStorage.setItem('nova_current_session', s); } } catch (e) { /* */ } return s || Date.now().toString(); })(),
             pinnedSessions: JSON.parse(localStorage.getItem('nova_pinned_sessions') || '[]'),
             chatTitles: JSON.parse(localStorage.getItem('nova_chat_titles') || '{}'),
-            theme: localStorage.getItem('nova_theme') || 'dark',
+            theme: (localStorage.getItem('nova_theme') === 'dark2' ? 'dark' : localStorage.getItem('nova_theme')) || 'dark',   // v1.5.71：黑夜2 已拿掉
             weather: { temp: '--', condition: 'cloudy', humidity: '--', wind: '--', loc: '未定位' },
             keys: { gemini: localStorage.getItem('nova_key_gemini')||'', groq: localStorage.getItem('nova_key_groq')||'', cohere: localStorage.getItem('nova_key_cohere')||'', deepseek: localStorage.getItem('nova_key_deepseek')||'', openai: localStorage.getItem('nova_key_openai')||'', grok: localStorage.getItem('nova_key_grok')||'', firecrawl: localStorage.getItem('nova_key_firecrawl')||'', local: localStorage.getItem('nova_key_local')||'', serpapi: localStorage.getItem('nova_key_serpapi')||'', aws_ak: localStorage.getItem('nova_key_aws_ak')||'', aws_sk: localStorage.getItem('nova_key_aws_sk')||'', aws_region: localStorage.getItem('nova_key_aws_region')||'ap-northeast-1', gmaps: localStorage.getItem('nova_key_gmaps')||'' },
             localApiUrl: localStorage.getItem('nova_local_api_url')||'http://127.0.0.1:8080',
@@ -3151,6 +3159,7 @@ return html;
         };
 
         window.applyTheme = function(theme) {
+            if (theme === 'dark2') theme = 'dark';   // v1.5.71：黑夜2 已拿掉，舊設定當黑夜
             appState.theme = theme;
             localStorage.setItem('nova_theme', theme);
 
@@ -5165,7 +5174,7 @@ return html;
                 document.documentElement.classList.remove('theme-light');
             }
             document.documentElement.classList.toggle('theme-ag', theme === 'ag-light');
-            document.documentElement.classList.toggle('theme-n2', theme === 'dark2');   // v1.5.69：🌙 黑夜2（nova-n2-theme.css）
+            document.documentElement.classList.remove('theme-n2');   // v1.5.71：黑夜2 已拿掉（清掉舊 class）
             window.novaSyncSystemBars(theme);   // v1.4.2：狀態列／導覽列跟 App 背景同色（取代原本寫死的 #ffffff／#020617）
         };
         // v1.4.2（App v2.6.133）：系統狀態列（上）與導覽列（下）跟 App 背景同色——直接讀 nova-ui.css 的 --nv-canvas（B 案：黑夜 #131a24、白晝 #fafbfd），
@@ -5173,10 +5182,10 @@ return html;
         window.novaSyncSystemBars = function(theme, _retry) {
             theme = theme || (window.appState && appState.theme) || localStorage.getItem('nova_theme') || 'dark';
             var light = (theme === 'light' || theme === 'ag-light');
-            var fallback = theme === 'ag-light' ? '#fdfdfe' : theme === 'dark2' ? '#0b0d14' : (light ? '#fafbfd' : '#131a24');
+            var fallback = theme === 'ag-light' ? '#fdfdfe' : (light ? '#fafbfd' : '#131a24');
             var c = '';
             try { c = getComputedStyle(document.documentElement).getPropertyValue('--nv-canvas').trim(); } catch(e) {}
-            if (!/^#[0-9a-fA-F]{6}$/.test(c) || (theme === 'ag-light' && c.toLowerCase() === '#fafbfd') || (theme === 'dark2' && c.toLowerCase() === '#131a24')) c = fallback;   // v1.5.69：黑夜2 樣式表還沒載完時也用 #0b0d14
+            if (!/^#[0-9a-fA-F]{6}$/.test(c) || (theme === 'ag-light' && c.toLowerCase() === '#fafbfd')) c = fallback;
             try {
                 document.documentElement.style.setProperty('background-color', c, 'important');
                 if (document.body) document.body.style.setProperty('background-color', c, 'important');
@@ -5204,13 +5213,6 @@ return html;
             const darkBtn = document.getElementById('theme-btn-dark');
             const lightBtn = document.getElementById('theme-btn-light');
             const agBtn = document.getElementById('theme-btn-ag');
-            const n2Btn = document.getElementById('theme-btn-n2');   // v1.5.69
-            if (n2Btn) {
-                n2Btn.classList.toggle('border-blue-500', t === 'dark2');
-                n2Btn.classList.toggle('border-slate-700', t !== 'dark2');
-                n2Btn.classList.toggle('ring-2', t === 'dark2');
-                n2Btn.classList.toggle('ring-blue-500', t === 'dark2');
-            }
             if (darkBtn) {
                 darkBtn.classList.toggle('border-blue-500', t === 'dark');
                 darkBtn.classList.toggle('border-slate-700', t !== 'dark');
@@ -5261,7 +5263,6 @@ return html;
                         <option value="dark">🌙 黑夜 (Dark Mode)</option>
                         <option value="light">☀️ 白晝 (Light Mode)</option>
                         <option value="ag-light">☀️ 白晝2 (Google Antigravity)</option>
-                        <option value="dark2">🌙 黑夜2 (深夜玻璃)</option>
                     </select>
                     <label class="block text-sm font-medium text-slate-300 mb-2">主色調 (UI 顏色)</label>
                     <select id="key-ui-color" class="w-full bg-slate-800 text-white border border-slate-700 rounded-lg p-3 text-sm focus:outline-none focus:border-blue-500">

@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════
    nova-subpage.js（Android）— 向量資料庫、簡報生成改在主畫面上面開，不再整頁跳走
-   目前版本：v1.0.2-android.1（對標桌面 nova-keybridge.js v1.0.0＋nova-app-main.js v1.81.0 的 novaOpenSubPage）
+   目前版本：v1.0.3-android.1（對標桌面 nova-keybridge.js v1.0.0＋nova-app-main.js v1.81.0 的 novaOpenSubPage）
    最後更新：2026-12-22
 
    版本紀錄（只記這個檔案自己的變更）：
+   v1.0.3-android.1 (2026-12-22) App v2.6.215。黑夜2 已拿掉，疊層預設底色拿掉 dark2 分支（舊的 dark2 照黑夜 #131a24）。
    v1.0.2-android.1 (2026-12-22) App v2.6.213。疊層開啟時的預設底色支援新主題「🌙 黑夜2」（dark2 → #0b0d14）。
    v1.0.1-android.1 (2026-12-20) App v2.6.199。疊層開啟時的預設底色支援「☀️ 白晝2（ag-light → #fdfdfe）」與現有白晝（#fafbfd）／黑夜（#131a24）。
    v1.0.0-android.1 (2026-12-20) App v2.6.198。新檔。使用者回報（電腦版先遇到、手機也有）：跳到向量資料庫再回主畫面，原本已輸入暗碼解鎖的狀態被解除；
@@ -28,7 +29,7 @@
 (function (W) {
     'use strict';
     if (W.NovaSubpage) return;
-    var VERSION = '1.0.2-android.1';
+    var VERSION = '1.0.3-android.1';
     var PAGES = /(^|\/)(knowledgebank|presentation_generator)\.html(\?|#|$)/i;
     var hostApi = null;
     try { var P = W.parent; if (P && P !== W && P.NovaSubpage && P.NovaSubpage.isHost) hostApi = P.NovaSubpage; } catch (e) { hostApi = null; }
@@ -58,7 +59,7 @@
     /* ════════ 主畫面 ════════ */
     var S = { ov: null, ifr: null, url: '', hist: false, ignorePop: false };
     function isOpen() { return !!S.ov; }
-    function bg() { try { var t = localStorage.getItem('nova_theme') || 'dark'; return t === 'ag-light' ? '#fdfdfe' : t === 'dark2' ? '#0b0d14' : (t === 'light' ? '#fafbfd' : '#131a24'); } catch (e) { return '#131a24'; } }
+    function bg() { try { var t = localStorage.getItem('nova_theme') || 'dark'; return t === 'ag-light' ? '#fdfdfe' : (t === 'light' ? '#fafbfd' : '#131a24'); } catch (e) { return '#131a24'; } }
     function open(url) {
         url = String(url || '');
         if (!url) return false;
