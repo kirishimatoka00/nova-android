@@ -1,9 +1,16 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.75
-   最後更新：2026-12-22
+   目前版本：v1.5.76
+   最後更新：2026-12-27
 
    版本紀錄：
+   v1.5.76 - App v2.6.220：讓多 Bot 與主聊天都具備刪除（及查詢／新增／修改）Google 行事曆排程的權限（搭配 nova-google.js v1.9.3、nova-bots.js v1.3.5-android.1、nova-experts-glue.js v1.11.4、nova-caps.js v1.1.1-android.1）：
+            ① 主聊天內建工具（builtin）新增 Google 行事曆 4 個工具：calendar_list（唯讀查詢，支援 range／q／time_min／time_max）、calendar_create、calendar_update、calendar_delete（永久刪除事件，高風險，needsConfirm:true＋serial:true）。
+               提到 Google 行事曆／行事曆／行程（或工具迴圈被強制啟動）時自動帶入；未授權時呼叫會回傳授權指引。
+            ② novaRunToolChat 確認視窗（confirmFn）針對 calendar_delete（以及 calendar_create／calendar_update）提供清楚的人類可讀確認摘要，刪除前若模型未帶標題還會自動向 Google 行事曆讀取該事件標題與時間供使用者核對。
+            ③ novaFcShouldAuto 偵測到 Google 行事曆關鍵字且已授權「行事曆」（或明確提到 Google 行事曆）時，即使「一般對話自動使用工具」未開啟也會自動進入工具迴圈。
+            ④ 設定 › 整合 › 工具與 MCP（#fc-builtin-list）新增四個 Google 行事曆工具開關，可個別停用。
+            ★ NOVA_APP_VERSION 2.6.220、NOVA_CHANGELOG。
    v1.5.75 - App v2.6.219：NOVA_APP_VERSION 2.6.219、NOVA_CHANGELOG 一筆。這個檔只改版本號；修正在 nova-pbudget.js v1.0.6-android.1（主動功能的模型輸出上限放大、被切斷就重試）。
    v1.5.74 - App v2.6.218：NOVA_APP_VERSION 2.6.218、NOVA_CHANGELOG 一筆（2.6.217 那筆的說明改成 v2.6.218 這筆為準）。這個檔只改版本號；功能在 nova-watch.js v1.1.0-android.1。
    v1.5.73 - App v2.6.217：NOVA_APP_VERSION 2.6.217、NOVA_CHANGELOG 一筆。這個檔只改版本號；功能在新檔 nova-watch.js v1.0.0-android.1（📡 主動回應），
@@ -336,10 +343,15 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.219';
+        const NOVA_APP_VERSION = '2.6.220';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.220', date: '2026-12-27', notes: [
+                '多 Bot 與主聊天新增「刪除 Google 行事曆排程」權限（沿用既有的 Google「行事曆」calendar.events 授權，已授權者不必重新連接）：',
+                '・多 Bot：寫入動作群組新增「行事曆刪除事件（calendar_delete）」，列為高風險動作（需開啟寫入總開關並逐 Bot 勾選，每次刪除前跳出確認視窗，沒人在場時不自行刪除）；calendar_list 支援關鍵字與日期範圍查詢。',
+                '・主聊天：內建工具新增 Google 行事曆查詢／新增／修改／刪除（calendar_list／calendar_create／calendar_update／calendar_delete），對話提到 Google 行事曆或行程時自動啟用，執行刪除前會讀取事件標題與時間並跳出確認視窗；可在 設定 › 整合 › 工具與 MCP 個別開關。'
+            ] },
             { v: '2.6.219', date: '2026-12-22', notes: [
                 '主動功能（💡 主動建議、⚡ 主動觸發）呼叫模型時，輸出上限一律放大（至少 8192 tokens，只算實際用量），不再因為模型「思考」用掉上限而回到一半被切斷；萬一還是被切斷，會用兩倍上限再試一次，仍不行才用已寫完的部分。'
             ] },
@@ -9486,6 +9498,85 @@ msg.files : (msg.file ? [msg.file] : []);
                     });
                 }
             } catch (e) { console.warn('[NOVA][社群近況] 工具載入略過', e); }
+            // v1.5.76（App v2.6.220）：Google 行事曆（nova-google.js v1.9.3）——查詢、新增、修改與刪除 Google Calendar 排程；提到行事曆／行程（或工具迴圈被強制啟動）時帶入
+            try {
+                const G = window.NovaGoogle;
+                const curT = String(window._novaFcCurText || '');
+                const hasCal = !!(G && G._connected && G._connected() && G._has && G._has('calendar'));
+                const explicitGcal = /(google\s*行事曆|google\s*calendar)/i.test(curT);
+                const mentionsCal = explicitGcal || /(行事曆|行程|排程|日曆|calendar|schedule|預約|會議)/i.test(curT);
+                if (G && (window._novaFcForce || explicitGcal || (hasCal && mentionsCal))) {
+                    const calGuard = function () {
+                        if (!G._connected || !G._connected()) return '尚未連接 Google（請到「＋選單 → Google 整合」連接並勾選「行事曆」授權）。';
+                        if (!G._has || !G._has('calendar')) return '目前的 Google 授權不含「行事曆」。請到「Google 整合 → 連接」勾選「行事曆」後重新按「連接 Google」。';
+                        return '';
+                    };
+                    out.push({
+                        name: 'calendar_list', label: 'Google 行事曆查詢', readOnly: true,
+                        description: '列出或搜尋使用者的 Google 行事曆（Google Calendar）事件，回傳時間、標題、地點與 event_id。要修改或刪除 Google 行事曆事件前，請先用這個工具查出正確 event_id。',
+                        parameters: { type: 'object', properties: {
+                            range: { type: 'string', description: '查詢範圍：day（今天）／week（7 天，預設）／month（30 天）' },
+                            q: { type: 'string', description: '選填：事件標題或內容關鍵字' },
+                            time_min: { type: 'string', description: '選填：起始日期或時間（YYYY-MM-DD 或 ISO 8601）' },
+                            time_max: { type: 'string', description: '選填：結束日期或時間（YYYY-MM-DD 或 ISO 8601）' }
+                        } },
+                        run: async function (a) {
+                            const err = calGuard(); if (err) return { success: false, text: err };
+                            const rg = ['day', 'week', 'month'].indexOf(String(a && a.range)) >= 0 ? String(a.range) : 'week';
+                            const ev = await G.calendarList({ range: rg, q: a && a.q, timeMin: a && a.time_min, timeMax: a && a.time_max });
+                            if (!ev.length) return { success: true, text: '（這段期間 Google 行事曆沒有符合的事件）' };
+                            return { success: true, text: ev.map(function (e) { return e.start + ' → ' + e.end + '｜' + e.summary + (e.location ? '｜' + e.location : '') + '｜id=' + e.id; }).join('\n') };
+                        }
+                    });
+                    out.push({
+                        name: 'calendar_create', label: 'Google 行事曆新增事件', readOnly: false, needsConfirm: true, serial: true,
+                        description: '在 Google 行事曆新增一個事件（start／end 用 ISO 8601 含時區或 YYYY-MM-DD 整天；end 省略＝1 小時）。執行前會先請使用者確認。',
+                        parameters: { type: 'object', properties: {
+                            summary: { type: 'string', description: '事件標題' },
+                            start: { type: 'string', description: '開始時間（ISO 8601 如 2026-12-28T09:00:00+08:00，或整天 2026-12-28）' },
+                            end: { type: 'string', description: '結束時間（選填，省略則為開始後 1 小時）' },
+                            location: { type: 'string', description: '地點（選填）' },
+                            description: { type: 'string', description: '說明（選填）' }
+                        }, required: ['summary', 'start'] },
+                        run: async function (a) {
+                            const err = calGuard(); if (err) return { success: false, text: err };
+                            const r = await G.calendarCreate(a || {});
+                            return { success: true, text: '已在 Google 行事曆新增事件「' + r.summary + '」' + r.start + ' → ' + r.end + '｜id=' + r.id };
+                        }
+                    });
+                    out.push({
+                        name: 'calendar_update', label: 'Google 行事曆修改事件', readOnly: false, needsConfirm: true, serial: true,
+                        description: '修改既有的 Google 行事曆事件（需先用 calendar_list 取得 event_id）。屬高風險動作，執行前會先請使用者確認。',
+                        parameters: { type: 'object', properties: {
+                            event_id: { type: 'string', description: '由 calendar_list 取得的 event_id' },
+                            summary: { type: 'string', description: '新標題（選填）' },
+                            start: { type: 'string', description: '新開始時間（ISO 8601，選填）' },
+                            end: { type: 'string', description: '新結束時間（ISO 8601，選填）' },
+                            location: { type: 'string', description: '新地點（選填）' },
+                            description: { type: 'string', description: '新說明（選填）' }
+                        }, required: ['event_id'] },
+                        run: async function (a) {
+                            const err = calGuard(); if (err) return { success: false, text: err };
+                            const r = await G.calendarUpdate(a || {});
+                            return { success: true, text: '已修改 Google 行事曆事件「' + r.summary + '」' + r.start + ' → ' + r.end + '｜id=' + r.id };
+                        }
+                    });
+                    out.push({
+                        name: 'calendar_delete', label: 'Google 行事曆刪除事件', readOnly: false, needsConfirm: true, serial: true,
+                        description: '永久刪除既有的 Google 行事曆事件（不可復原；請先用 calendar_list 查到正確 event_id，並帶上 summary 與 start 給確認視窗顯示）。屬高風險動作，每次皆須使用者確認。',
+                        parameters: { type: 'object', properties: {
+                            event_id: { type: 'string', description: '由 calendar_list 取得的 event_id' },
+                            summary: { type: 'string', description: '事件標題（給確認視窗顯示）' },
+                            start: { type: 'string', description: '事件開始時間（給確認視窗顯示，選填）' }
+                        }, required: ['event_id'] },
+                        run: async function (a) {
+                            const err = calGuard(); if (err) return { success: false, text: err };
+                            const r = await G.calendarDelete((a && a.event_id) || '');
+                            return { success: true, text: '已從 Google 行事曆刪除事件' + (r.summary ? '「' + r.summary + '」' : '') + (r.start ? '（' + r.start + '）' : '') + '｜id=' + r.id };
+                        }
+                    });
+                }
+            } catch (e) { console.warn('[NOVA][Google行事曆] 工具載入略過', e); }
             return out.filter(function (t) { return !window.novaFcCfg.isOff('builtin:' + t.name); });
         } });
         // v2.6.70：給自主模式等其他功能直接呼叫的搜尋入口（走上面的 web_search 內建工具）
@@ -9581,6 +9672,29 @@ msg.files : (msg.file ? [msg.file] : []);
                     else if (e.type === 'cache_create_failed' || e.type === 'cache_rejected') console.warn('[NOVA][FC] Context Cache：', e);
                 };
                 const confirmFn = async function (tool, args) {
+                    args = args || {};
+                    if (tool && tool.name === 'calendar_delete') {
+                        let title = String(args.summary || '').trim(), when = String(args.start || '').trim();
+                        if ((!title || !when) && args.event_id && window.NovaGoogle && typeof NovaGoogle.calendarGet === 'function') {
+                            try { const ev = await NovaGoogle.calendarGet(args.event_id); if (ev) { if (!title && ev.summary) title = ev.summary; if (!when && ev.start) when = ev.start + (ev.end ? ' → ' + ev.end : ''); } } catch (e) { /* 讀不到細節照舊顯示 id */ }
+                        }
+                        const lines = ['⚠️ AI 想刪除 Google 行事曆排程（永久刪除，不可復原）：'];
+                        if (title) lines.push('標題：' + title);
+                        if (when) lines.push('時間：' + when);
+                        lines.push('事件 ID：' + String(args.event_id || '（未提供）'));
+                        lines.push('\n確定要刪除這個 Google 行事曆事件嗎？');
+                        return await showConfirm(lines.join('\n'));
+                    }
+                    if (tool && (tool.name === 'calendar_create' || tool.name === 'calendar_update')) {
+                        const lines = ['📅 AI 想' + (tool.name === 'calendar_create' ? '新增' : '修改') + ' Google 行事曆排程：'];
+                        if (args.event_id) lines.push('事件 ID：' + args.event_id);
+                        if (args.summary) lines.push('標題：' + args.summary);
+                        if (args.start) lines.push('開始：' + args.start);
+                        if (args.end) lines.push('結束：' + args.end);
+                        if (args.location) lines.push('地點：' + args.location);
+                        lines.push('\n要允許執行嗎？');
+                        return await showConfirm(lines.join('\n'));
+                    }
                     let a = ''; try { a = JSON.stringify(args); } catch (e) {}
                     return await showConfirm('AI 想呼叫工具：\n【' + (tool.label || tool.name) + '】\n參數：' + a.slice(0, 300) + '\n\n這個工具沒有標示為唯讀，要允許嗎？');
                 };
@@ -9653,9 +9767,17 @@ msg.files : (msg.file ? [msg.file] : []);
                 const _soHit = !!(window.NovaSocial && window.NovaSocial.wantsAuto(text) && !window.novaFcCfg.isOff('builtin:social_recent'));   // v1.5.15：社群近況研究
                 const _ntHit = !!(window.NovaNotesTools && window.NovaNotesTools.ready() && window.NovaNotesTools.wanted(text))   // v1.5.43：提到筆記 → 走工具迴圈（讀寫筆記）
                     || !!(window.NovaCapsTools && window.NovaCapsTools.wanted(text) && !window.novaFcCfg.isOff('caps:nova_feature_run'));   // v1.5.52：提到 NOVA 自己的功能 → 走工具迴圈
+                const _calHit = (function () {   // v1.5.76：提到 Google 行事曆／行程時自動走工具迴圈（查詢／新增／修改／刪除）
+                    const G = window.NovaGoogle; if (!G) return false;
+                    const explicitGcal = /(google\s*行事曆|google\s*calendar)/i.test(text);
+                    const hasCal = !!(G._connected && G._connected() && G._has && G._has('calendar'));
+                    const anyOn = ['calendar_list', 'calendar_create', 'calendar_update', 'calendar_delete'].some(function (n) { return !window.novaFcCfg.isOff('builtin:' + n); });
+                    if (!anyOn) return false;
+                    return explicitGcal || (hasCal && /(行事曆|行程|日曆|calendar)/i.test(text));
+                })();
                 let _rsHit = false;   // v1.5.37：NovaResearch——提到配方／批號／庫存等，而且手機上有研發專案時才走工具迴圈
                 try { const RC = window.NovaResearchCore; if (RC && RC.tools && RC.tools.looksLike(text) && RC.tools.names.some(function (n) { return RC.tools.enabled(n) && !window.novaFcCfg.isOff('builtin:' + n); })) _rsHit = (await RC.store.list('project')).length > 0; } catch (e) { _rsHit = false; }
-                if (hasFile || (!_tvHit && !_trHit && !_soHit && !_rsHit && !_ntHit)) return false;
+                if (hasFile || (!_tvHit && !_trHit && !_soHit && !_rsHit && !_ntHit && !_calHit)) return false;
                 if (appState.currentModel !== 'gemini' && appState.currentModel !== 'grok') return false;
                 if (appState.translateMode !== 'off' || appState.isLiveMode) return false;
                 return true;
@@ -9704,7 +9826,7 @@ msg.files : (msg.file ? [msg.file] : []);
             const cr = document.getElementById('fc-cache-round'); if (cr) cr.value = window.novaFcCfg.cacheRound();
             // 內建
             const bl = document.getElementById('fc-builtin-list');
-            if (bl) { bl.textContent = ''; [['get_current_datetime', '目前日期時間'], ['kb_search', '搜尋向量資料庫（知識庫）'], ['transit_thsr', '高鐵時刻票價（TDX）'], ['transit_tra', '台鐵時刻票價（TDX）'], ['transit_metro', '捷運票價首末班（TDX）'], ['transit_bus', '公車動態班表（TDX）'], ['travel_where_am_i', 'TravelAgent 我的位置與天氣'], ['travel_nearby', 'TravelAgent 附近設施（2 公里）'], ['travel_route', 'TravelAgent 路線規劃'], ['social_recent', '社群近況研究（Reddit／HN／GitHub／YouTube／Polymarket）']].forEach(function (x) { bl.appendChild(_fcCheckRow('builtin:' + x[0], x[1])); }); }
+            if (bl) { bl.textContent = ''; [['get_current_datetime', '目前日期時間'], ['kb_search', '搜尋向量資料庫（知識庫）'], ['calendar_list', 'Google 行事曆查詢'], ['calendar_create', 'Google 行事曆新增事件（需確認）'], ['calendar_update', 'Google 行事曆修改事件（高風險確認）'], ['calendar_delete', 'Google 行事曆刪除事件（高風險確認）'], ['transit_thsr', '高鐵時刻票價（TDX）'], ['transit_tra', '台鐵時刻票價（TDX）'], ['transit_metro', '捷運票價首末班（TDX）'], ['transit_bus', '公車動態班表（TDX）'], ['travel_where_am_i', 'TravelAgent 我的位置與天氣'], ['travel_nearby', 'TravelAgent 附近設施（2 公里）'], ['travel_route', 'TravelAgent 路線規劃'], ['social_recent', '社群近況研究（Reddit／HN／GitHub／YouTube／Polymarket）']].forEach(function (x) { bl.appendChild(_fcCheckRow('builtin:' + x[0], x[1])); }); }
             // 技能
             const sl = document.getElementById('fc-skill-list');
             if (sl) {

@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════════════════
  * nova-caps.js — NOVA 功能目錄（手機版）：讓一般對話的 AI 認得 NOVA 自己的內建功能，並能實際調用
- *   目前版本：v1.1.0-android.1（對標桌面 nova-caps.js v1.0.0）
- *   最後更新：2026-12-19
+ *   目前版本：v1.1.1-android.1（對標桌面 nova-caps.js v1.0.0）
+ *   最後更新：2026-12-27
  *
  * 版本紀錄（只記這個檔案自己的變更）：
+ *   v1.1.1-android.1 (2026-12-27) App v2.6.220。功能目錄中 google 項目說明補上「一般對話與多 Bot 可查詢、新增、修改與刪除 Google 行事曆排程（修改與刪除前會先請使用者確認）」。
  *   v1.1.0-android.1 (2026-12-19) App v2.6.195。沒人在場時的確認（搭配新檔 nova-safety.js v1.0.0-android.1）：高風險動作的底部確認面板
  *     在沒人在場的一輪（Telegram 傳來、排程觸發，NovaSafety.unattended()）跳出時，同時推到「📮 NOVA 通知」、手機通知與 Telegram，
  *     等待時間改照「執行安全」的設定（預設 30 分鐘），逾時＝拒絕並再通知一次；有人在場時照舊 5 分鐘、不通知。結果記進 nova_safety_log。
@@ -30,7 +31,7 @@
 (function (global) {
   'use strict';
   if (global.NovaCapsTools) return;
-  var VERSION = '1.1.0-android.1';
+  var VERSION = '1.1.1-android.1';
 
   function S(v) { return v == null ? '' : String(v); }
   function clip(s, n) { s = S(s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; }
@@ -252,7 +253,7 @@
     ['memory', '記憶與大腦圖譜', '記憶', '設定 › 記憶；大腦圖譜', '記住你的身分、偏好、做法與專案，回答時自動帶入。', '記憶'],
     ['voice', '語音輸入與朗讀', '系統', '輸入列麥克風；設定 › 語音與錄音', '語音輸入、朗讀、連續對話。', '語音'],
     ['telegram', 'Telegram', '整合', '設定 › Telegram', '用 Telegram 收提醒與交辦（連上雲端分身時由雲端收）。', 'Telegram'],
-    ['google', 'Google 整合（Gmail、行事曆、Drive 同步）', '整合', '+ 選單 Google', 'Gmail 唯讀、行事曆、Drive 跨裝置同步。', 'Google'],
+    ['google', 'Google 整合（Gmail、行事曆、Drive 同步）', '整合', '+ 選單 Google；一般對話可直接用 calendar_list／calendar_create／calendar_update／calendar_delete 查詢、新增、修改與刪除 Google 行事曆事件', 'Gmail、Google 行事曆（含查詢、新增、修改與刪除排程，寫入與刪除前會請使用者確認）、Drive 跨裝置同步。', 'Google'],
     ['vault', '資料保管與暗碼鎖', '安全', '設定 › 資料保管；左上 ∞ 連點三下解鎖', '鎖定時不顯示提醒、不同步。', '資料保管'],
     ['backup', '備份與還原', '資料', '設定 › 資料管理', '把設定、對話、筆記、排程存成備份檔。', '備份'],
     ['models', '模型與金鑰', '模型', '設定 › 模型與金鑰', 'Gemini、Grok、GPT 等模型的金鑰與選擇。', '模型']

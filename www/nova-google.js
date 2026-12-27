@@ -1,4 +1,4 @@
-/* nova-google.js — v1.9.2 (2026-12-15)
+/* nova-google.js — v1.9.3 (2026-12-27)
  * 手機版 Google 整合（階段 1~3）：App 內 OAuth（PKCE，系統瀏覽器＋GitHub Pages 轉址頁＋nova120://oauth 深度連結）、
  *   ① Drive 雙向同步：檔名 NOVA_Sync_Bundle.json，與桌面版同格式（todos／notes／deletedIds 做 last-write-wins 合併，
  *      其餘欄位 documents／folders／chunks 原封不動保留，不會被手機覆蓋）。
@@ -8,6 +8,9 @@
  *   需要「Web 應用程式」類型的 OAuth 用戶端，並把轉址 URI（預設 https://kirishimatoka00.github.io/nova-android/oauth.html）加進該用戶端。
  * 介面：+選單「Google」鈕、設定頁「Google 整合」鈕 → #nova-google-modal。
  * 版本紀錄
+ *   v1.9.3 2026-12-27  App v2.6.220：新增 calendarGet／calendarDelete（刪除 Google 行事曆主行事曆事件；沿用既有 calendar.events 授權，不必重新授權）；
+ *                      calendarList 擴充支援物件參數 { range, days, timeMin, timeMax, q }（向後相容字串 'day'/'week'/'month'），方便精準搜尋要刪除的排程；
+ *                      授權顯示文字更新為「行事曆（讀／新增／修改／刪除事件）」。VERSION 常數同步更新為 '1.9.3'。
  *   v1.9.2 2026-12-15  App v2.6.192：同步成功時另外記下數字時間 localStorage nova_gsync_last_ms（原本 nova_gsync_last 是給人看的文字），
  *                      給每日提醒判斷「發提醒前的同步有沒有成功」與「手機有幾筆排程改動還沒同步」用（nova-digest.js v2.4.0-android.1）。
  *                      同步流程與格式都沒改。
@@ -52,7 +55,7 @@
   function scopesSel() { try { return JSON.parse(g('nova_google_scopes', '["drive","gmail","docs"]')); } catch (e) { return ['drive', 'gmail', 'docs']; } }
   function connected() { var t = tokens(); return !!(t && (t.refresh_token || t.access_token)); }
   function has(sc) { var t = tokens(); if (!t) return false; var sp = (t.scope || '').split(/\s+/); if (sc === 'gmail') return sp.indexOf(SCOPES.gmail) !== -1 || sp.indexOf(SCOPES.gmailmod) !== -1; return sp.indexOf(SCOPES[sc]) !== -1; }
-  var SC_NAMES = { 'https://www.googleapis.com/auth/drive': 'Drive（完整）', 'https://www.googleapis.com/auth/gmail.readonly': 'Gmail 唯讀', 'https://www.googleapis.com/auth/gmail.modify': 'Gmail 寫入（草稿／寄信／垃圾桶）', 'https://www.googleapis.com/auth/documents': 'Docs', 'https://www.googleapis.com/auth/calendar.events': '行事曆（讀／新增／修改事件）', 'https://www.googleapis.com/auth/drive.appdata': 'Drive 隱藏資料夾（資料保管）', openid: '身分（openid）', email: '電子郵件地址' };
+  var SC_NAMES = { 'https://www.googleapis.com/auth/drive': 'Drive（完整）', 'https://www.googleapis.com/auth/gmail.readonly': 'Gmail 唯讀', 'https://www.googleapis.com/auth/gmail.modify': 'Gmail 寫入（草稿／寄信／垃圾桶）', 'https://www.googleapis.com/auth/documents': 'Docs', 'https://www.googleapis.com/auth/calendar.events': '行事曆（讀／新增／修改／刪除事件）', 'https://www.googleapis.com/auth/drive.appdata': 'Drive 隱藏資料夾（資料保管）', openid: '身分（openid）', email: '電子郵件地址' };
   function grantedList() { var t = tokens(); return t ? (t.scope || '').split(/\s+/).filter(Boolean).map(function (x) { return SC_NAMES[x] || x; }) : []; }
 
   /* ───────── OAuth（PKCE） ───────── */
@@ -313,10 +316,24 @@
   /* 行事曆（需要「行事曆」授權 calendar.events；預設主行事曆）與 Google 文件寫入 */
   function needScope(k, label) { if (!has(k)) throw new Error('目前的 Google 授權不含「' + label + '」。請到 Google 整合 → 連接，勾選「' + label + '」後重新按「連接 Google」。'); }
   function calEvt(e) { return { id: e.id, summary: e.summary || '（無標題）', start: (e.start && (e.start.dateTime || e.start.date)) || '', end: (e.end && (e.end.dateTime || e.end.date)) || '', location: e.location || '', description: e.description ? String(e.description).slice(0, 300) : '', status: e.status || '' }; }
-  async function calendarList(range) {
+  async function calendarList(arg) {
     needScope('calendar', '行事曆');
-    var days = range === 'month' ? 30 : range === 'week' ? 7 : 1, now = new Date(), t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()), t1 = new Date(t0.getTime() + days * 86400000);
-    var j = await apiJson('https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=50&timeMin=' + encodeURIComponent(t0.toISOString()) + '&timeMax=' + encodeURIComponent(t1.toISOString()));
+    var opts = (arg && typeof arg === 'object') ? arg : { range: arg };
+    var rg = String(opts.range || 'week').toLowerCase();
+    var days = opts.days ? Math.min(90, Math.max(1, parseInt(opts.days, 10) || 7)) : (rg === 'month' ? 30 : rg === 'week' ? 7 : 1);
+    var now = new Date(), t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()), t1 = new Date(t0.getTime() + days * 86400000);
+    var normT = function (v, endOfDay) {
+      v = String(v || '').trim(); if (!v) return '';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v + (endOfDay ? 'T23:59:59+08:00' : 'T00:00:00+08:00');
+      if (/[zZ]$|[+-]\d{2}:?\d{2}$/.test(v)) return v;
+      return (v.length === 16 ? v + ':00' : v) + '+08:00';
+    };
+    var tMin = normT(opts.timeMin || opts.time_min, false) || t0.toISOString();
+    var tMax = normT(opts.timeMax || opts.time_max, true) || t1.toISOString();
+    var url = 'https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=50&timeMin=' + encodeURIComponent(tMin) + '&timeMax=' + encodeURIComponent(tMax);
+    var q = String(opts.q || '').trim();
+    if (q) url += '&q=' + encodeURIComponent(q);
+    var j = await apiJson(url);
     return (j.items || []).map(calEvt);
   }
   function calTime(v, endOf) {
@@ -350,11 +367,29 @@
     var j = await apiJson('https://www.googleapis.com/calendar/v3/calendars/primary/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(calBody(a, true)) });
     return calEvt(j);
   }
-  async function calendarUpdate(a) {
-    needScope('calendar', '行事曆'); a = a || {}; var id = String(a.event_id || '').trim();
-    if (!/^[A-Za-z0-9_-]{4,1024}$/.test(id)) throw new Error('event_id 格式不對');
-    var j = await apiJson('https://www.googleapis.com/calendar/v3/calendars/primary/events/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(calBody(a, false)) });
+  function validCalId(id) {
+    id = String(id || '').trim();
+    if (!/^[A-Za-z0-9_.\-@]{4,1024}$/.test(id) || id.indexOf('..') !== -1) throw new Error('event_id 格式不對');
+    return id;
+  }
+  async function calendarGet(eventId) {
+    needScope('calendar', '行事曆');
+    var id = validCalId(eventId);
+    var j = await apiJson('https://www.googleapis.com/calendar/v3/calendars/primary/events/' + encodeURIComponent(id));
     return calEvt(j);
+  }
+  async function calendarUpdate(a) {
+    needScope('calendar', '行事曆'); a = a || {}; var id = validCalId(a.event_id);
+    var j = await apiJson('https://www.googleapis.com/calendar/v3/calendars/primary/events/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(calBody(a, false)) });
+    return calEvt(j);
+  }
+  async function calendarDelete(eventId) {
+    needScope('calendar', '行事曆');
+    var id = validCalId(typeof eventId === 'object' && eventId ? eventId.event_id || eventId.id : eventId);
+    var info = null;
+    try { info = await calendarGet(id); } catch (e) { /* 無法預先讀取細節仍可嘗試刪除 */ }
+    await apiJson('https://www.googleapis.com/calendar/v3/calendars/primary/events/' + encodeURIComponent(id), { method: 'DELETE' });
+    return { id: id, deleted: true, summary: (info && info.summary) || '', start: (info && info.start) || '', end: (info && info.end) || '' };
   }
   async function docsWrite(docId, text, mode) {
     needScope('docs', 'Docs'); docId = String(docId || '').trim();
@@ -570,7 +605,7 @@
         '<label class="block text-xs text-slate-400">Client ID（Web 應用程式類型）</label><input id="ng-cid" class="' + IN + '" value="' + esc(c.id) + '" placeholder="xxxx.apps.googleusercontent.com">' +
         '<label class="block text-xs text-slate-400">Client Secret</label><input id="ng-sec" type="password" class="' + IN + '" value="' + esc(c.secret) + '">' +
         '<label class="block text-xs text-slate-400">轉址 URI（需先登錄到該用戶端的「已授權的重新導向 URI」）</label><input id="ng-red" class="' + IN + '" value="' + esc(c.redir) + '">' +
-        '<div class="flex flex-wrap gap-3 text-xs">' + ['drive', 'gmail', 'gmailmod', 'calendar', 'docs'].map(function (k) { return '<label class="flex items-center gap-1"><input type="checkbox" class="ng-sc" value="' + k + '"' + (sel.indexOf(k) !== -1 ? ' checked' : '') + '> ' + { drive: 'Drive（完整，才能讀到桌面版建立的同步檔）', gmail: 'Gmail 唯讀', gmailmod: 'Gmail 寫入（草稿／寄信／垃圾桶；含讀取）', calendar: '行事曆（讀／新增／修改事件）', docs: 'Docs' }[k] + '</label>'; }).join('') + '</div>' +
+        '<div class="flex flex-wrap gap-3 text-xs">' + ['drive', 'gmail', 'gmailmod', 'calendar', 'docs'].map(function (k) { return '<label class="flex items-center gap-1"><input type="checkbox" class="ng-sc" value="' + k + '"' + (sel.indexOf(k) !== -1 ? ' checked' : '') + '> ' + { drive: 'Drive（完整，才能讀到桌面版建立的同步檔）', gmail: 'Gmail 唯讀', gmailmod: 'Gmail 寫入（草稿／寄信／垃圾桶；含讀取）', calendar: '行事曆（讀／新增／修改／刪除事件）', docs: 'Docs' }[k] + '</label>'; }).join('') + '</div>' +
         '<div class="flex gap-2"><button class="' + BTN + 'ng-sky" onclick="NovaGoogle._saveCfg();NovaGoogle.connect()">連接 Google</button>' + (connected() ? '<button class="' + BTN + 'ng-gray" onclick="NovaGoogle.disconnect()">中斷連接</button>' : '') + '</div>' +
         '<details class="text-xs text-slate-400"><summary>授權後沒有自動跳回 App？</summary><p class="my-2">轉址頁會顯示一串網址；複製整串貼到下面按「完成連接」。</p><input id="ng-paste" class="' + IN + '" placeholder="貼上轉址後的完整網址或 code"><button class="' + BTN + 'ng-gray mt-2" onclick="NovaGoogle._paste()">完成連接</button></details>' +
         '<p class="text-[11px] text-slate-500">個人自用提示：OAuth 同意畫面若維持「測試中」，授權每 7 天會過期；切到「正式版」（不必送審）會出現未驗證警告但可繼續，授權不會過期。Gmail／Drive 完整權限屬 Google 的「受限範圍」。</p>';
@@ -637,8 +672,8 @@
   function open(t) { ensureModal(); if (t) tab = t; var m = D.getElementById('nova-google-modal'); m.style.display = 'flex'; render(); }
   function close() { var m = D.getElementById('nova-google-modal'); if (m) m.style.display = 'none'; }
   W.NovaGoogle = { _raw: api, _token: accessToken, _has: has, _connected: connected, _drive: { find: async function (n) { return await findByName(n); }, read: readJsonFile, write: writeNamed, trash: trashFile }, schedule: schedule, open: open, close: close, tab: function (t) { tab = t; render(); }, connect: connect, disconnect: disconnect, sync: syncNow, isConnected: connected, api: apiJson,
-    gmailList: gmailList, gmailRead: gmailRead, gmailDraft: gmailDraft, gmailSend: gmailSend, gmailTrash: gmailTrash, calendarList: calendarList, calendarCreate: calendarCreate, calendarUpdate: calendarUpdate, docsWrite: docsWrite, grantedList: grantedList, _buildRaw: buildRaw, noteToDoc: noteToDoc, docToNote: docToNote, handleRedirect: handleRedirect,
-    _saveCfg: _saveCfg, _paste: _paste, _gmailLoad: _gmailLoad, _gmailOpen: _gmailOpen, _gmailBack: _gmailBack, _gmailAI: _gmailAI, _gmailNote: _gmailNote, _n2d: _n2d, _d2n: _d2n, _passSet: _passSet, _passClear: _passClear, VERSION: '1.9.1' };
+    gmailList: gmailList, gmailRead: gmailRead, gmailDraft: gmailDraft, gmailSend: gmailSend, gmailTrash: gmailTrash, calendarList: calendarList, calendarGet: calendarGet, calendarCreate: calendarCreate, calendarUpdate: calendarUpdate, calendarDelete: calendarDelete, docsWrite: docsWrite, grantedList: grantedList, _buildRaw: buildRaw, noteToDoc: noteToDoc, docToNote: docToNote, handleRedirect: handleRedirect,
+    _saveCfg: _saveCfg, _paste: _paste, _gmailLoad: _gmailLoad, _gmailOpen: _gmailOpen, _gmailBack: _gmailBack, _gmailAI: _gmailAI, _gmailNote: _gmailNote, _n2d: _n2d, _d2n: _d2n, _passSet: _passSet, _passClear: _passClear, VERSION: '1.9.3' };
 
   /* 入口：+選單按鈕、設定頁按鈕、深度連結 */
   function addEntries() {

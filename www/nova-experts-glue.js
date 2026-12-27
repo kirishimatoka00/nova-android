@@ -1,7 +1,11 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-experts-glue.js — NOVA Android 多專家協作／多專家會議／並行作業的「接線層」（跟 index.html 放同一個資料夾 www/）
-   版本：v1.11.3
+   版本：v1.11.4
    版本紀錄：
+   v1.11.4 - App v2.6.220：Bot 增加刪除 Google 行事曆排程權限（搭配 nova-google.js v1.9.3、nova-bots.js v1.3.5-android.1）：
+            ① BOT_NEEDS_CAL 加入 calendar_delete；沒授權 Google 行事曆時自動列為不可用。
+            ② botNative 的 calendar_list 傳遞 q／time_min／time_max 給 NovaGoogle.calendarList，方便精準找事件 id。
+            ③ botWrite 新增 calendar_delete 分支，呼叫 NovaGoogle.calendarDelete(a.event_id) 並回傳已刪除事件標題、時間與 id。
    v1.11.3 - App v2.6.186：給「📮 NOVA 通知」交辦用的兩個出口（搭配新檔 nova-desk.js v1.0.0-android.1）：
             ① deskRoster()：多 Bot 模式開著時回傳啟用中的 Bot（id、名稱、圖示），沒開就回空陣列。
             ② deskRun(sid, { botId, title, instruction, type, request })：把一句交辦變成一項多 Bot 任務，交給指定的 Bot（找不到就用第一位），
@@ -1382,7 +1386,7 @@ window.NovaExpertsGlue = (function () {
         'inbox_summary'];   // v1.7.0：手機沒有常駐大腦（收件匣在電腦上）
     const BOT_NEEDS_TERMUX = ['document_read', 'file_write', 'shell_run'];   // 走 Termux 橋接；沒設定橋接時排除（python_run 另有 Pyodide 備援，不在此列）
     const BOT_NEEDS_GMAILMOD = ['gmail_draft', 'gmail_send', 'gmail_trash'];   // 需要 Google「Gmail 寫入」授權
-    const BOT_NEEDS_CAL = ['calendar_list', 'calendar_create', 'calendar_update'];   // 需要 Google「行事曆」授權
+    const BOT_NEEDS_CAL = ['calendar_list', 'calendar_create', 'calendar_update', 'calendar_delete'];   // 需要 Google「行事曆」授權
     const BOT_NEEDS_FIRECRAWL = ['firecrawl_scrape', 'firecrawl_search', 'firecrawl_map', 'firecrawl_crawl', 'firecrawl_crawl_status'];   // 需要 Firecrawl 金鑰
     function botUnsupported() {
         const has = function (sc) { try { return !!(window.NovaGoogle && window.NovaGoogle._connected() && window.NovaGoogle._has(sc)); } catch (e) { return false; } };
@@ -1734,7 +1738,7 @@ window.NovaExpertsGlue = (function () {
             if (name === 'memory_core_get_all') return await botCoreMemory();
             if (name === 'calendar_list') {
                 const G = gNeed('calendar', '行事曆'); const rg = ['day', 'week', 'month'].indexOf(String(a.range)) >= 0 ? String(a.range) : 'week';
-                const ev = await G.calendarList(rg); if (!ev.length) return { success: true, text: '（這段期間沒有事件）' };
+                const ev = await G.calendarList({ range: rg, q: a.q, timeMin: a.time_min, timeMax: a.time_max }); if (!ev.length) return { success: true, text: '（這段期間沒有符合的事件）' };
                 return { success: true, text: ev.map(function (e) { return e.start + ' → ' + e.end + '｜' + e.summary + (e.location ? '｜' + e.location : '') + '｜id=' + e.id; }).join('\n') };
             }
             if (name === 'document_read') {
@@ -1824,10 +1828,11 @@ window.NovaExpertsGlue = (function () {
                 if (name === 'gmail_send') { const r = await G0.gmailSend(a); return { success: true, data: r, text: '已寄出郵件 id=' + r.id }; }
                 const r = await G0.gmailTrash(a.message_id); return { success: true, data: r, text: '已移到垃圾桶（可還原）id=' + r.id };
             }
-            if (name === 'calendar_create' || name === 'calendar_update' || name === 'docs_write') {
+            if (name === 'calendar_create' || name === 'calendar_update' || name === 'calendar_delete' || name === 'docs_write') {
                 const G1 = window.NovaGoogle; if (!G1 || !G1._connected || !G1._connected()) return { success: false, text: '尚未連接 Google（請到「Google 整合」連接並授權）' };
                 if (name === 'docs_write') { const r = await G1.docsWrite(a.doc_id, a.text, String(a.mode || 'append').toLowerCase() === 'replace' ? 'replace' : 'append'); return { success: true, data: r, text: '已' + (r.mode === 'replace' ? '取代全文' : '附加到文件末尾') + '：「' + r.title + '」' }; }
                 if (name === 'calendar_create') { const r = await G1.calendarCreate(a); return { success: true, data: r, text: '已新增行事曆事件「' + r.summary + '」' + r.start + ' → ' + r.end + '｜id=' + r.id }; }
+                if (name === 'calendar_delete') { const r = await G1.calendarDelete(a.event_id); return { success: true, data: r, text: '已刪除行事曆事件' + (r.summary ? '「' + r.summary + '」' : '') + (r.start ? '（' + r.start + '）' : '') + '｜id=' + r.id }; }
                 const r = await G1.calendarUpdate(a); return { success: true, data: r, text: '已修改行事曆事件「' + r.summary + '」' + r.start + ' → ' + r.end + '｜id=' + r.id };
             }
             const G = gNeed('drive', '雲端硬碟'); const D = window.NovaGDrive;

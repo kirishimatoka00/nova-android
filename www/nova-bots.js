@@ -1,5 +1,8 @@
 /* [NOVA Android] nova-bots.js — 由 NOVA Desktop 同名檔案（v1.6.0）移植（純邏輯、不碰 DOM／appState）。
    Android 移植版本紀錄：
+     v1.3.5-android.1 (2026-12-27，App v2.6.220) - Bot 增加刪除 Google 行事曆排程權限（搭配 nova-google.js v1.9.3、nova-experts-glue.js v1.11.4）：
+        ① 寫入群組新增 calendar_delete（行事曆刪除事件，risk:'high'）：永久刪除既有 Google 行事曆事件，需「寫入總開關」＋逐 Bot 勾選，有人在場每次確認、沒人在場送待批准／拒絕；確認視窗顯示事件 ID、標題與開始時間。
+        ② calendar_list 支援額外參數 q（關鍵字）、time_min／time_max（ISO 8601 或 YYYY-MM-DD），方便精準查詢要修改或刪除的事件。
      v1.3.4-android.1 (2026-12-09，App v2.6.184) - Bot 可以讀寫 NOVA 筆記（對標桌面 v1.8.0；搭配 nova-notes-tools.js v1.1.0-android.1、nova-experts-glue.js v1.11.2）：
         ① 新群組 notes「筆記」：notes_search／notes_list／notes_folders／notes_read，via:'notes' 由 deps.notesTool 執行；需逐 Bot 勾選，新 Bot 預設不勾。
         ② 寫入群組多 5 個：notes_create、notes_append（低風險）、notes_replace、notes_update_meta、notes_rewrite（高風險：有人在場每次確認，沒人在場送「待批准」），
@@ -119,7 +122,7 @@
     transit_bus:          { group: 'transit', via: 'native', label: '公車動態班表', keys: ['city', 'route', 'mode', 'stop', 'direction', 'limit'], args: '{"city":"臺北","route":"307","mode":"eta","stop":"臺北車站"}', desc: '查公車（TDX 官方資料，含公路客運 city="公路客運"）。city＝縣市（臺北、新北、桃園、臺中、臺南、高雄…），route＝路線名稱。mode：eta 到站動態（預設，可加 stop 站名、direction 0 去程／1 返程）、stops 站序、schedule 班表／班距、route 路線資訊與票價說明。動態僅供參考，很多市區公車沒有固定班表。' },
     gmail_list:           { group: 'personal', via: 'native', label: 'Gmail 列表', keys: ['max_results', 'date', 'unread_only', 'query', 'with_body', 'body_chars'], args: '{"max_results":30,"date":"today"}', desc: '列出 Gmail 信件（唯讀）。問「幾封」一定要帶 date（today／yesterday／YYYY-MM-DD）或 query，並以回傳的 total 回答；沒帶條件時回傳的只是最新 N 封，不是總數。' },
     gmail_read:           { group: 'personal', via: 'native', label: 'Gmail 讀信', keys: ['message_id', 'max_chars'], args: '{"message_id":"…"}', desc: '讀一封 Gmail 信件內容（唯讀）。' },
-    calendar_list:        { group: 'personal', via: 'native', label: 'Google 行事曆', keys: ['range'], args: '{"range":"week"}', desc: '列出行事曆事件（range：day／week／month，唯讀）。' },
+    calendar_list:        { group: 'personal', via: 'native', label: 'Google 行事曆', keys: ['range', 'q', 'time_min', 'time_max'], args: '{"range":"week","q":"可省略關鍵字"}', desc: '列出或搜尋 Google 行事曆事件（range：day／week／month，可另填 q 關鍵字或 time_min／time_max 日期範圍，回傳含 id，唯讀）。' },
     drive_list:           { group: 'personal', via: 'native', label: 'Drive 列表', keys: ['query', 'max_results', 'folder_id', 'file_type'], args: '{"query":"","max_results":20}', desc: '列出或搜尋 Google Drive 檔案（唯讀）。' },
     drive_read:           { group: 'personal', via: 'native', label: 'Drive 讀檔', keys: ['file_id', 'filename'], args: '{"file_id":"…"}', desc: '讀取 Google Drive 檔案內容（唯讀）。' },
     docs_read:            { group: 'personal', via: 'native', label: 'Google 文件', keys: ['doc_id'], args: '{"doc_id":"…"}', desc: '讀取 Google 文件內容（唯讀）。' },
@@ -168,6 +171,7 @@
   // ★ v1.5.0：低風險寫入（沿用寫入總開關）
   TOOLS.calendar_create =   { group: 'write', via: 'write', risk: 'low',  label: '行事曆新增事件', keys: ['summary', 'start', 'end', 'location', 'description'], args: '{"summary":"標題","start":"2026-11-20T09:00:00+08:00","end":"可省略","location":"","description":""}', desc: '在 Google 行事曆新增一個事件（start／end 用 ISO 8601 含時區；end 省略＝1 小時）。' };
   TOOLS.calendar_update =   { group: 'write', via: 'write', risk: 'high', label: '行事曆修改事件', keys: ['event_id', 'summary', 'start', 'end', 'location', 'description'], args: '{"event_id":"…","summary":"…","start":"ISO8601"}', desc: '修改既有的行事曆事件（會改到別人也看得到的事件，屬高風險，每次需使用者確認）。' };
+  TOOLS.calendar_delete =   { group: 'write', via: 'write', risk: 'high', label: '行事曆刪除事件', keys: ['event_id', 'summary', 'start'], args: '{"event_id":"先用 calendar_list 取得","summary":"事件標題（給確認視窗顯示）","start":"開始時間（可選）"}', desc: '刪除既有的 Google 行事曆事件（永久刪除，不可復原；請先用 calendar_list 查到正確 event_id，屬高風險，每次需使用者確認）。' };
   TOOLS.docs_write =        { group: 'write', via: 'write', risk: 'dyn',  label: 'Google 文件寫入', keys: ['doc_id', 'text', 'mode'], args: '{"doc_id":"…","text":"要寫的內容","mode":"append"}', desc: '寫入既有的 Google 文件。mode=append（接在最後，低風險）或 replace（取代全文，高風險，需使用者確認）。' };
   // ★ v1.5.0：進階動作（power）——需「進階動作總開關」＋逐 Bot 勾選；一律每次確認，排程不執行
   TOOLS.browser_goto =      { group: 'power', via: 'power', label: '瀏覽器開網址', keys: ['tab_id', 'url'], args: '{"tab_id":"…","url":"https://…"}', desc: '讓指定分頁導覽到新網址（會改變使用者正在看的頁面）。' };
@@ -760,6 +764,7 @@
     else if (name === 'drive_delete') add('檔案（移到垃圾桶）', a.file_id || a.filename);
     else if (name === 'calendar_create') { add('標題', a.summary); add('開始', a.start); add('結束', a.end); add('地點', a.location); add('說明', clip(a.description, 800)); }
     else if (name === 'calendar_update') { add('修改事件', a.event_id); add('標題', a.summary); add('開始', a.start); add('結束', a.end); add('地點', a.location); add('說明', clip(a.description, 800)); }
+    else if (name === 'calendar_delete') { add('刪除事件（永久刪除，不可復原）', a.event_id); add('標題', a.summary); add('開始時間', a.start); }
     else if (name === 'docs_write') { add('文件', a.doc_id); add('模式', String(a.mode || 'append').toLowerCase() === 'replace' ? '取代全文（原內容會被覆蓋）' : '接在最後'); add('內容', clip(a.text, 3000)); }
     else if (name === 'file_write') { add('路徑', a.path); add('覆蓋', (a.overwrite === true || a.overwrite === 'true') ? '是' : ''); add('內容', clip(a.content, 1500)); }
     else if (/^notes_/.test(name)) {   // v1.3.4-android.1
