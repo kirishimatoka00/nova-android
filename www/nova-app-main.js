@@ -1,9 +1,14 @@
 /* ═══════════════════════════════════════════════════════════
    nova-app-main.js — NOVA Android 主程式（跟 index.html 放同一個資料夾 www/）
-   目前版本：v1.5.76
-   最後更新：2026-12-27
+   目前版本：v1.5.77
+   最後更新：2027-01-02
 
    版本紀錄：
+   v1.5.77 - App v2.6.221：串接獨立常駐 App（OWA 常駐同步器）產出的手機本機 outlook_sync.md（搭配新檔 nova-outlook-md.js v1.0.0-android.1、nova-digest.js v2.8.0-android.1、nova-experts-glue.js v1.11.5、nova-safety.js v1.0.8-android.1）：
+            ① 主聊天內建工具（builtin）新增 3 個唯讀 Outlook 工具：outlook_emails_list、outlook_email_read、outlook_calendar_list（對話提到 Outlook／公司信／未讀信等關鍵字或強制工具迴圈時自動載入）。
+            ② novaFcShouldAuto 偵測到 Outlook 郵件／行事曆關鍵字且已啟用本機 OWA .md 時，自動走工具迴圈。
+            ③ 設定 › 整合 › 工具與 MCP（#fc-builtin-list）新增三個 Outlook 本機 .md 唯讀工具開關。
+            ★ NOVA_APP_VERSION 2.6.221、NOVA_CHANGELOG。
    v1.5.76 - App v2.6.220：讓多 Bot 與主聊天都具備刪除（及查詢／新增／修改）Google 行事曆排程的權限（搭配 nova-google.js v1.9.3、nova-bots.js v1.3.5-android.1、nova-experts-glue.js v1.11.4、nova-caps.js v1.1.1-android.1）：
             ① 主聊天內建工具（builtin）新增 Google 行事曆 4 個工具：calendar_list（唯讀查詢，支援 range／q／time_min／time_max）、calendar_create、calendar_update、calendar_delete（永久刪除事件，高風險，needsConfirm:true＋serial:true）。
                提到 Google 行事曆／行事曆／行程（或工具迴圈被強制啟動）時自動帶入；未授權時呼叫會回傳授權指引。
@@ -343,10 +348,15 @@
                 if (el) el.textContent = t; showToast(t, 4000);
             } catch (e) { if (el) el.textContent = '❌ ' + e.message; showToast('❌ ' + e.message); }
         };
-        const NOVA_APP_VERSION = '2.6.220';
+        const NOVA_APP_VERSION = '2.6.221';
         // v1.4.4：DeepSeek 舊型號 → 現行型號（官方：deepseek-v4-flash／deepseek-v4-flash-vision-exp 已退役，改由 V4.1 Flash〔deepseek-flash〕服務；deepseek-chat／deepseek-reasoner 是更舊的別名）
         window._novaMigrateDeepseekId = function (v) { v = String(v || ''); return /^deepseek-(v4-flash|v4-flash-vision-exp|chat|reasoner)$/.test(v) ? 'deepseek-flash' : (v || 'deepseek-v4-pro'); };
         const NOVA_CHANGELOG = [
+            { v: '2.6.221', date: '2027-01-02', notes: [
+                '補足手機讀取公司 Outlook 信件與行事曆的能力（雙 App 分離架構：搭配獨立常駐 App「OWA 常駐同步」定時更新本機 Download/NOVA_Outlook/outlook_sync.md）：',
+                '・雲端分身統合提醒：手機與 Oracle Cloud 雲端分身同步時，會自動讀取本機 outlook_sync.md 的收件匣、寄件備份與 OWA 行事曆並上傳至雲端分身（POST /sync/source 與 ocal），由雲端分身統合產出對齊桌面版的 8 段提醒（現在就要處理、今日行程、明日行程、需要你處理的來信、你答應要做的事、昨天寄出、未完成事項、今天建議做）並推播 Telegram。',
+                '・主聊天與多 Bot 唯讀查詢：解鎖多 Bot 與主聊天的 outlook_emails_list（含已讀／未讀篩選）、outlook_email_read、outlook_calendar_list 工具，隨時可直接詢問公司 Outlook 來信與行程。'
+            ] },
             { v: '2.6.220', date: '2026-12-27', notes: [
                 '多 Bot 與主聊天新增「刪除 Google 行事曆排程」權限（沿用既有的 Google「行事曆」calendar.events 授權，已授權者不必重新連接）：',
                 '・多 Bot：寫入動作群組新增「行事曆刪除事件（calendar_delete）」，列為高風險動作（需開啟寫入總開關並逐 Bot 勾選，每次刪除前跳出確認視窗，沒人在場時不自行刪除）；calendar_list 支援關鍵字與日期範圍查詢。',
@@ -9577,6 +9587,63 @@ msg.files : (msg.file ? [msg.file] : []);
                     });
                 }
             } catch (e) { console.warn('[NOVA][Google行事曆] 工具載入略過', e); }
+            // v1.5.77（App v2.6.221）：本機 OWA 常駐同步快照（nova-outlook-md.js v1.0.0-android.1）——唯讀查詢公司 Outlook 信件與行事曆
+            try {
+                const OM = window.NovaOutlookMd;
+                const curT2 = String(window._novaFcCurText || '');
+                const mentionsOwa = /(outlook|公司信|公司郵件|工作信|信箱|收件匣|來信|未讀信|新信|郵件|email|owa)/i.test(curT2);
+                if (OM && OM.enabled && OM.enabled() && (window._novaFcForce || mentionsOwa)) {
+                    out.push({
+                        name: 'outlook_emails_list', label: 'Outlook 信件列表（本機 .md）', readOnly: true,
+                        description: '從手機本機 OWA 常駐同步快照（outlook_sync.md）列出公司 Outlook 收件匣信件（含已讀／未讀狀態、寄件者、主旨、日期與摘要，保留外部 CAUTION 警語）。唯讀。',
+                        parameters: { type: 'object', properties: {
+                            max_results: { type: 'number', description: '最多回傳封數（預設 20，上限 50）' },
+                            date: { type: 'string', description: '選填：today／yesterday／YYYY-MM-DD' },
+                            days: { type: 'number', description: '選填：近 N 天內' },
+                            unread_only: { type: 'boolean', description: '選填：只列未讀信件' },
+                            sender: { type: 'string', description: '選填：寄件者關鍵字' },
+                            query: { type: 'string', description: '選填：主旨或內文關鍵字' },
+                            with_body: { type: 'boolean', description: '選填：是否一併附較長內文摘錄' }
+                        } },
+                        run: async function (a) {
+                            const res = await OM.emailsList(a || {});
+                            const msgs = res.messages || [];
+                            if (!msgs.length) return { success: true, text: '（目前 OWA 快照 ' + (res.snapshotUpdated || '') + ' 中沒有符合條件的信件）' };
+                            const head = '（OWA 快照更新：' + (res.snapshotUpdated || '') + (typeof res.total === 'number' ? '｜符合總數 total=' + res.total : '') + '）';
+                            const lines = msgs.map(function (m, i) {
+                                return (i + 1) + '. [' + (m.unread ? '未讀' : '已讀') + '] ' + m.received.replace('T', ' ').slice(0, 16) + '｜' + m.from + '｜' + m.subject + '｜id=' + m.id + (m.snippet ? '\n   摘要：' + m.snippet : '');
+                            });
+                            return { success: true, text: head + '\n' + lines.join('\n') };
+                        }
+                    });
+                    out.push({
+                        name: 'outlook_email_read', label: 'Outlook 讀信（本機 .md）', readOnly: true,
+                        description: '讀取手機本機 OWA 常駐同步快照中單封 Outlook 信件的完整欄位與內文（先用 outlook_emails_list 取得 id）。唯讀。',
+                        parameters: { type: 'object', properties: {
+                            entry_id: { type: 'string', description: '信件 id（由 outlook_emails_list 取得）或主旨關鍵字' },
+                            max_chars: { type: 'number', description: '最大字數（預設 6000）' }
+                        }, required: ['entry_id'] },
+                        run: async function (a) {
+                            const txt = await OM.emailRead(a || {});
+                            return { success: true, text: txt };
+                        }
+                    });
+                    out.push({
+                        name: 'outlook_calendar_list', label: 'Outlook 行事曆查詢（本機 .md）', readOnly: true,
+                        description: '讀取手機本機 OWA 常駐同步快照中的公司 Outlook 行事曆行程（range：day／week／month）。唯讀。',
+                        parameters: { type: 'object', properties: {
+                            range: { type: 'string', description: '查詢範圍：day（今明）／week（7 天，預設）／month（30 天）' },
+                            q: { type: 'string', description: '選填：行程標題或地點關鍵字' }
+                        } },
+                        run: async function (a) {
+                            const rc = await OM.calendarList(a || {});
+                            const evs = rc.events || [];
+                            if (!evs.length) return { success: true, text: '（OWA 快照 ' + (rc.snapshotUpdated || '') + ' 在此區間沒有行程）' };
+                            return { success: true, text: '（OWA 快照更新：' + (rc.snapshotUpdated || '') + '）\n' + evs.map(function (e) { return e.date + ' ' + e.timeRange + '｜' + e.summary + (e.location ? '｜地點：' + e.location : ''); }).join('\n') };
+                        }
+                    });
+                }
+            } catch (e) { console.warn('[NOVA][OWA本機MD] 工具載入略過', e); }
             return out.filter(function (t) { return !window.novaFcCfg.isOff('builtin:' + t.name); });
         } });
         // v2.6.70：給自主模式等其他功能直接呼叫的搜尋入口（走上面的 web_search 內建工具）
@@ -9777,7 +9844,10 @@ msg.files : (msg.file ? [msg.file] : []);
                 })();
                 let _rsHit = false;   // v1.5.37：NovaResearch——提到配方／批號／庫存等，而且手機上有研發專案時才走工具迴圈
                 try { const RC = window.NovaResearchCore; if (RC && RC.tools && RC.tools.looksLike(text) && RC.tools.names.some(function (n) { return RC.tools.enabled(n) && !window.novaFcCfg.isOff('builtin:' + n); })) _rsHit = (await RC.store.list('project')).length > 0; } catch (e) { _rsHit = false; }
-                if (hasFile || (!_tvHit && !_trHit && !_soHit && !_rsHit && !_ntHit && !_calHit)) return false;
+                const _omHit = !!(window.NovaOutlookMd && window.NovaOutlookMd.enabled && window.NovaOutlookMd.enabled()
+                    && ['outlook_emails_list', 'outlook_email_read', 'outlook_calendar_list'].some(function (n) { return !window.novaFcCfg.isOff('builtin:' + n); })
+                    && /(outlook|公司信|公司郵件|工作信|owa)/i.test(text));   // v1.5.77：提到 Outlook／公司信時自動走工具迴圈
+                if (hasFile || (!_tvHit && !_trHit && !_soHit && !_rsHit && !_ntHit && !_calHit && !_omHit)) return false;
                 if (appState.currentModel !== 'gemini' && appState.currentModel !== 'grok') return false;
                 if (appState.translateMode !== 'off' || appState.isLiveMode) return false;
                 return true;
@@ -9826,7 +9896,7 @@ msg.files : (msg.file ? [msg.file] : []);
             const cr = document.getElementById('fc-cache-round'); if (cr) cr.value = window.novaFcCfg.cacheRound();
             // 內建
             const bl = document.getElementById('fc-builtin-list');
-            if (bl) { bl.textContent = ''; [['get_current_datetime', '目前日期時間'], ['kb_search', '搜尋向量資料庫（知識庫）'], ['calendar_list', 'Google 行事曆查詢'], ['calendar_create', 'Google 行事曆新增事件（需確認）'], ['calendar_update', 'Google 行事曆修改事件（高風險確認）'], ['calendar_delete', 'Google 行事曆刪除事件（高風險確認）'], ['transit_thsr', '高鐵時刻票價（TDX）'], ['transit_tra', '台鐵時刻票價（TDX）'], ['transit_metro', '捷運票價首末班（TDX）'], ['transit_bus', '公車動態班表（TDX）'], ['travel_where_am_i', 'TravelAgent 我的位置與天氣'], ['travel_nearby', 'TravelAgent 附近設施（2 公里）'], ['travel_route', 'TravelAgent 路線規劃'], ['social_recent', '社群近況研究（Reddit／HN／GitHub／YouTube／Polymarket）']].forEach(function (x) { bl.appendChild(_fcCheckRow('builtin:' + x[0], x[1])); }); }
+            if (bl) { bl.textContent = ''; [['get_current_datetime', '目前日期時間'], ['kb_search', '搜尋向量資料庫（知識庫）'], ['calendar_list', 'Google 行事曆查詢'], ['calendar_create', 'Google 行事曆新增事件（需確認）'], ['calendar_update', 'Google 行事曆修改事件（高風險確認）'], ['calendar_delete', 'Google 行事曆刪除事件（高風險確認）'], ['outlook_emails_list', 'Outlook 信件列表（本機 OWA .md 唯讀）'], ['outlook_email_read', 'Outlook 讀信（本機 OWA .md 唯讀）'], ['outlook_calendar_list', 'Outlook 行事曆查詢（本機 OWA .md 唯讀）'], ['transit_thsr', '高鐵時刻票價（TDX）'], ['transit_tra', '台鐵時刻票價（TDX）'], ['transit_metro', '捷運票價首末班（TDX）'], ['transit_bus', '公車動態班表（TDX）'], ['travel_where_am_i', 'TravelAgent 我的位置與天氣'], ['travel_nearby', 'TravelAgent 附近設施（2 公里）'], ['travel_route', 'TravelAgent 路線規劃'], ['social_recent', '社群近況研究（Reddit／HN／GitHub／YouTube／Polymarket）']].forEach(function (x) { bl.appendChild(_fcCheckRow('builtin:' + x[0], x[1])); }); }
             // 技能
             const sl = document.getElementById('fc-skill-list');
             if (sl) {

@@ -1,7 +1,11 @@
 /* ═══════════════════════════════════════════════════════════════════════
    nova-experts-glue.js — NOVA Android 多專家協作／多專家會議／並行作業的「接線層」（跟 index.html 放同一個資料夾 www/）
-   版本：v1.11.4
+   版本：v1.11.5
    版本紀錄：
+   v1.11.5 - App v2.6.221：解鎖多 Bot 的 Outlook 唯讀工具（outlook_emails_list／outlook_email_read／outlook_calendar_list），
+            改由獨立常駐 App 產出的手機本機 outlook_sync.md（新檔 nova-outlook-md.js v1.0.0-android.1）讀取：
+            ① 將三個 Outlook 唯讀工具從 BOT_ALWAYS_UNSUPPORTED 移至 BOT_NEEDS_OUTLOOK_MD（啟用本機 OWA .md 讀取時自動開放給已勾選的 Bot）。
+            ② botNative 新增 outlook_emails_list（回傳 JSON 相容 compactMailList m1 短代號與 total）、outlook_email_read、outlook_calendar_list。
    v1.11.4 - App v2.6.220：Bot 增加刪除 Google 行事曆排程權限（搭配 nova-google.js v1.9.3、nova-bots.js v1.3.5-android.1）：
             ① BOT_NEEDS_CAL 加入 calendar_delete；沒授權 Google 行事曆時自動列為不可用。
             ② botNative 的 calendar_list 傳遞 q／time_min／time_max 給 NovaGoogle.calendarList，方便精準找事件 id。
@@ -1380,10 +1384,11 @@ window.NovaExpertsGlue = (function () {
     // ═══════════════════════════════════════════════════════════
     const BOTS_RT = { store: null, storeP: null };
     // v1.5.0：依「現在有什麼」動態決定哪些工具不給模型（設定資料不動；補好條件後下次任務開始就自動可用）
-    const BOT_ALWAYS_UNSUPPORTED = ['outlook_emails_list', 'outlook_email_read', 'outlook_calendar_list',   // 手機沒有 Outlook
+    const BOT_ALWAYS_UNSUPPORTED = [
         'browser_tabs', 'browser_text', 'browser_dom', 'browser_console', 'browser_read_all', 'browser_goto', 'browser_click', 'browser_fill', 'browser_new_tab',   // 手機沒有 NovaBrowser／外部 Chrome 連線
         'desktop_read', 'desktop_act',   // 桌面操作
         'inbox_summary'];   // v1.7.0：手機沒有常駐大腦（收件匣在電腦上）
+    const BOT_NEEDS_OUTLOOK_MD = ['outlook_emails_list', 'outlook_email_read', 'outlook_calendar_list'];   // v1.11.5：透過獨立常駐 App 產出的手機本機 outlook_sync.md 讀取
     const BOT_NEEDS_TERMUX = ['document_read', 'file_write', 'shell_run'];   // 走 Termux 橋接；沒設定橋接時排除（python_run 另有 Pyodide 備援，不在此列）
     const BOT_NEEDS_GMAILMOD = ['gmail_draft', 'gmail_send', 'gmail_trash'];   // 需要 Google「Gmail 寫入」授權
     const BOT_NEEDS_CAL = ['calendar_list', 'calendar_create', 'calendar_update', 'calendar_delete'];   // 需要 Google「行事曆」授權
@@ -1392,10 +1397,11 @@ window.NovaExpertsGlue = (function () {
         const has = function (sc) { try { return !!(window.NovaGoogle && window.NovaGoogle._connected() && window.NovaGoogle._has(sc)); } catch (e) { return false; } };
         let tm = false; try { tm = !!(window.NovaTermux && window.NovaTermux.configured()); } catch (e) { /* ignore */ }
         let fc = false; try { fc = !!(localStorage.getItem('nova_key_firecrawl') || '').trim(); } catch (e) { /* ignore */ }
-        return BOT_ALWAYS_UNSUPPORTED.concat(tm ? [] : BOT_NEEDS_TERMUX, has('gmailmod') ? [] : BOT_NEEDS_GMAILMOD, has('calendar') ? [] : BOT_NEEDS_CAL,
+        let om = false; try { om = !!(window.NovaOutlookMd && window.NovaOutlookMd.enabled()); } catch (e) { /* ignore */ }
+        return BOT_ALWAYS_UNSUPPORTED.concat(om ? [] : BOT_NEEDS_OUTLOOK_MD, tm ? [] : BOT_NEEDS_TERMUX, has('gmailmod') ? [] : BOT_NEEDS_GMAILMOD, has('calendar') ? [] : BOT_NEEDS_CAL,
             has('docs') ? [] : ['docs_write'], fc ? [] : BOT_NEEDS_FIRECRAWL, (window.NovaSkills && window.NovaSkills.getManifest) ? [] : ['skill_list', 'skill_run'],
             window.NovaMemory ? [] : ['memory_core_get_all'], window.NovaTransit ? [] : (window.NovaTransit === undefined ? ['transit_thsr', 'transit_tra', 'transit_metro', 'transit_bus'] : []),
-            window.NovaTravelCore ? [] : ['travel_where_am_i', 'travel_nearby', 'travel_route']);   // v1.9.0／v1.9.1
+            window.NovaTravelCore ? [] : ['travel_where_am_i', 'travel_nearby', 'travel_route']);   // v1.9.0／v1.9.1／v1.11.5
     }
     function BOTS() { return window.NovaBots; }
     try { if (BOTS()) BOTS().UNSUPPORTED = botUnsupported(); } catch (e) { /* ignore */ }
@@ -1412,6 +1418,9 @@ window.NovaExpertsGlue = (function () {
             if (TT.skill_list) { TT.skill_list.desc = '列出 NOVA 的本地技能（名稱與說明）。要用 skill_run 之前先看這個。'; }
             if (TT.skill_run) { TT.skill_run.desc = '執行 NOVA 的本地技能（可能操作手機或呼叫外部服務）。先用 skill_list 看有哪些技能與參數。每次都需使用者確認。'; }
             if (TT.insight_markets) { TT.insight_markets.desc = '查主要股市指數、黃金、原油、比特幣、VIX 的延遲報價與漲跌幅（不含個股）。'; TT.insight_markets.args = '{"query":"黃金"}'; }
+            if (TT.outlook_emails_list) { TT.outlook_emails_list.desc = '讀取手機本機 OWA 常駐同步快照（outlook_sync.md）中的公司 Outlook 收件匣清單（唯讀，含已讀／未讀狀態）。問「幾封」請帶 date（today／yesterday／YYYY-MM-DD）或 days／query／unread_only，並以 total 回答。'; }
+            if (TT.outlook_email_read) { TT.outlook_email_read.desc = '讀取手機本機 OWA 常駐同步快照中的單封 Outlook 信件內容（唯讀，entry_id 可填 m1 等短代號）。'; }
+            if (TT.outlook_calendar_list) { TT.outlook_calendar_list.desc = '讀取手機本機 OWA 常駐同步快照中的公司 Outlook 行事曆行程（range：day／week／month，唯讀）。'; }
         }
     } catch (e) { /* ignore */ }
     function botsOn() { return !!BOTS() && !!window.NovaExpertTasks && localStorage.getItem(K_BOTS_MODE) === 'on'; }
@@ -1709,6 +1718,22 @@ window.NovaExpertsGlue = (function () {
             if (name === 'gmail_read') {
                 const G = gNeed('gmail', 'Gmail'); const m = await G.gmailRead(String(a.message_id || ''));
                 return { success: true, text: '寄件者：' + m.from + '\n主旨：' + m.subject + '\n日期：' + m.date + '\n\n' + String(m.body || '').slice(0, Math.min(12000, parseInt(a.max_chars, 10) || 6000)) };
+            }
+            if (name === 'outlook_emails_list') {
+                const M = window.NovaOutlookMd; if (!M || !M.enabled()) return { success: false, text: '尚未啟用本機 OWA Markdown 讀取（請到 設定 › 主動與提醒 › 雲端分身 啟用）' };
+                const res = await M.emailsList(a);
+                return { success: true, text: JSON.stringify(res) };
+            }
+            if (name === 'outlook_email_read') {
+                const M = window.NovaOutlookMd; if (!M || !M.enabled()) return { success: false, text: '尚未啟用本機 OWA Markdown 讀取' };
+                const txt = await M.emailRead(a);
+                return { success: true, text: txt };
+            }
+            if (name === 'outlook_calendar_list') {
+                const M = window.NovaOutlookMd; if (!M || !M.enabled()) return { success: false, text: '尚未啟用本機 OWA Markdown 讀取' };
+                const rc = await M.calendarList(a);
+                const lines = (rc.events || []).map(function (e) { return e.date + ' ' + e.timeRange + '｜' + e.summary + (e.location ? '｜地點：' + e.location : ''); });
+                return { success: true, text: lines.length ? ('（OWA 快照更新：' + rc.snapshotUpdated + '）\n' + lines.join('\n')) : '（這段區間 OWA 行事曆快照沒有行程）' };
             }
             if (name === 'drive_list') {
                 const G = gNeed('drive', '雲端硬碟');

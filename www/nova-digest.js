@@ -2,10 +2,18 @@
   ════════════════════════════════════════════════════════════════
   nova-digest.js — 每日提醒（手機版）：收到的信＋寄出的信＋排程管理未完成事項，定時整理成一則提醒
   ════════════════════════════════════════════════════════════════
-  目前版本：v2.7.0-android.1（對標桌面 nova-digest.js v2.3.0；雲端記憶對標桌面 nova-cloud-sync.js v1.8.0；交辦廣播對標 v1.9.0）
-  最後更新：2026-12-19
+  目前版本：v2.8.0-android.1（對標桌面 nova-digest.js v2.3.1；雲端記憶對標桌面 nova-cloud-sync.js v1.8.0；交辦廣播對標 v1.9.0）
+  最後更新：2027-01-02
 
   版本紀錄：
+  v2.8.0-android.1 - App v2.6.221。串接獨立常駐 App（OWA 常駐同步器）產出的手機本機 outlook_sync.md（搭配新檔 nova-outlook-md.js v1.0.0-android.1）：
+           ① 雲端分身統合（路線 2）：phoneSync() 每 14 分鐘（或強制同步／檔案有新快照時）透過 NovaOutlookMd.readSnapshot() 讀取
+              Download/NOVA_Outlook/outlook_sync.md，將收件匣與寄件備份以 POST /sync/source（outlook_mail）上傳給 Oracle Cloud 雲端分身
+              （nova-cloud v0.10.1+ 收到後自動以 Gmail＋Outlook 彙整發出統一提醒並推播 Telegram），並將 .md 內的 OWA 行事曆合併進
+              /sync/phone 的 ocal.events 去重上傳；雲端分身卡片新增本機 .md 開關、路徑、授權按鈕、立即上傳與測試連線狀態。
+           ② 本機每日提醒對齊桌面版與雲端分身 8 大區塊（雲端斷線備援或手動「現在提醒一次」時）：信箱支援 Gmail＋Outlook (.md)，
+              段落完整涵蓋「🔔 現在就要處理、📅 今日行程、📆 明日行程、📬 需要你處理的來信、⏳ 等對方回覆、🤝 你答應要做的事、📤 昨天寄出、
+              ✅ 未完成事項、🎯 今天建議做」。
   v2.7.0-android.1 - App v2.6.196。配合雲端分身大更新（nova-cloud v0.13.0～v0.16.0：金鑰代理、引擎分身、向量資料庫、Python 隔離環境）。
            使用者要求確保手機連得上雲端：手機用到的端點（/sync/phone、desk-fan、memory、rem-act、rem-now、task(s)）與同步金鑰驗證都沒變，所以連線不用改；
            這版讓你在手機上確認（對標桌面 nova-cloud-engine.js v1.1.0 的狀態列）：
@@ -130,9 +138,9 @@
     var WD = ['日', '一', '二', '三', '四', '五', '六'];
     var CATCHUP_H = 6;
 
-    var DEF = { enabled: false, times: ['08:30'], freq: 'daily', days: [1, 2, 3, 4, 5], mail: 'gmail',
+    var DEF = { enabled: false, times: ['08:30'], freq: 'daily', days: [1, 2, 3, 4, 5], mail: 'gmail', events: true,
         inbox: true, follow: true, followDays: 3, commit: true, sentSum: true, todos: true, catchup: true,
-        triOn: true, triEvery: 3, triFrom: '08:00', triTo: '22:00', triTg: true, away: true };   // v1.1.0 需要你注意＋App 關掉時
+        triOn: true, triEvery: 3, triFrom: '08:00', triTo: '22:00', triTg: true, away: true };   // v1.1.0 需要你注意＋App 關掉時；v2.8.0 events
 
     // ───────────── 純邏輯 ─────────────
     function normTimes(v) {
@@ -156,9 +164,9 @@
         d.times = normTimes(d.times); if (!d.times.length) d.times = DEF.times.slice();
         d.freq = ['daily', 'weekdays', 'custom'].indexOf(d.freq) >= 0 ? d.freq : 'daily';
         d.days = (Array.isArray(d.days) ? d.days : []).map(Number).filter(function (x) { return x >= 0 && x <= 6; });
-        d.mail = d.mail === 'none' ? 'none' : 'gmail';   // 手機版只有 Gmail（桌面存的 outlook／both 一律當 Gmail）
+        d.mail = ['gmail', 'outlook', 'both', 'gmail_only', 'none'].indexOf(d.mail) >= 0 ? d.mail : 'gmail';   // v2.8.0：支援本機 OWA .md（gmail 在啟用 OWA .md 時自動併入 Outlook）
         var fd = parseInt(d.followDays, 10); d.followDays = isFinite(fd) ? Math.max(1, Math.min(fd, 14)) : 3;
-        ['inbox', 'follow', 'commit', 'sentSum', 'todos', 'catchup', 'triOn', 'triTg', 'away'].forEach(function (k) { d[k] = !!d[k]; });
+        ['events', 'inbox', 'follow', 'commit', 'sentSum', 'todos', 'catchup', 'triOn', 'triTg', 'away'].forEach(function (k) { d[k] = !!d[k]; });
         d.triEvery = [2, 3, 4, 6].indexOf(+d.triEvery) >= 0 ? +d.triEvery : 3;
         d.triFrom = normTimes([d.triFrom])[0] || '08:00'; d.triTo = normTimes([d.triTo])[0] || '22:00';
         return d;
@@ -273,13 +281,63 @@
             return { id: t.id, text: t.text, due_ms: due, overdue: !!(due && due < nowMs) };
         });
     }
-    function buildData(st, mails, todos, now) {
+    // v2.8.0：整理今天接下來與明天的行程（對齊桌面 nova-digest.js／雲端 digest.shape_events）
+    function shapeEvents(events, now) {
+        var t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0).getTime();
+        var t1 = t0 + 86400000, t2 = t0 + 2 * 86400000, nowMs = now.getTime();
+        var today = [], tomorrow = [], seen = {};
+        (events || []).forEach(function (e) {
+            if (!e || e.meeting_status === 5 || e.meeting_status === 7 || e.response === 4 || e.response === 'declined') return;
+            var ad = !!e.all_day;
+            var s = ad ? new Date(String(e.start || '').slice(0, 10) + 'T00:00:00').getTime() : new Date(e.start).getTime();
+            if (isNaN(s)) return;
+            var en = e.end ? (ad ? new Date(String(e.end).slice(0, 10) + 'T00:00:00').getTime() : new Date(e.end).getTime()) : s;
+            if (isNaN(en) || (ad && en <= s)) en = ad ? s + 86400000 : s;
+            if (en <= nowMs && !(ad && s >= t0 && s < t1)) return;
+            var sig = String(e.summary || '').trim().toLowerCase() + '@' + (ad ? String(e.start || '').slice(0, 10) : String(s));
+            if (seen[sig]) return;
+            seen[sig] = 1;
+            var ds = new Date(s), de = new Date(en);
+            var timeStr = ad ? '整天' : (pad(ds.getHours()) + ':' + pad(ds.getMinutes()) + (en > s ? '–' + pad(de.getHours()) + ':' + pad(de.getMinutes()) : ''));
+            var row = { summary: e.summary || '(無標題)', time: timeStr, place: e.location || '', _s: s };
+            if (s < t1 && en > t0) {
+                if (!ad) row.in_min = Math.round((s - nowMs) / 60000);
+                today.push(row);
+            } else if (s >= t1 && s < t2) {
+                tomorrow.push(row);
+            }
+        });
+        today.sort(function (a, b) { return a._s - b._s; });
+        tomorrow.sort(function (a, b) { return a._s - b._s; });
+        today.forEach(function (x) { delete x._s; });
+        tomorrow.forEach(function (x) { delete x._s; });
+        return { today: today, tomorrow: tomorrow };
+    }
+    function effectiveMailMode(st) {
+        var m = (st && st.mail) || 'gmail';
+        if (m === 'none') return 'none';
+        if (m === 'gmail_only') return 'gmail';
+        var owaOn = !!(window.NovaOutlookMd && window.NovaOutlookMd.enabled && window.NovaOutlookMd.enabled());
+        if (m === 'gmail' && owaOn) return 'both';
+        return m;
+    }
+    async function outlookMdDigest(hours, sentDays) {
+        var M = window.NovaOutlookMd;
+        if (!M || !M.enabled()) throw new Error('尚未啟用本機 OWA Markdown 讀取');
+        var snap = await M.readSnapshot();
+        var nowMs = Date.now(), inCut = nowMs - hours * 3600000, sentCut = nowMs - Math.max(1, sentDays) * 86400000;
+        var inbox = (snap.inbox || []).filter(function (x) { var t = new Date(x.received).getTime(); return isNaN(t) || t >= inCut; });
+        var sent = sentDays > 0 ? (snap.sent || []).filter(function (x) { var t = new Date(x.sent).getTime(); return isNaN(t) || t >= sentCut; }) : [];
+        return { source: 'outlook', inbox: inbox, sent: sent, events: snap.events || [], updatedAt: snap.updatedAt, updatedIso: snap.updatedIso };
+    }
+    function buildData(st, mails, todos, now, events, urgent) {
         var y0 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1), y1 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         var inbox = [], follow = [], sentY = [], sentAll = [];
         mails.forEach(function (m) {
-            var tag = mails.length > 1 ? (m.source === 'gmail' ? 'Gmail' : 'Outlook') : '';
+            var tag = mails.length > 1 ? (m.source === 'gmail' ? 'Gmail' : 'Outlook') : (m.source === 'outlook' ? 'Outlook' : '');
             (m.inbox || []).forEach(function (x) {
-                inbox.push({ src: tag, from: x.from, subject: x.subject, at: md(x.received), unread: !!x.unread, important: !!x.important,
+                var fromDisp = x.from + (tag === 'Outlook' && String(x.from || '').indexOf('Outlook') < 0 ? '（Outlook）' : '');
+                inbox.push({ src: tag, from: fromDisp, subject: x.subject, at: md(x.received), unread: !!x.unread, important: !!x.important,
                     ad: AD_CATS.indexOf(x.category) >= 0, text: clip(stripQuoted(x.body || x.snippet), 500), att: (x.attachments || []).slice(0, 5) });
             });
             (m.sent || []).forEach(function (x) {
@@ -291,33 +349,45 @@
                 if (x.latest_in_thread !== false && x.replied === false && age != null && age >= st.followDays && x.to) follow.push(row);
             });
         });
-        var isAI = window._novaTodoIsAI || function (t) { return !!(t && (t.isAutoTask || t.isAutoSearch)); };
-        var isDone = window._novaTodoIsDone || function (t) { return !!t.done; };
         // v2.5.0：時間已過的單次項目不列，只算數量；依時間排，沒設時間的放最後
         var fr = recalcTodos(todos, now), live = fr.filter(function (t) { return !t.overdue; }), pastN = fr.length - live.length;
         var td = live.sort(function (a, b) { return (a.due_ms || 1e15) - (b.due_ms || 1e15); }).slice(0, 40).map(function (t) {
             return { text: clip(t.text, 200), due: t.due_ms ? md(new Date(t.due_ms).toISOString()) : '' };
         });
-        return { inbox: st.inbox ? inbox : [], follow: st.follow ? follow : [], sentY: st.sentSum ? sentY : [], sentAll: st.commit ? sentAll : [], todos: st.todos ? td : [], pastN: st.todos ? pastN : 0 };
+        var evs = st.events !== false ? shapeEvents(events || [], now) : { today: [], tomorrow: [] };
+        var urg = Array.isArray(urgent) ? urgent.filter(Boolean).slice(0, 12) : [];
+        if (!urg.length && st.inbox) {
+            // 挑出明確緊急／未讀且重要的來信或 60 分鐘內開始的行程作為「現在就要處理」候選
+            evs.today.forEach(function (e) { if (typeof e.in_min === 'number' && e.in_min >= -5 && e.in_min <= 60) urg.push('⏰ ' + e.time + ' ' + e.summary + (e.place ? '（' + e.place + '）' : '')); });
+            inbox.forEach(function (x) { if (!x.ad && x.important && x.unread && urg.length < 8) urg.push(x.from + '・' + x.subject); });
+        }
+        return { urgent: urg, evToday: evs.today, evTomorrow: evs.tomorrow, events: evs.today.concat(evs.tomorrow),
+            inbox: st.inbox ? inbox : [], follow: st.follow ? follow : [], sentY: st.sentSum ? sentY : [], sentAll: st.commit ? sentAll : [], todos: st.todos ? td : [], pastN: st.todos ? pastN : 0 };
     }
 
     function buildPrompt(st, data, errs, now, slot) {
         var parts = [];
         parts.push('你是使用者的私人助理，現在要寫「每日提醒」。只做整理，不執行任何動作（不寄信、不建草稿、不改任何東西）。');
-        parts.push('現在時間：' + now.toLocaleString('zh-TW', { hour12: false }) + '（' + slot + ' 的提醒）');
+        parts.push('現在時間：' + now.toLocaleString('zh-TW', { hour12: false }) + '（' + slot + ' 的提醒；彙整 Gmail／Outlook 信件、Google／Outlook 行事曆與未完成事項；寄件人標（Outlook）的是公司 Outlook 信箱）');
         parts.push('請用繁體中文（台灣）、Markdown、手機上好讀。只根據下面的資料寫，不要編造；沒有內容的段落整段省略（不要寫「無」）。'
-            + '提到信件時寫出寄件人／收件人與主旨，讓使用者找得到。總長度盡量在 600 字內。段落順序：');
+            + '提到信件時寫出寄件人／收件人與主旨，讓使用者找得到。總長度盡量在 650 字內。段落順序（對齊桌面版）：');
         var secs = [];
+        if (data.urgent && data.urgent.length) secs.push('### 🔔 現在就要處理 —— 「現在就要處理」的急件或即將開始的會議，每項一行簡短列出');
+        if (data.evToday && data.evToday.length) secs.push('### 📅 今日行程 —— 「今天接下來的行程」依時間列出（時間・名稱・地點）；30 分鐘內開始的標「⏰ 快開始了」');
+        if (data.evTomorrow && data.evTomorrow.length) secs.push('### 📆 明日行程 —— 「明天的行程」依時間列出（時間・名稱・地點）');
         if (st.inbox) secs.push('### 📬 需要你處理的來信 —— 從「收件匣」挑出需要回覆、決定或有期限的信（每封一行：誰・主旨・要你做什麼）；廣告、電子報、通知類（ad=true 或明顯是自動通知）不要列，最後用一句話帶過其餘封數');
         if (st.follow) secs.push('### ⏳ 等對方回覆 —— 「等回覆候選」裡的信都是你寄出超過 ' + st.followDays + ' 天、對方還沒回的；列出值得追的（收件人・主旨・寄出幾天），明顯不需要回的（例如純通知、謝謝信）不要列');
         if (st.commit) secs.push('### 🤝 你答應要做的事 —— 從「你寄出的信」找出你承諾要做的事（例如「我週五前寄給你」），寫出事項、對象、期限（信裡有的話），只列明確的承諾');
         if (st.sentSum) secs.push('### 📤 昨天寄出 —— 用 1～4 行概括昨天寄了哪些信');
         if (st.todos) secs.push('### ✅ 未完成事項 —— 「未完成事項」依時間列出（都是還沒到時間或沒設時間的）' + (data.pastN ? '；最後一行寫「另有 ' + data.pastN + ' 項時間已過、還沒勾完成（到排程管理整理）」' : ''));   // v2.5.0
         if (data.later && data.later.length) secs.push('### 📌 之前累積的次要事項 —— 「之前累積的次要事項」是這段時間檢查時判斷不急的事，挑還值得注意的列出（最多 6 項），已經過時或重複的略過');
-        secs.push('### 🎯 今天建議先做 —— 綜合以上，最多 3 件，最重要的放第一');
+        secs.push('### 🎯 今天建議做 —— 綜合以上，最多 3 件，最重要的放第一');
         parts.push(secs.map(function (s, i) { return (i + 1) + '. ' + s; }).join('\n'));
         if (errs.length) parts.push('資料讀取問題（在最後用一行提醒使用者）：' + errs.join('；'));
         var payload = {};
+        if (data.urgent && data.urgent.length) payload['現在就要處理'] = data.urgent;
+        if (data.evToday && data.evToday.length) payload['今天接下來的行程'] = data.evToday;
+        if (data.evTomorrow && data.evTomorrow.length) payload['明天的行程'] = data.evTomorrow;
         if (st.inbox) payload['收件匣'] = data.inbox;
         if (st.follow) payload['等回覆候選'] = data.follow;
         if (st.commit) payload['你寄出的信'] = data.sentAll.slice(0, 30);
@@ -331,10 +401,14 @@
     // 不經 AI 的條列版（AI 失敗時用）
     function fallbackText(st, data, errs) {
         var out = [];
+        var evLine = function (e) { return '- ' + e.time + ' ' + e.summary + (e.place ? '（' + e.place + '）' : ''); };
+        if (data.urgent && data.urgent.length) out.push('### 🔔 現在就要處理\n' + data.urgent.map(function (x) { return '- ' + x; }).join('\n'));
+        if (data.evToday && data.evToday.length) out.push('### 📅 今日行程\n' + data.evToday.map(evLine).join('\n'));
+        if (data.evTomorrow && data.evTomorrow.length) out.push('### 📆 明日行程\n' + data.evTomorrow.map(evLine).join('\n'));
         if (st.inbox) {
             var keep = data.inbox.filter(function (x) { return !x.ad; });
-            if (keep.length) out.push('### 📬 收到的信（' + keep.length + ' 封' + (data.inbox.length > keep.length ? '，另有 ' + (data.inbox.length - keep.length) + ' 封廣告／社群' : '') + '）\n'
-                + keep.slice(0, 15).map(function (x) { return '- ' + (x.unread ? '🔵 ' : '') + x.from + '・' + x.subject + '（' + x.at + '）'; }).join('\n'));
+            if (keep.length) out.push('### 📬 需要你處理的來信（' + keep.length + ' 封' + (data.inbox.length > keep.length ? '，另有 ' + (data.inbox.length - keep.length) + ' 封廣告／社群' : '') + '）\n'
+                + keep.slice(0, 15).map(function (x) { return '- ' + (x.unread ? '🔵 ' : '') + x.from + '・' + x.subject + (x.at ? '（' + x.at + '）' : ''); }).join('\n'));
         }
         if (st.follow && data.follow.length) out.push('### ⏳ 等對方回覆\n' + data.follow.slice(0, 12).map(function (x) { return '- ' + x.to + '・' + x.subject + '（' + x.days + ' 天前寄出）'; }).join('\n'));
         if (st.sentSum && data.sentY.length) out.push('### 📤 昨天寄出（' + data.sentY.length + ' 封）\n' + data.sentY.slice(0, 10).map(function (x) { return '- ' + x.to + '・' + x.subject; }).join('\n'));
@@ -509,16 +583,38 @@
             var hours = lastAt ? Math.ceil((now.getTime() - lastAt) / 3600000) : 24;
             hours = Math.max(manual ? 24 : 12, Math.min(hours, 72));
             var sentDays = Math.max(3, Math.min(st.followDays * 2 + 1, 14));
-            var needMail = st.mail !== 'none' && (st.inbox || st.follow || st.commit || st.sentSum);
-            var mails = [];
-            if (needMail) {
+            var mMode = effectiveMailMode(st);
+            var needMail = mMode !== 'none' && (st.inbox || st.follow || st.commit || st.sentSum);
+            var mails = [], events = [];
+            if (needMail && (mMode === 'gmail' || mMode === 'both')) {
                 try { mails.push(await gmailDigest(hours, sentDays)); }
                 catch (e) { errs.push('Gmail 讀取失敗：' + String((e && e.message) || e).slice(0, 160)); }
             }
-            mails.forEach(function (m) { if (m.truncated) errs.push('Gmail 信件太多，這次只看了一部分'); });
-            if (needMail && !mails.length && !st.todos) throw new Error(errs.join('；'));
+            if ((needMail && (mMode === 'outlook' || mMode === 'both')) || st.events !== false) {
+                if (window.NovaOutlookMd && window.NovaOutlookMd.enabled()) {
+                    try {
+                        var om = await outlookMdDigest(hours, sentDays);
+                        if (needMail && (mMode === 'outlook' || mMode === 'both')) mails.push(om);
+                        if (st.events !== false && om.events && om.events.length) events = events.concat(om.events);
+                    } catch (e) {
+                        if (mMode === 'outlook' || mMode === 'both') errs.push('Outlook (.md) 讀取失敗：' + String((e && e.message) || e).slice(0, 140));
+                    }
+                }
+            }
+            if (st.events !== false) {
+                try { events = events.concat(await fetchEvents(48)); } catch (e) { /* Google 行事曆未授權時略過 */ }
+                try {
+                    var c0 = clGet(), na0 = NA();
+                    if (c0.calIds && c0.calIds.length && na0 && na0.readCal) {
+                        var rc0 = await na0.readCal({ ids: c0.calIds, days: 2 });
+                        if (rc0 && rc0.events) events = events.concat(rc0.events);
+                    }
+                } catch (e) { /* */ }
+            }
+            mails.forEach(function (m) { if (m.truncated) errs.push((m.source === 'outlook' ? 'Outlook' : 'Gmail') + ' 信件太多，這次只看了一部分'); });
+            if (needMail && !mails.length && !st.todos && !events.length) throw new Error(errs.join('；'));
             if (st.todos) { var fr = await freshTodos(20000); if (!fr.ok) errs.push(staleNote(fr)); }   // v2.4.0：先拿最新的排程管理
-            var data = buildData(st, mails, (window.appState && appState.todos) || [], now);
+            var data = buildData(st, mails, (window.appState && appState.todos) || [], now, events);
             var laterNow = laterList(); data.later = laterNow.slice(-20).map(function (x) { return x.line; });   // v1.1.0
             var body, viaAI = true;
             try { body = await summarize(buildPrompt(st, data, errs, now, slot || '手動')); }
@@ -663,9 +759,19 @@
             var hours = last ? Math.max(1, Math.min(Math.ceil((now.getTime() - last) / 3600000), 24)) : st.triEvery;
             var mails = [], events = [];
             var frT = await freshTodos(10000); if (!frT.ok) errs.push(staleNote(frT));   // v2.4.0
-            if (st.mail !== 'none') {
-                try { mails.push(await gmailDigest(hours, 0, { noSent: true, max: 30, bodyChars: 400, budgetMs: 30000 })); } catch (e) { errs.push('Gmail：' + String(e.message || e).slice(0, 80)); }
-                try { events = await fetchEvents(3); } catch (e) { /* 行事曆讀不到就略過 */ }
+            var mModeT = effectiveMailMode(st);
+            if (mModeT !== 'none') {
+                if (mModeT === 'gmail' || mModeT === 'both') {
+                    try { mails.push(await gmailDigest(hours, 0, { noSent: true, max: 30, bodyChars: 400, budgetMs: 30000 })); } catch (e) { errs.push('Gmail：' + String(e.message || e).slice(0, 80)); }
+                }
+                if ((mModeT === 'outlook' || mModeT === 'both') && window.NovaOutlookMd && window.NovaOutlookMd.enabled()) {
+                    try {
+                        var omT = await outlookMdDigest(hours, 0);
+                        mails.push(omT);
+                        if (omT.events && omT.events.length) events = events.concat(omT.events);
+                    } catch (e) { errs.push('Outlook(.md)：' + String(e.message || e).slice(0, 80)); }
+                }
+                try { events = events.concat(await fetchEvents(3)); } catch (e) { /* 行事曆讀不到就略過 */ }
             }
             var seen = seenList();
             var c = triageCandidates({ mails: mails, events: events, desk: null, todos: (window.appState && appState.todos) || [], seen: seen, now: now, since: last, calHours: 3 });
@@ -784,7 +890,7 @@
     }
     // ════════════════ v2.0.0：雲端分身（統一提醒）——手機當資料來源＋接收 ════════════════
     var K_CLOUD = 'nova_cloud_phone_v1', K_CLOUD_OK = 'nova_cloud_phone_ok';
-    var CL = { held: 0, busy: false, lastErr: '', lastCalAt: 0, cals: null, calGranted: null, timer: null };
+    var CL = { held: 0, busy: false, lastErr: '', lastCalAt: 0, lastOwaAt: 0, lastOwaFileAt: 0, lastOwaNote: '', lastOwaErr: '', owaPerm: null, cals: null, calGranted: null, timer: null };
     function clRaw() { try { var d = JSON.parse(lsGet(K_CLOUD) || '{}'); return d && typeof d === 'object' ? d : {}; } catch (e) { return {}; } }
     function clGet() {
         var d = clRaw();
@@ -839,7 +945,21 @@
         } finally { fanBusy = false; }
         if (FAN_Q.length && !fanTimer) fanTimer = setTimeout(function () { fanTimer = null; flushFan(); }, 60000);
     }
-    // 上傳 Outlook 行事曆（14 分鐘內送過就不重送）並取回提醒與已處理狀態
+    // v2.8.0：去重合併手機系統行事曆與本機 outlook_sync.md 內的 OWA 行事曆
+    function mergeOcalEvents(sysEvs, mdEvs) {
+        var out = [], seen = {};
+        var add = function (e) {
+            if (!e) return;
+            var k = String(e.summary || '').trim().toLowerCase() + '@' + (e.all_day ? String(e.start || '').slice(0, 10) : String(e.start || '').slice(0, 16));
+            if (seen[k]) return;
+            seen[k] = 1;
+            out.push(e);
+        };
+        (sysEvs || []).forEach(add);
+        (mdEvs || []).forEach(add);
+        return out.slice(0, 400);
+    }
+    // 上傳 Outlook 行事曆＋本機 OWA Markdown 信件（14 分鐘內送過且檔案沒更新就不重送）並取回提醒與已處理狀態
     async function phoneSync(force) {
         if (!cloudReady() || CL.busy) return null;
         CL.busy = true;
@@ -849,11 +969,43 @@
             var rp = remPatch(); if (rp) body.rem_cfg = rp;   // v2.6.0-android.1：手機改過的共用提醒設定
             var hold = phoneLocked();   // v2.1.0：鎖定中不取回提醒
             if (hold) body.hold = true;
+
+            var due14 = force || (Date.now() - CL.lastCalAt >= 14 * 60000);
+            var sysEvs = [], mdSnap = null;
+            var owaMod = window.NovaOutlookMd;
+            if (owaMod && owaMod.enabled && owaMod.enabled() && (force || Date.now() - CL.lastOwaAt >= 14 * 60000)) {
+                try {
+                    mdSnap = await owaMod.readSnapshot();
+                    CL.owaPerm = true;
+                    var ageMs = Date.now() - (+mdSnap.updatedAt || 0);
+                    if (ageMs <= 36 * 3600000 && (force || mdSnap.updatedAt !== CL.lastOwaFileAt || Date.now() - CL.lastOwaAt >= 14 * 60000)) {
+                        await cloudPost('/sync/source', {
+                            device_id: 'phone-' + c.device,
+                            device_name: c.name + ' (OWA)',
+                            outlook_mail: { inbox: mdSnap.inbox || [], sent: mdSnap.sent || [] }
+                        }, 30000);
+                        CL.lastOwaAt = Date.now();
+                        CL.lastOwaFileAt = mdSnap.updatedAt;
+                        CL.lastOwaNote = '已上傳雲端 ' + fmtDate(new Date(CL.lastOwaAt)) + '（收件 ' + mdSnap.inbox.length + '・未讀 ' + mdSnap.unreadCount + '・寄件 ' + mdSnap.sent.length + '・行程 ' + (mdSnap.events || []).length + '，快照 ' + String(mdSnap.updatedIso || '').slice(5, 16) + '）';
+                        CL.lastOwaErr = '';
+                    } else if (ageMs > 36 * 3600000) {
+                        CL.lastOwaErr = 'outlook_sync.md 快照已超過 36 小時未更新（請檢查「OWA 常駐同步」App 是否仍在常駐）';
+                    }
+                } catch (oe) {
+                    CL.lastOwaErr = String((oe && oe.message) || oe).slice(0, 120);
+                    try { var acc = await owaMod.accessInfo(); CL.owaPerm = !!(acc && acc.granted); } catch (e2) { /* */ }
+                }
+            }
+
             var na = NA();
-            if (c.calIds && c.calIds.length && na && na.readCal && (force || Date.now() - CL.lastCalAt >= 14 * 60000)) {
-                try { var rc = await na.readCal({ ids: c.calIds, days: 7 }); body.ocal = { events: (rc && rc.events) || [] }; }
+            if (c.calIds && c.calIds.length && na && na.readCal && due14) {
+                try { var rc = await na.readCal({ ids: c.calIds, days: 7 }); sysEvs = (rc && rc.events) || []; }
                 catch (e) { calNote = '讀手機行事曆失敗：' + String((e && e.message) || e).slice(0, 80); }
             }
+            if ((due14 && c.calIds && c.calIds.length) || (mdSnap && mdSnap.events && mdSnap.events.length)) {
+                body.ocal = { events: mergeOcalEvents(sysEvs, mdSnap ? mdSnap.events : []) };
+            }
+
             var j = await cloudPost('/sync/phone', body, 30000);
             if (body.ocal) CL.lastCalAt = Date.now();
             if (!hold) { (j.items || []).forEach(function (it) { cloudItem(it, true); }); clSet({ cursor: j.cursor }); }
@@ -1120,7 +1272,28 @@
         } catch (e) { L.push('🐍 雲端 Python 隔離環境：這版雲端沒有（要 v0.13.0 以上）'); }
         var sy = await phoneSync(true);
         L.push(sy ? '✅ 手機同步正常（提醒、交辦結果收得到）' : '❌ 手機同步失敗：' + (CL.lastErr || '不明原因'));
+        if (window.NovaOutlookMd && window.NovaOutlookMd.enabled()) {
+            L.push(CL.lastOwaErr ? ('⚠️ 本機 OWA .md：' + CL.lastOwaErr) : ('📬 本機 OWA .md：' + (CL.lastOwaNote || '尚未讀取')));
+        }
         return { ok: !!sy, lines: L, ver: h && h.version };
+    }
+
+    function owaMdCardHtml() {
+        var M = window.NovaOutlookMd;
+        if (!M) return '';
+        var cfg = M.loadCfg(), st = M.lastStatus();
+        return '<div style="border-top:1px dashed rgba(148,163,184,.25);padding-top:6px;margin-top:6px">'
+            + '<p class="text-[11px] font-bold text-indigo-300" style="margin-bottom:2px">📬 本機 OWA 信件與行事曆（獨立「OWA 常駐同步」App 產出 .md）</p>'
+            + '<label style="' + LB + '"><input type="checkbox" id="cl-owamd-on"' + (cfg.enabled ? ' checked' : '') + ' style="width:18px;height:18px;flex:none"> 讀取本機固定 .md 檔並上傳給雲端分身統合分析（補足手機讀取公司 Outlook 信件能力）</label>'
+            + '<input type="text" id="cl-owamd-path" style="' + IN + 'width:100%;font-size:12px" placeholder="Download/NOVA_Outlook/outlook_sync.md" value="' + esc(cfg.relPath) + '">'
+            + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">'
+            + '<button type="button" id="cl-owamd-sync" class="px-3 py-1.5 rounded-lg bg-sky-700 text-white text-xs">⬆️ 立即讀取 .md 並上傳雲端</button>'
+            + (CL.owaPerm === false ? '<button type="button" id="cl-owamd-perm" class="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs">📂 授權所有檔案存取</button>' : '')
+            + '</div>'
+            + '<p class="text-[10px] text-slate-400 leading-relaxed" style="margin-top:3px">'
+            + (CL.lastOwaNote ? '✅ ' + esc(CL.lastOwaNote) : (st.ok ? ('本機已讀到：收件 ' + st.inbox + '（未讀 ' + st.unread + '）・寄件 ' + st.sent + '・行程 ' + st.events) : '尚未讀取 outlook_sync.md'))
+            + (CL.lastOwaErr ? '｜⚠️ ' + esc(CL.lastOwaErr) : '')
+            + '</p></div>';
     }
 
     function cloudCardHtml() {
@@ -1139,6 +1312,7 @@
             + '<input type="password" id="cl-key" style="' + IN + 'width:100%" placeholder="同步金鑰（電腦版雲端分身卡片上的那一組）" value="' + esc(c.key) + '">'
             + '<input type="text" id="cl-name" style="' + IN + 'width:100%" placeholder="這支手機的名稱" value="' + esc(c.name) + '">'
             + '<p class="text-[11px] text-slate-300" style="margin-top:4px">要上傳給雲端的 Outlook 行事曆</p>' + calList
+            + owaMdCardHtml()
             + (c.remOn === false ? '<p class="text-[10px] text-amber-400 leading-relaxed">⚠️ 雲端提醒目前是關的：雲端不發，手機也不自己發。打開下面的「開啟每日提醒」（或電腦上的「定時提醒」）就會由雲端發。</p>' : '')
             + '<p class="text-[10px] text-slate-400 leading-relaxed">提醒設定（所有裝置共用）：' + cloudDigestText() + '</p>'
             + '<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" id="cl-sync" class="px-3 py-1.5 rounded-lg bg-sky-700 text-white text-xs">🔄 立即同步</button>'
@@ -1155,6 +1329,31 @@
         if (g('cl-on')) g('cl-on').onchange = async function () { clSet({ on: this.checked }); if (this.checked) { await loadCals(true); await phoneSync(true); } after(); };
         ['url', 'key', 'name'].forEach(function (k) { var el = g('cl-' + k); if (el) el.onchange = function () { var o = {}; o[k] = this.value.trim(); clSet(o); after(); }; });
         if (g('cl-calperm')) g('cl-calperm').onclick = async function () { await loadCals(true); after(); };
+        if (g('cl-owamd-on')) g('cl-owamd-on').onchange = async function () { if (window.NovaOutlookMd) window.NovaOutlookMd.saveCfg({ enabled: this.checked }); if (this.checked && cloudReady()) await phoneSync(true); after(); };
+        if (g('cl-owamd-path')) g('cl-owamd-path').onchange = function () { if (window.NovaOutlookMd) window.NovaOutlookMd.saveCfg({ relPath: this.value }); CL.lastOwaFileAt = 0; after(); };
+        if (g('cl-owamd-perm')) g('cl-owamd-perm').onclick = async function () { try { if (window.NovaOutlookMd) await window.NovaOutlookMd.requestAccess(); toast('請在系統設定頁開啟 NOVA 的「所有檔案存取」權限，返回後再按立即讀取', 6000); } catch (e) { toast('⚠️ ' + ((e && e.message) || e), 5000); } };
+        if (g('cl-owamd-sync')) g('cl-owamd-sync').onclick = async function () {
+            var b = this; b.disabled = true; b.textContent = '讀取上傳中…';
+            try {
+                var M = window.NovaOutlookMd;
+                var snap = await M.readSnapshot();
+                CL.owaPerm = true;
+                if (cloudReady()) {
+                    await phoneSync(true);
+                    toast(CL.lastOwaErr ? ('⚠️ ' + CL.lastOwaErr) : ('📬 已上傳雲端：收件 ' + snap.inbox.length + '、寄件 ' + snap.sent.length + '、行程 ' + snap.events.length), 6000);
+                } else {
+                    CL.lastOwaNote = '本機讀取成功（收件 ' + snap.inbox.length + '・未讀 ' + snap.unreadCount + '・寄件 ' + snap.sent.length + '・行程 ' + snap.events.length + '；尚未連上雲端分身）';
+                    CL.lastOwaErr = '';
+                    toast('✅ 本機 .md 讀取成功（收件 ' + snap.inbox.length + ' 封）', 5000);
+                }
+            } catch (e) {
+                CL.lastOwaErr = String((e && e.message) || e).slice(0, 120);
+                try { var acc2 = await window.NovaOutlookMd.accessInfo(); CL.owaPerm = !!(acc2 && acc2.granted); } catch (e2) { /* */ }
+                toast('⚠️ ' + CL.lastOwaErr, 6000);
+            }
+            b.disabled = false; b.textContent = '⬆️ 立即讀取 .md 並上傳雲端';
+            renderSettings();
+        };
         box.querySelectorAll('[data-clcal]').forEach(function (el) {
             el.onchange = function () { var id = el.getAttribute('data-clcal'), ids = (clGet().calIds || []).filter(function (x) { return x !== id; }); if (el.checked) ids.push(id); clSet({ calIds: ids }); CL.lastCalAt = 0; syncAway(); };
         });
@@ -1211,10 +1410,11 @@
             + '<label class="text-[11px] text-slate-400">頻率<select id="dg-freq" style="' + IN + 'display:block">'
             + [['daily', '每天'], ['weekdays', '週一到週五'], ['custom', '自訂星期']].map(function (o) { return '<option value="' + o[0] + '"' + (st.freq === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>'
             + '<label class="text-[11px] text-slate-400">信箱<select id="dg-mail" style="' + IN + 'display:block">'
-            + [['gmail', 'Gmail'], ['none', '不讀信']].map(function (o) { return '<option value="' + o[0] + '"' + (st.mail === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>'
+            + [['gmail', 'Gmail（啟用 OWA .md 時自動併入 Outlook）'], ['both', 'Gmail＋Outlook (.md)'], ['outlook', '僅 Outlook (.md)'], ['gmail_only', '僅 Gmail'], ['none', '不讀信']].map(function (o) { return '<option value="' + o[0] + '"' + (st.mail === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>'
             + '</div>'
             + (st.freq === 'custom' ? '<div style="display:flex;gap:4px 12px;flex-wrap:wrap">' + WD.map(function (w, i) { return '<label style="' + LB + '"><input type="checkbox" data-dgday="' + i + '"' + (st.days.indexOf(i) >= 0 ? ' checked' : '') + ' style="width:18px;height:18px"> 週' + w + '</label>'; }).join('') + '</div>' : '')
             + '<div>'
+            + cb('events', st.events !== false, '📅 今日行程與明日行程（Google＋Outlook）')
             + cb('inbox', st.inbox, '📬 收件匣裡需要處理的來信')
             + '<label style="' + LB + '"><input type="checkbox" data-dg="follow"' + (st.follow ? ' checked' : '') + ' style="width:18px;height:18px;flex:none"> ⏳ 寄出超過 <input type="number" id="dg-fdays" min="1" max="14" value="' + st.followDays + '" style="' + IN + 'width:56px;padding:2px 4px"> 天對方還沒回</label>'
             + cb('commit', st.commit, '🤝 從寄出的信找出我答應要做的事')
@@ -1326,12 +1526,15 @@
             + (a.lastRun ? '｜上次背景執行：' + p(a.lastRun) + (a.lastNote ? '（' + a.lastNote + '）' : '') : '') + (a.lastError ? '｜⚠️ ' + String(a.lastError).slice(0, 120) : '');
     }
 
-    window.NovaDigest = { VERSION: '2.7.0-android.1', cloudApi: { ready: cloudReady, post: cloudPost, get: cloudGet }, cloudTest: cloudTest, remPatch: remPatch, applyShared: applyShared, deskFan: deskFan, memTick: memTick, _mem: { buildMemory: buildMemory, memEncrypt: memEncrypt, readPhoneMemory: readPhoneMemory }, cloudTask: cloudTask, cloudSlash: cloudSlash, cloudAct: cloudAct, phoneSync: phoneSync, cloudFine: cloudFine, cloudNow: cloudNow, load: load, save: save, run: run, tick: tick, triage: triage, renderSettings: renderSettings, mount: mount, gmailDigest: gmailDigest,
+    window.NovaDigest = { VERSION: '2.8.0-android.1', cloudApi: { ready: cloudReady, post: cloudPost, get: cloudGet }, cloudTest: cloudTest, remPatch: remPatch, applyShared: applyShared, deskFan: deskFan, memTick: memTick, _mem: { buildMemory: buildMemory, memEncrypt: memEncrypt, readPhoneMemory: readPhoneMemory }, cloudTask: cloudTask, cloudSlash: cloudSlash, cloudAct: cloudAct, phoneSync: phoneSync, cloudFine: cloudFine, cloudNow: cloudNow, load: load, save: save, run: run, tick: tick, triage: triage, renderSettings: renderSettings, mount: mount, gmailDigest: gmailDigest, outlookMdDigest: outlookMdDigest,
         syncAway: syncAway, pullAway: pullAway, awayStatus: awayStatus, awayConfig: awayConfig,
-        _t: { normTimes: normTimes, norm: norm, dayAllowed: dayAllowed, dueSlots: dueSlots, nextRun: nextRun, stripQuoted: stripQuoted, buildData: buildData, buildPrompt: buildPrompt, fallbackText: fallbackText, parseMsg: parseMsg,
+        _t: { normTimes: normTimes, norm: norm, dayAllowed: dayAllowed, dueSlots: dueSlots, nextRun: nextRun, stripQuoted: stripQuoted, shapeEvents: shapeEvents, buildData: buildData, buildPrompt: buildPrompt, fallbackText: fallbackText, parseMsg: parseMsg,
             triageCandidates: triageCandidates, recalcTodos: recalcTodos, triagePrompt: triagePrompt, triageDue: triageDue, inHours: inHours } };
     function boot() {
         start();
+        if (window.NovaOutlookMd && window.NovaOutlookMd.accessInfo) {
+            window.NovaOutlookMd.accessInfo().then(function (a) { CL.owaPerm = !!(a && a.granted); });
+        }
         setTimeout(function () { syncAway().then(awayStatus).then(function () { var e2 = document.getElementById('dg-awaystatus'); if (e2) e2.textContent = awayStatusText(); }); }, 8000);
         if (!mount()) { var n = 0, t = setInterval(function () { if (mount() || ++n > 40) clearInterval(t); }, 500); }
     }
